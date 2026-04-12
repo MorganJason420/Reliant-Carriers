@@ -1,0 +1,17 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>SignUp</title>
+    <link rel="stylesheet" href="{% static 'styles/styles.css' %}">
+</head>
+<body>
+    <h1 class="signup-h1">Do you have an account?</h1>
+    <form method="POST" action="{% url 'signup' %}">
+        {% csrf_token %}
+        {{form.as_p}}
+        <button class="signup-button" type="submit">Sign Up</button>
+        <p class="signup-text" >Already have an account? <a href="{% url 'login' %}">Login here</a></p>
+    </form>
+</body>
+</html>

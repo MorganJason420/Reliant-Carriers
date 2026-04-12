@@ -1,0 +1,47 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reliant Carriers Contact Us</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@100..800&family=Space+Grotesk:wght@300..700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{% static 'styles/styles.css' %}" />
+</head>
+<body>
+    <div class="contact-container">
+        <div class="header-text">
+        <h2 class="contact-header">
+            CONTACT
+        </h2>
+        <p class="contact-p">
+            Reach out to RELIANT CARRIERS to discover how our trucking services can meet your transportation requirements and more.
+        </p>
+    </div>
+    <div class="contact-form">
+        <div class="contactform-header">
+    <label for="email">Email*</label>
+    <input class="email" type="email" name="email" id="email" required>
+</div>
+<div class="contactform-header">
+    <label for="Message">Message*</label>
+    <input class="message" type="text" name="Message" id="message" required>
+</div>
+<button class="contact-button" type="submit"><input type="submit" value="Submit"> </button>
+    </div>
+        
+    </div>
+    
+</body>
+</html>

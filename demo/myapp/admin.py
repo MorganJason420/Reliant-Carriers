@@ -1,0 +1,49 @@
+from django.contrib import admin
+from .models import Driver, Trips, Countries
+from leaflet.admin import LeafletGeoAdmin
+from cities.models import Country, Region, City, Subregion, District
+from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import User
+
+
+class TripsAdmin(LeafletGeoAdmin):
+    pass
+admin.site.register(Trips, TripsAdmin)
+
+
+class CityAdmin(admin.ModelAdmin):
+    list_display = ('name', 'region')
+    search_fields = ('name',)
+
+class CountriesAdmin(LeafletGeoAdmin):
+    list_display = ('country', 'cities', 'postal_code')
+admin.site.register(Countries, CountriesAdmin )        
+
+# This puts the Driver fields inside the User page
+class DriverInline(admin.StackedInline):
+    model = Driver
+    can_delete = False
+    verbose_name_plural = 'Driver Profile'
+
+# Define a new User admin
+class UserAdmin(BaseUserAdmin):
+    inlines = (DriverInline,)
+
+
+
+# Unregister first to avoid AlreadyRegistered errors
+admin.site.unregister(Country)
+admin.site.unregister(Region)
+admin.site.unregister(City)
+admin.site.unregister(Subregion)
+admin.site.unregister(District)
+admin.site.unregister(User)
+
+# Register your models here.
+admin.site.register(Country)
+admin.site.register(Region)
+admin.site.register(City, CityAdmin)
+admin.site.register(Subregion)
+admin.site.register(District)
+admin.site.register(User, UserAdmin)
+admin.site.register(Driver)

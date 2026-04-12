@@ -1,0 +1,279 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>Reliant Truckers</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@100..800&family=Space+Grotesk:wght@300..700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{% static 'styles/styles.css' %}" />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+  </head>
+  <body>
+    <div class="reliant-container">
+      <nav>
+        <div class="navbar">
+          <div class="logo">
+            <img
+              src="../static/images/1.jpg"
+              alt="Trucker-logo"
+              class="trucker-logo"
+            />
+          </div>
+          <div class="nav-p">
+            <p>RELIANT CARRIERS</p>
+          </div>
+
+          <div class="nav-links">
+            <a href="#Home">Home</a>
+            <a href="#About">About</a>
+            <a href="#Services">Services</a>
+            <a href="#Profile">Profile</a>
+            <a href="#LoggedIn Profile">Logged In profile</a>
+            <a href="{% url 'contact' %}">Contact Us</a>
+          </div>
+        </div>
+      </nav>
+      <h1 class="main-header">RELIANT CARRIERS</h1>
+      <div class="text-button">
+        <h2 class="main-text">
+          Welcome, {{request.user.username}} to Reliant Carriers. A company that
+          takes trips details as inputs and outputs route instructions and draws
+          ELD logs as outputs.
+        </h2>
+        <button class="button1">
+          <a href="{% url 'signup' %}">Get started</a>
+        </button>
+      </div>
+      <div class="home-image">
+        <img
+          src="../static/images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg"
+          alt="GPS-image"
+          class="gps-image"
+        />
+      </div>
+      <div class="about-section">
+        <h3 class="about-text">ABOUT RELIANT CARRIERS</h3>
+        <div class="about-paragraph">
+          <p class="about-p">
+            RELIANT CARRIERS is a premier trucking transport company dedicated
+            to providing efficient and secure transportation solutions for all
+            types of goods. With a team of experienced professionals and a
+            modern fleet, we prioritize safety, reliability, and customer
+            satisfaction.
+          </p>
+          <p class="about-p2">
+            We specialize in long-haul trucking, express delivery, and
+            specialized transport solutions tailored to meet the unique
+            requirements of our clients. Our commitment to excellence and our
+            personalized approach set us apart in the industry.
+          </p>
+        </div>
+        <div class="about-discover">
+          <button class="button2">
+            <a href="{% url 'about' %}"> Discover More</a>
+          </button>
+        </div>
+        <div class="about-image">
+          <img
+            class="eld-about"
+            src="../static/images/Trucker_Model_030618-35_Cleared-scaled (1).jpg"
+            alt="ELD"
+          />
+        </div>
+      </div>
+      <div class="services-section">
+        <div class="services-header">
+          <h2>OUR SERVICES</h2>
+          <div class="services-p">
+            Our comprehensive services encompass various transportation needs,
+            including long-haul trucking, express delivery, and specialized
+            transport solutions tailored to the specific demands of our clients.
+          </div>
+          <div class="services-button">
+            <button class="service-btn">Explore Services</button>
+          </div>
+        </div>
+      </div>
+      <div class="services-examples">
+        <hr />
+        <div class="service1">
+          <div class="service1-img">
+            <img
+              class="serviceimg1"
+              src="../static/images/Longhaultrucks.webp"
+              alt="longhaultrucking"
+            />
+          </div>
+          <div class="service1-txt">
+            <h6>Long-Haul Trucking Efficient Transportation</h6>
+            <p>
+              We excel in providing safe and timely long-haul trucking services,
+              ensuring the efficient delivery of goods across extensive
+              distances. Our focus on reliability and efficiency aligns with the
+              business needs of our clients.
+            </p>
+          </div>
+        </div>
+        <hr />
+        <div class="service2">
+          <div class="service2-img">
+            <img
+              class="serviceimg2"
+              src="../static/images/expressdeliverytruck.avif"
+              alt=""
+            />
+          </div>
+          <div class="service2-txt">
+            <h6>Express Delivery Swift Solutions</h6>
+            <p>
+              For time-sensitive shipments that require immediate attention, our
+              express delivery services offer swift and secure transportation
+              options. We understand the significance of urgent deliveries and
+              prioritize prompt solutions.
+            </p>
+          </div>
+        </div>
+        <hr />
+        <div class="service3">
+          <div class="service3-img">
+            <img
+              class="serviceimg3"
+              src="../static/images/speciaizedtransportsolution.avif"
+              alt=""
+            />
+          </div>
+          <div class="service3-txt">
+            <h6>Specialized Transport Tailored Solutions</h6>
+            <p>
+              Our specialized transport solutions cater to unique cargo
+              requirements, guaranteeing the secure and timely delivery of goods
+              that demand special handling. Clients trust us for our expertise
+              in specialized transportation.
+            </p>
+          </div>
+        </div>
+        <hr />
+      </div>
+      <div class="testimonials-container">
+        <div class="testimonials-header">
+          <h2 class="header2">TESTIMONIALS</h2>
+        </div>
+        <div class="testimonials-txt">
+          <p class="testimonials-txtheader">Customer Feedback</p>
+          <p class="testimonials-txtparagraph">
+            "RELIANT CARRIERS has been instrumental in ensuring the safe and
+            timely delivery of our shipments. Their commitment to excellence and
+            personalized service truly set them apart."
+          </p>
+        </div>
+        <hr />
+        <div class="testimonials-txt2">
+          <p class="testimonials-txtheader2">Satisfied Client</p>
+          <p class="testimonials-txtparagraph2">
+            "I highly recommend RELIANT CARRIERS for their reliable and
+            efficient transportation services. They have consistently met and
+            exceeded our expectations."
+          </p>
+        </div>
+        <hr />
+        <div class="testimonials-txt3">
+          <p class="testimonials-txtheader3">Exceptional Experience</p>
+          <p class="testimonials-txtparagraph3">
+            "The dedication and professionalism of RELIANT CARRIERS have truly
+            impressed us. Their personalized approach and attention to detail
+            make them our trusted partner for transportation needs."
+          </p>
+        </div>
+      </div>
+      <div class="discover-section">
+        <div class="discover-header">
+          <h2>WHY CHOOSE US</h2>
+          <p class="discover-p1">
+            Discover the factors that distinguish RELIANT CARRIERS as the
+            preferred choice for secure and efficient transportation services.
+            Our unwavering commitment to safety, efficiency, and customer
+            satisfaction drives our operations.
+          </p>
+        </div>
+        <div class="discovertxt-section">
+        <hr />
+        <div class="discover-text">
+          <p class="p-header">Safety Commitment</p>
+          <p class="p-body">Priority on Safety</p>
+          <p class="p-footer">
+            At RELIANT CARRIERS, safety is our foremost priority. We adhere to
+            stringent safety standards to safeguard your cargo and ensure the
+            well-being of our team members.
+          </p>
+        </div>
+        <hr />
+        <div class="discover-text2">
+          <p class="p-header">Operational Efficiency</p>
+          <p class="p-body">Optimized Solutions</p>
+          <p class="p-footer">
+            Efficiency is at the core of our operations. We optimize routes,
+            streamline processes, and leverage advanced technology to provide
+            expedited and reliable transportation services to our clients.
+          </p>
+        </div>
+        <hr />
+        <div class="discover-text3">
+          <p class="p-header">Customer-Centric Approach</p>
+          <p class="p-body">Your Satisfaction Matters</p>
+          <p class="p-footer">
+            Our business revolves around our clients. We actively listen to
+            their needs, respond promptly to inquiries, and consistently strive
+            to surpass their expectations with our personalized and dedicated
+            service.
+          </p>
+        </div>
+      </div>
+      </div>
+
+      <h4>The drivers below have registered:</h4>
+      <a href="{% url 'protected' %}">Go to your protected page!</a>
+      <form action="{% url 'logout' %}" method="POST">
+        {% csrf_token %}
+        <button class="button-logout" type="submit">Logout</button>
+      </form>
+      <ul>
+        {% for driver in drivers %}
+        <li>{{driver}}</li>
+        {% endfor %}
+      </ul>
+
+      {% if user_authenticated %}
+      <h1>{{ header|title }}</h1>
+      {% endif %}
+      <p>Welcome to my first template</p>
+      <div class="centered-content">
+        <img
+          src="{% static 'images/Django-Logo.png'  %}"
+          alt="django-logo"
+          class="django-image"
+        />
+        <form action="{% url 'signup' %}" method="get">
+          <button class="button-form" type="submit" class="btn">
+            Click to enter form
+          </button>
+        </form>
+      </div>
+    </div>
+    <!-- <script src="{% static 'js/script.js' %}"></script> -->
+  </body>
+</html>

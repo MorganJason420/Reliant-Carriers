@@ -1,0 +1,986 @@
+html{
+    height: 150%;
+    font-family: Arial, Helvetica, sans-serif;
+    min-height: 100%;
+    background-color: #f4f4f4;
+    color: #333;
+    padding: 10px;
+    margin: 0;
+}
+
+.reliant-container {
+    width: 100%;
+    margin: 0 50px;
+}
+.navbar {
+    display: flex;
+    width: 100%;
+ 
+}
+
+.logo {
+    width: 5%;
+    height: 80px;
+    padding: 4px;
+    position: relative;
+    top: 35px;
+    left: 15px;
+}
+
+.trucker-logo {
+    width: 70%;
+    height: 80%;
+}
+
+.nav-p {
+    position: relative;
+    top: 30px;
+    left: 10px;
+    font-family: "Space Grotesk", sans-serif;
+    font-optical-sizing: auto;
+    font-size: 18px;
+    justify-content: center;
+    align-items: center;
+}
+
+.nav-p p {
+    padding: 10px;
+    font-weight: lighter;
+}
+
+.nav-links {
+    display: flex;
+    position: relative;
+    left: 500px;
+    top: 45px;
+}
+
+.nav-links a {
+    color: black;
+    font-family: "Space Grotesk", sans-serif;
+    font-optical-sizing: auto;
+    font-size: 16px;
+    font-weight: 300;
+    padding: 14px 20px;
+    text-decoration: none;
+}
+
+.main-header {
+    position: relative;
+    font-size: 95px;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 700;
+    font-style: normal;
+    width: 90%;
+    right: 40px;
+}
+
+.text-button {
+    display: flex;
+}
+
+.button1 {
+    height: 45px;
+    width: 12%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    left: 30%;
+    border-radius: 0%;
+    background-color: black;
+    top: 5px;
+    padding: 15px;
+}
+.button1-landingpage {
+    height: 45px;
+    width: 12%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    left: 30%;
+    border-radius: 0%;
+    background-color: black;
+    top: 5px;
+    padding: 15px;
+}
+
+
+.main-text {
+    width: 55%;
+    position: relative;
+    right: 35px;
+    bottom: 55px;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 30px;
+}
+
+.gps-image {
+    position: relative;
+    width: 92%;
+    object-fit: cover;
+    height: 500px;
+}
+
+.about-section {
+    position: relative;
+    height: 100%;
+    max-width: 90%;
+}
+
+.about-text {
+    position: relative;
+    font-size: 64px;
+    width: 91%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 700;
+    font-style: normal;
+}
+
+.about-paragraph {
+    position: relative;
+    max-width: 76%;
+    bottom: 20px;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 24px;
+}
+
+.about-p {
+    position: relative;
+    width: 95%;
+    font-family: "Space Grotesk", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+}
+
+.about-p2 {
+    position: relative;
+    width: 85%;
+    font-family: "Space Grotesk", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 18px;
+}
+.signup-h1{
+    width: 33%;
+    position: relative;
+    left: 34%;
+    font-family: "Sora", sans-serif;
+    font-size: 40px;
+    font-weight: 700;
+    font-style: normal;
+}
+.signup-button{
+    height: 45px;
+    width: 25%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    left: 185px;
+    border-radius: 0%;
+    background-color: black;
+    padding: 15px;
+}
+.signup-text{
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    width: 50%;
+}
+
+
+/* SERVICES SECTION STYLES */
+.services-section{
+    position: relative;
+    left: 100px;
+    width: 90%;
+    height: 50%;
+}
+.services-header{
+    width: 95%;
+}
+.services-header h2{
+    position: relative;
+    right: 100px;
+    font-family: "Sora", sans-serif;
+    font-size: 58px;
+    font-weight: 700;
+    width: 60%;
+}
+.services-p{
+    position: relative;
+    left: 355px;
+    width: 70%;
+    bottom: 60px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 24px;
+}
+.services-button{
+    position: relative;
+    width: 20%;
+    left: 356px;
+}
+.service-btn{
+    position: relative;
+    height: 45px;
+    width: 80%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    color: #fff;
+    border-radius: 0%;
+    background-color: black;
+    top: 5px;
+    padding: 15px;
+}
+hr{
+  border: none; /* Remove default border */
+  height: 1px; /* Set desired thickness */
+  background-color: #333; /* Set desired color */
+  margin: 20px 28px;
+  width: 96.6%; /* Add some spacing above and below */
+
+}
+.service1{
+    position: relative;
+    display: flex;
+}
+.service1-img{
+    position: relative;
+    width: 30%;
+    left: 300px;
+}
+.service-img1{
+    width: 100%;
+    position: relative;
+
+}
+.service1-txt{
+    position: relative;
+    width: 40%;
+    left: 350px;
+}
+.service1-txt h6{
+    position: relative;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 24px;
+    width: 60%;
+    bottom: 50px;
+}
+.service1-txt p{
+    position: relative;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 16px;
+    width: 95%;
+    bottom: 75px;
+}
+.service2{
+    position: relative;
+    display: flex;
+}
+.service2-img{
+    position: relative;
+    width: 30%;
+    left: 300px;
+}
+.service-img2{
+    width: 100%;
+    position: relative;
+}
+.service2-txt{
+    position: relative;
+    width: 40%;
+    left: 350px;
+}
+.service2-txt h6{
+    position: relative;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 24px;
+    width: 60%;
+    bottom: 50px;
+}
+.service2-txt p{
+    position: relative;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 16px;
+    width: 95%;
+    bottom: 75px;
+}
+.service3{
+    position: relative;
+    display: flex;
+}
+.service3-img{
+    position: relative;
+    width: 30%;
+    left: 300px;
+}
+.service-img3{
+    width: 100%;
+    position: relative;
+}
+.service3-txt{
+    position: relative;
+    width: 40%;
+    left: 350px;
+}
+.service3-txt h6{
+    position: relative;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 24px;
+    width: 60%;
+    bottom: 50px;
+}
+.service3-txt p{
+    position: relative;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 16px;
+    width: 95%;
+    bottom: 75px;
+}
+.testimonials-header{
+    position: relative;
+    height: 150px;
+}
+.header2{
+    font-family: "Sora", sans-serif;
+    font-size: 64px;
+    font-weight: 700;
+    width: 60%;
+    position: relative;
+    left: 20px;
+}
+.testimonials-txt{
+    display: flex;
+    position: relative;
+}
+.testimonials-txtheader{
+    position: relative;
+    width: 20%;
+    left: 300px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+.testimonials-txtparagraph{
+    position: relative;
+    width: 45%;
+    left: 350px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 22px;
+    bottom: 10px;
+}
+.testimonials-txt2{
+    display: flex;
+    position: relative;
+}
+.testimonials-txtheader2{
+    position: relative;
+    width: 20%;
+    left: 300px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+.testimonials-txtparagraph2{
+    position: relative;
+    width: 45%;
+    left: 350px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 22px;
+    bottom: 10px;
+}
+.testimonials-txt3{
+    display: flex;
+    position: relative;
+}
+.testimonials-txtheader3{
+    position: relative;
+    width: 20%;
+    left: 300px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+.testimonials-txtparagraph3{
+    position: relative;
+    width: 45%;
+    left: 350px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 22px;
+    bottom: 10px;
+}
+.discover-section{
+    background-color: rgb(224, 224, 224);
+    position: relative;
+    width: 95%;
+    min-height: 1000px;
+}
+.discover-header{
+    position: relative;
+    width: 75%;
+    top: 50px;
+}
+.discovertxt-section{
+    position: relative;
+    top: 100px;
+}
+.discover-header h2{
+    position: relative;
+    left: 100px;
+    font-size: 64px;
+    font-family: "Sora", sans-serif;
+    font-weight: 700;
+    width: 70%;
+}
+.discover-p1{
+    position: relative;
+    left: 100px;
+    width: 80%;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 24px;
+}
+.discover-text{
+    position: relative;
+    display: flex;
+    left: 230px;
+    width: 70%;
+}
+.discover-text2{
+    position: relative;
+    display: flex;
+    left: 230px;
+    width: 70%;
+}
+.discover-text3{
+    position: relative;
+    display: flex;
+    left: 230px;
+    width: 70%;
+}
+.p-header{
+    width: 10%;
+    position: relative;
+    left: 14px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+.p-body{
+    width: 20%;
+    top: 3px;
+    position: relative;
+    left: 108px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+.p-footer{
+    width: 40%;
+    position: relative;
+    left: 274px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+
+/* Sidebar.css */
+:root {
+    --sidebar-width: 280px;
+    --primary-color: #1a1a1a;
+    --accent-color: #1a1a1a; /* Professional Trucking Red */
+    --text-white: #ffffff;
+}
+
+/* Sidebar Container */
+.sidebar {
+    height: 95vh;
+    width: var(--sidebar-width);
+    position: fixed;
+    top: 0;
+    left: 0;
+    background-color: var(--primary-color);
+    color: var(--text-white);
+    transition: transform 0.3s ease-in-out;
+    display: flex;
+    flex-direction: column;
+    z-index: 1000;
+    padding: 20px;
+    box-shadow: 2px 0 5px rgba(0,0,0,0.5);
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 350;
+    font-style: normal;
+    font-size: 18px;
+}
+
+.sidebar.closed {
+    transform: translateX(-100%);
+}
+
+/* Header */
+.sidebar-header {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 30px;
+    border-bottom: 1px solid #333;
+    padding-bottom: 15px;
+}
+
+.sidebar-logo {
+    width: 40px;
+    height: auto;
+}
+
+.brand-name {
+    font-size: 1.1rem;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+/* Sections */
+.sidebar-content {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.nav-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 25px;
+}
+
+.section-title {
+    color: #666;
+    font-size: 0.7rem;
+    margin-bottom: 5px;
+    letter-spacing: 1px;
+}
+
+/* Links & Buttons */
+.nav-section a, .nav-btn {
+    text-decoration: none;
+    color: #ccc;
+    padding: 12px;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    transition: 0.2s;
+    background: transparent;
+    border: none;
+    text-align: left;
+    cursor: pointer;
+}
+
+.nav-section a:hover, .nav-btn:hover {
+    background-color: #333;
+    color: var(--text-white);
+}
+
+/* Admin Specific Style */
+.admin-section .nav-btn {
+    border-left: 3px solid transparent;
+}
+
+.admin-section .nav-btn:hover {
+    border-left: 3px solid var(--accent-color);
+}
+
+/* Hamburger Toggle */
+.hamburger-btn {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    z-index: 1100;
+    background: var(--primary-color);
+    color: white;
+    border: none;
+    padding: 10px 15px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 1.2rem;
+}
+
+/* Footer & Logout */
+.sidebar-footer {
+    border-top: 1px solid #333;
+    padding-top: 20px;
+}
+
+.logout-btn {
+    width: 100%;
+    background-color: var(--accent-color);
+    color: white;
+    border: none;
+    padding: 12px;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.logout-btn:hover {
+    background-color: #333;
+}
+
+/* Mobile Overlay */
+.overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0,0,0,0.5);
+    z-index: 999;
+}
+
+/* USER SIDEBAR */
+/* User Badge Styling */
+.user-badge {
+    font-size: 0.65rem;
+    background: #444;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #ff9800; /* Orange to distinguish from Admin Red */
+    font-weight: bold;
+}
+
+/* Status Card */
+.status-card {
+    background: #252525;
+    padding: 15px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+/* Trip Interaction Buttons */
+.trip-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.action-btn {
+    border: none;
+    padding: 8px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.action-btn.start { background: #2e7d32; color: white; grid-column: span 2; } /* Green */
+.action-btn.rest { background: #f9a825; color: white; } /* Yellow/Orange */
+.action-btn.complete { background: #c62828; color: white; } /* Red */
+
+.action-btn:hover {
+    filter: brightness(1.2);
+}
+
+/* Specific Link Highlight for ELD */
+.nav-link.highlighted {
+    border: 1px solid #444;
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff !important;
+}
+
+/* Reusable Nav Link Style */
+.nav-link {
+    text-decoration: none;
+    color: #ccc;
+    padding: 10px;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    display: block;
+    transition: 0.2s;
+}
+
+.nav-link:hover {
+    background-color: #333;
+    color: white;
+}
+
+/* REACT FORM STYLES */
+.auth-container{
+    width: 50%;
+    position: relative;
+    left: 29%;
+}
+.btn {
+    font-size: 16px;
+    outline: none;
+}
+
+.login-button {
+    height: 45px;
+    width: 40%;
+    font-family: "Sora", sans-serif;
+    font-weight: 400;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    left: 75px;
+    border-radius: 0%;
+    background-color: black;
+    padding: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    cursor: pointer;
+}
+.login-button1{
+    height: 45px;
+    width: 40%;
+    font-family: "Sora", sans-serif;
+    font-weight: 400;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    left: 100px;
+    border-radius: 0%;
+    background-color: black;
+    padding: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    cursor: pointer;
+}
+.login-text {
+    position: relative;
+    left: 108px;
+    font-family: "Sora", sans-serif;
+    font-size: 14px;
+    width: 55%;
+}
+.login-text1{
+    position: relative;
+    left: 20px;
+    font-family: "Sora", sans-serif;
+    font-size: 14px;
+    width: 82%;
+}
+.login-header {
+    width: 61%;
+    position: relative;
+    left: 120px;
+    font-family: "Sora", sans-serif;
+    margin-top: 50px;
+}
+
+.form-groups {
+    max-width: 480px;
+    height: 320px;
+    margin: 0 auto;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    padding: 20px;
+}
+
+.form-group {
+    position: relative;
+}
+
+form {
+    display: block;
+    width: 52%;
+    height: 100%;
+    margin: 0 auto;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    padding: 20px;
+    background: white;
+    font-family: "Sora", sans-serif;
+    font-weight: 400;
+    font-size: 14px;
+}
+
+form p {
+    position: relative;
+    display: block;
+    width: 6.8px;
+    font-family: "Sora", sans-serif;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"] {
+    width: 100%;
+    padding: 8px;
+    margin: 10px 0 20px;
+    border-radius: 5px;
+    box-sizing: border-box;
+    border: 1px solid #ddd;
+}
+.label-input{
+    width: 100%;
+    position: relative;
+}
+.contact-container {
+    position: relative;
+    max-width: 99%;
+    height: 900px;
+    margin: 0 70px;
+}
+
+.header-text {
+    position: relative;
+    top: 130px;
+    max-width: 70%;
+    display: flex;
+}
+
+.contact-header {
+    position: relative;
+    left: 160px;
+    font-size: 64px;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 700;
+    font-style: normal;
+}
+
+.contact-p {
+    position: relative;
+    top: 49px;
+    left: 470px;
+    width: 28%;
+    font-family: "Space Grotesk", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 300;
+    font-style: normal;
+}
+.contact-form{
+    position: relative;
+    left: 805px;
+    top: 150px;
+    width: 30%;
+    height: 40%;
+    display: block;
+}
+.contactform-header{
+    height: 20%;
+    width: 100%;
+    display: block;
+}
+label {
+    width: 150px;
+    display: block;
+    font-size: 17px;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 300;
+    font-style: normal;
+}
+.message {
+  border: 1px solid black;
+  border-radius: 8px;
+  height: 100px;
+  width: 75%;
+}
+.email{
+  border: 1px solid black;
+  border-radius: 8px;
+  width: 75%;
+}
+.contact-button{
+    height: 45px;
+    width: 50%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    left: 54px;
+    border-radius: 0%;
+    background-color: black;
+    top: 70px;
+    padding: 15px;
+}
+
+.about-discover {
+    width: 25%;
+    height: 70px;
+}
+
+.button2 {
+    height: 45px;
+    width: 55%;
+    font-family: "Sora", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-size: 14px;
+    color: #fff;
+    position: relative;
+    border-radius: 0%;
+    background-color: black;
+    top: 5px;
+    padding: 15px;
+}
+.about-image{
+    width: 90%;
+    height: 600px;
+}
+.eld-about{
+    position: relative;
+    top: 30px;
+    width: 88%;
+    object-fit: cover;
+    height: 500px;
+}

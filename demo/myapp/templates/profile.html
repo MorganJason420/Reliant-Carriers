@@ -1,0 +1,25 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>My-Profile</title>
+    <link rel="stylesheet" href="{% static 'styles/styles.css' %}">
+</head>
+<body>
+    <div class="success-message">
+    <h1>Success</h1>
+    <p>We have received your email.Welcome to your profile page {{request.user.username}}!</p>
+    <a href="{% url 'home' %}">Back to base page</a>
+
+    <!-- <h3>In your profile.html, you can now use tags like:
+
+{{ driver.firstname }}
+
+{{ driver.city }}
+
+{{ user.username }} (This comes from the Auth User model)</h3>
+ -->
+
+</div>
+</body>
+</html>

@@ -1,0 +1,148 @@
+from django.shortcuts import render, redirect
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.decorators import login_required 
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.views import View 
+from django.contrib.auth.models import User
+from django.core.exceptions import ObjectDoesNotExist
+
+# DRF Imports
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.authtoken.models import Token 
+from rest_framework.response import Response
+from rest_framework import status
+
+from .models import Driver
+from .forms import SignUpForm
+from .serializers import DriverSerializer, SignUpSerializer, LoginSerializer
+# --- Basic Website Views ---
+
+def home(request):
+    return render(request, "base.html")
+
+def contact_view(request):
+    return render(request, "accounts/contact.html")
+
+def about_view(request):
+    return render(request, "about.html")
+
+# --- Authentication Views ---
+
+def signup_view(request):
+    if request.method == 'POST':
+        form = SignUpForm(request.POST)
+        if form.is_valid():
+            username = form.cleaned_data.get("username")
+            password = form.cleaned_data.get("password")
+            email = form.cleaned_data.get("email")
+            first_name = form.cleaned_data.get("firstname")
+            last_name = form.cleaned_data.get("lastname")
+
+            user = User.objects.create_user(username=username, password=password, email=email)
+            Driver.objects.create(
+                user=user, 
+                firstname=first_name, 
+                lastname=last_name, 
+                email=email
+            )
+            login(request, user)
+            return redirect('dashboard') # Redirect to dashboard
+    else:
+        form = SignUpForm()
+    return render(request, "accounts/signup.html", {'form': form})
+
+def login_view(request):
+    if request.method == 'POST':
+        u = request.POST.get("username")
+        p = request.POST.get("password")
+        user = authenticate(request, username=u, password=p)
+        if user is not None:
+            login(request, user)
+            return redirect('dashboard') 
+        else:
+            return render(request, 'accounts/login.html', {'error': "Invalid credentials"})
+    return render(request, 'accounts/login.html')
+
+def logout_view(request):
+    logout(request)
+    return redirect('home')
+
+# --- Profile & Protected Views ---
+
+@login_required
+def profile_view(request):
+    try:
+        driver_profile = request.user.driver 
+    except ObjectDoesNotExist:
+        driver_profile = None
+    return render(request, 'profile.html', {'driver': driver_profile})
+
+
+@login_required
+def dashboard_view(request):
+    return render(request, 'profile.html') 
+
+
+class ProtectedView(LoginRequiredMixin, View):
+    def get(self, request):
+        return render(request, 'api/profile/')
+
+# --- API for React Admin ---
+
+@api_view(['GET', 'PUT'])
+@permission_classes([IsAuthenticated])
+def api_driver_profile(request):
+    try:
+        driver = request.user.driver
+    except ObjectDoesNotExist:
+        return Response({
+            "firstname": request.user.username, 
+            "username": request.user.username,
+            "is_staff": request.user.is_staff
+        })
+    if request.method == 'GET':
+        serializer = DriverSerializer(driver)
+        return Response(serializer.data)
+
+    elif request.method == 'PUT':
+        serializer = DriverSerializer(driver, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=400)
+    
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def api_signup(request):
+    serializer = SignUpSerializer(data=request.data)
+    if serializer.is_valid():
+        serializer.save()
+        return Response({"message": "User created successfully"}, status=status.HTTP_201_CREATED)
+    
+    # Return the specific errors (e.g., {'username': ['A user with that username already exists.']})
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def api_login(request):
+    # We use the serializer to validate incoming data
+    username = request.data.get('username')
+    password = request.data.get('password')
+    
+    user = authenticate(username=username, password=password)
+    
+    if user:
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response({
+            'token': token.key,
+            'username': user.username,
+            'is_staff': user.is_staff,
+            'message': "Login successful"
+        }, status=status.HTTP_200_OK)
+    else:
+        return Response({
+            "non_field_errors": ["Invalid username or password."]
+        }, status=status.HTTP_400_BAD_REQUEST)
+

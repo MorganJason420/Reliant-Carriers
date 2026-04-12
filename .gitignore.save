@@ -1,0 +1,12 @@
+
+myenv/
+venv/
+env/
+__pycache__/
+*.pyc
+
+ ^T Execute
+
+
+x
+ex
