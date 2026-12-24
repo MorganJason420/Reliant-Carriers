@@ -20,8 +20,8 @@ function ContactPage() {
                 <div className="info-text">
                     <h1 className="info-title">CONTACT</h1>
                     <p>
-                        Reach out to RELIANT CARRIERS to discover how our trucking services
-                        can meet your transportation requirements and more.
+                        Ask us how Reliant Carriers can help your trucking company, or tell
+                        us what you need from trucking software.
                     </p>
                     <dl className="contact-list">
                         <div>

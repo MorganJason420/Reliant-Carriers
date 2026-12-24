@@ -7,7 +7,7 @@ function Footer() {
         <footer className="footer-container">
             <div className="footer-header">
                 <h2>RELIANT CARRIERS</h2>
-                <p>Reliant Carriers is a trucking logistics company.</p>
+                <p>Management software for trucking companies.</p>
                 <Link to="/about" className="footer-button">About Us</Link>
             </div>
             <div className="footer-body">

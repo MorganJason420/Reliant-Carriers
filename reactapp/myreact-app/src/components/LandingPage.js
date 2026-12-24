@@ -1,200 +1,107 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
-import { homePathFor } from '../homePath';
-import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
-import aboutImage from '../images/Images-Logos/Trucker_Model_030618-35_Cleared-scaled (1).jpg';
-import longHaul from '../images/staticimages/Longhaultrucks.webp';
-import expressDelivery from '../images/staticimages/expressdeliverytruck.avif';
-import serviceDelivery from '../images/staticimages/speciaizedtransportsolution.avif'
+import { Link } from 'react-router-dom';
+import '../components.css';
+import heroImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
+import cabImage from '../images/Images-Logos/Trucker_Model_030618-35_Cleared-scaled (1).jpg';
+import tripsImage from '../images/staticimages/Longhaultrucks.webp';
+import dutyImage from '../images/staticimages/driver-duty-log-tablet.webp';
+import fleetImage from '../images/staticimages/speciaizedtransportsolution.avif';
 
+const features = [
+    {
+        title: 'Trip Management',
+        image: tripsImage,
+        alt: 'Long-haul truck and trailer on an open road',
+        text: `Plan a trip with its pickup and drop-off towns, times, truck, driver, co-driver, client and cargo.
+            Everyone on the trip sees the same details, and the office sees which trips are running late.`,
+    },
+    {
+        title: 'Driver Duty Logs and Fuel Records',
+        image: dutyImage,
+        alt: 'Truck driver checking a tablet behind the wheel',
+        text: `Drivers record driving, work and rest with one tap, and see how many driving hours they have left under
+            the standard rules for the USA, Europe or Kenya. They add each fill-up, and the app works out fuel use.`,
+        note: 'The duty log is a working record. It is not a certified ELD or tachograph.',
+    },
+    {
+        title: 'Truck and Driver Compliance',
+        image: fleetImage,
+        alt: 'Truck with a loading crane at a work site',
+        text: `Keep registration, insurance, inspection and licence dates in one place. The app warns the office before
+            papers expire, and when a truck or driver is booked on two trips at once.`,
+    },
+];
 
+const reasons = [
+    {
+        title: 'Made for Many Countries',
+        text: 'Distances show in kilometres or miles, and fuel in litres or gallons, to suit where you work.',
+    },
+    {
+        title: 'Your Data Stays Yours',
+        text: 'Each company sees only its own trucks, drivers, clients and trips. Owners choose who joins, and can remove access at any time.',
+    },
+    {
+        title: 'People Make the Decisions',
+        text: 'The app points out problems early and never blocks your work. Your team decides what to do next.',
+    },
+];
 
-// 1. ADD 'setAuthView' to the props here
-function LandingPage({ user, setAuthView }) {
-  const navigate = useNavigate();
+// Headings go h1, h2, h3 in order, so search engines and screen readers can follow the page
+function LandingPage() {
+    return (
+        <div className="landing">
+            <section>
+                <h1 className="landing-title">TRUCKING MANAGEMENT SOFTWARE</h1>
+                <div className="landing-intro">
+                    <p>
+                        Reliant Carriers keeps your trips, drivers, trucks, fuel and papers in one place,
+                        so the office and the road always work from the same record.
+                    </p>
+                    <Link className="landing-button" to="/signup">Get Started</Link>
+                </div>
+                <img src={heroImage} alt="Truck driver using a phone beside a truck at sunset" className="landing-photo" />
+            </section>
 
-  const handleButtonClick = () => {
-    if (user) {
-      // If logged in, go to the correct dashboard based on role
-      navigate(homePathFor(user));
-    } else {
-      // 2. USE setAuthView to ensure the Signup form shows up
-      setAuthView('signup'); 
-      // 3. Navigate to the signup route defined in App.js
-      navigate('/signup'); 
-    }
-  };
+            <section>
+                <h2>SOFTWARE FOR TRUCKING COMPANIES</h2>
+                <p className="landing-lead">
+                    Reliant Carriers is not a transport company. We make the software that trucking companies
+                    use to plan trips, support their drivers and look after their trucks.
+                </p>
+                <p className="landing-text">
+                    Owners and dispatchers get a clear view of the whole company. Drivers get a simple page for
+                    their own trips. It works in the browser on a phone, tablet or computer.
+                </p>
+                <Link className="landing-button" to="/about">About Reliant Carriers</Link>
+                <img src={cabImage} alt="Driver using a screen in a truck cab" className="landing-photo" loading="lazy" />
+            </section>
 
-  return (
-    <div className='reliant-container'>
-      <h1 className="main-header">RELIANT CARRIERS</h1>
-      <div className="text-button">
-        <h2 className="main-text">
-          Welcome {user ? user.username : 'Guest'}, to Reliant Carriers.
-          Built to get you moving faster. We turn your trip info into turn-by-turn routes and audit-ready logs so you can stay focused on the drive.        </h2>
-        
-        {/* Simplified button logic */}
-        <button 
-          className="button1-landingpage" 
-          onClick={handleButtonClick}
-        >
-          {user ? "Go to Dashboard" : "Get Started"}
-        </button>
-      </div>
-      
-      <div className="home-image">
-        <img src={localImage} alt="GPS-image" className="gps-image" />
-      </div>
+            <section id="features">
+                <h2>FLEET MANAGEMENT FEATURES</h2>
+                {features.map(({ title, image, alt, text, note }) => (
+                    <article className="landing-feature" key={title}>
+                        <img src={image} alt={alt} loading="lazy" />
+                        <div>
+                            <h3>{title}</h3>
+                            <p>{text}</p>
+                            {note && <p><strong>{note}</strong></p>}
+                        </div>
+                    </article>
+                ))}
+            </section>
 
-      <div className="about-section">
-        <h3 className="about-text">ABOUT RELIANT CARRIERS</h3>
-        <div className="about-paragraph">
-          <p className="about-p">
-            RELIANT CARRIERS is a premier trucking transport company dedicated
-            to providing efficient and secure transportation solutions for all
-            types of goods. With a team of experienced professionals and a
-            modern fleet, we prioritize safety, reliability, and customer
-            satisfaction.
-          </p>
-          <p className="about-p2">
-            We specialize in long-haul trucking, express delivery, and
-            specialized transport solutions tailored to meet the unique
-            requirements of our clients. Our commitment to excellence and our
-            personalized approach set us apart in the industry.
-          </p>
+            <section className="landing-reasons">
+                <h2>WHY CHOOSE RELIANT CARRIERS</h2>
+                {reasons.map(({ title, text }) => (
+                    <div className="landing-reason" key={title}>
+                        <h3>{title}</h3>
+                        <p>{text}</p>
+                    </div>
+                ))}
+                <Link className="landing-button" to="/contact">Talk to Us</Link>
+            </section>
         </div>
-        <div className="about-discover">
-          <button className="button2" onClick={() => navigate('/about')}>
-            Discover More
-          </button>
-        </div>
-        <div className="about-image">
-          <img
-            src={aboutImage}
-            alt="ELD"
-            className="eld-about"
-          />
-        </div>
-      </div>
-      <div className="services-section" id="services">
-        <div className="services-header">
-          <h2>OUR SERVICES</h2>
-          <div className="services-p">
-            Our comprehensive services encompass various transportation needs,
-            including long-haul trucking, express delivery, and specialized
-            transport solutions tailored to the specific demands of our clients.
-          </div>
-          <div className="services-button">
-            <button className="service-btn" onClick={() => navigate('/#services-list')}>Explore Services</button>
-          </div>
-        </div>
-      </div>
-      <div className="services-examples" id="services-list">
-        <hr />
-        <div className="service1">
-          <div className="service1-img">
-            <img
-              className="service-img1"
-              src={longHaul}
-              alt="longhaultrucking"
-            />
-          </div>
-          <div className="service1-txt">
-            <h6>Long-Haul Trucking Efficient Transportation</h6>
-            <p>
-              We excel in providing safe and timely long-haul trucking services,
-              ensuring the efficient delivery of goods across extensive
-              distances. Our focus on reliability and efficiency aligns with the
-              business needs of our clients.
-            </p>
-          </div>
-        </div>
-        <hr />
-        <div className="service2">
-          <div className="service2-img">
-            <img
-              src={expressDelivery}
-              alt=""
-              className="service-img2"
-            />
-          </div>
-          <div className="service2-txt">
-            <h6>Express Delivery Swift Solutions</h6>
-            <p>
-              For time-sensitive shipments that require immediate attention, our
-              express delivery services offer swift and secure transportation
-              options. We understand the significance of urgent deliveries and
-              prioritize prompt solutions.
-            </p>
-          </div>
-        </div>
-        <hr />
-        <div className="service3">
-          <div className="service3-img">
-            <img
-              src={serviceDelivery}
-              alt="service-delivery"
-              className="service-img3"
-            />
-          </div>
-          <div className="service3-txt">
-            <h6>Specialized Transport Tailored Solutions</h6>
-            <p>
-              Our specialized transport solutions cater to unique cargo
-              requirements, guaranteeing the secure and timely delivery of goods
-              that demand special handling. Clients trust us for our expertise
-              in specialized transportation.
-            </p>
-          </div>
-        </div>
-        <hr />
-      </div>
-      <div className="discover-section">
-        <div className="discover-header">
-          <h2>WHY CHOOSE US</h2>
-          <p className="discover-p1">
-            Discover the factors that distinguish RELIANT CARRIERS as the
-            preferred choice for secure and efficient transportation services.
-            Our unwavering commitment to safety, efficiency, and customer
-            satisfaction drives our operations.
-          </p>
-        </div>
-        <div className="discovertxt-section">
-        <hr />
-        <div className="discover-text">
-          <p className="p-header">Safety Commitment</p>
-          <p className="p-body">Priority on Safety</p>
-          <p className="p-footer">
-            At RELIANT CARRIERS, safety is our foremost priority. We adhere to
-            stringent safety standards to safeguard your cargo and ensure the
-            well-being of our team members.
-          </p>
-        </div>
-        <hr />
-        <div className="discover-text2">
-          <p className="p-header">Operational Efficiency</p>
-          <p className="p-body">Optimized Solutions</p>
-          <p className="p-footer">
-            Efficiency is at the core of our operations. We optimize routes,
-            streamline processes, and leverage advanced technology to provide
-            expedited and reliable transportation services to our clients.
-          </p>
-        </div>
-        <hr />
-        <div className="discover-text3">
-          <p className="p-header">Customer-Centric Approach</p>
-          <p className="p-body">Your Satisfaction Matters</p>
-          <p className="p-footer">
-            Our business revolves around our clients. We actively listen to
-            their needs, respond promptly to inquiries, and consistently strive
-            to surpass their expectations with our personalized and dedicated
-            service.
-          </p>
-        </div>
-      </div>
-      </div>
-    </div>
-  );
+    );
 }
 
 export default LandingPage;

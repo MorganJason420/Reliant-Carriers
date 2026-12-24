@@ -1005,7 +1005,7 @@ describe('office pages', () => {
 describe('public pages', () => {
   test.each([[null], ['driver'], ['owner']])('%s can open About', async (role) => {
     openAs(role, '/about');
-    expect(await screen.findByText('WHO WE ARE')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'ABOUT RELIANT CARRIERS' })).toBeInTheDocument();
   });
 
   test.each([[null], ['driver'], ['owner']])('%s can open Contact', async (role) => {
@@ -1038,18 +1038,35 @@ describe('public pages', () => {
     await expectPath('/about');
     clickLink('Contact Us');
     await expectPath('/contact');
-    clickLink('Services');
+    clickLink('Features');
     await expectPath('/');
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
   });
 
-  test('landing page buttons work', async () => {
+  test('landing page links work', async () => {
     openAs(null, '/');
-    clickButton('Discover More');
+    clickLink('About Reliant Carriers');
     await expectPath('/about');
     clickLink('Home');
     await expectPath('/');
-    clickButton('Get Started');
+    clickLink('Get Started');
     await expectPath('/signup');
+  });
+
+  test.each(['/', '/about', '/contact'])('%s has one main heading, and never skips a level', (path) => {
+    openAs(null, path);
+    const levels = screen.getAllByRole('heading').map((heading) => Number(heading.tagName[1]));
+    expect(levels[0]).toBe(1);
+    expect(levels.filter((level) => level === 1)).toHaveLength(1);
+    levels.slice(1).forEach((level, i) => expect(level - levels[i]).toBeLessThanOrEqual(1));
+  });
+
+  test('each page has its own title and description for search engines', async () => {
+    document.head.innerHTML = '<meta name="description" content="">';
+    openAs(null, '/');
+    expect(document.title).toBe('Trucking Management Software | Reliant Carriers');
+    clickLink('Contact Us');
+    await waitFor(() => expect(document.title).toBe('Contact Us | Reliant Carriers'));
+    expect(document.querySelector('meta[name="description"]').content).toMatch(/Nairobi/);
   });
 });

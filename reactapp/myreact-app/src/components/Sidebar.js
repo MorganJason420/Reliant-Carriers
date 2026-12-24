@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import '../components.css';
-import logo from '../images/1.jpg';
 import { homePathFor } from '../homePath';
 
 // Same width as the phone rules in components.css
@@ -39,7 +38,7 @@ function Sidebar({ user, badge, onLogout, children }) {
 
             <div className={`sidebar ${isOpen ? 'open' : 'closed'}`}>
                 <div className="sidebar-header">
-                    <img src={logo} alt="" className="sidebar-logo" />
+                    <img src={`${process.env.PUBLIC_URL}/logo.svg`} alt="" className="sidebar-logo" />
                     <div>
                         <div className="brand-name">RELIANT CARRIERS</div>
                         <div className="sidebar-company">{user.company}</div>

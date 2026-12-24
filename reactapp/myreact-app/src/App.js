@@ -29,12 +29,13 @@ import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
 import Footer from './components/Footer';
 import { getEmail } from './api';
+import { showPageInfo } from './pageInfo';
 import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
 
 // ... imports ...
 
 // React Router keeps the old scroll position when the page changes. This starts
-// each page at the top, or at a section when the link has one (like /#services).
+// each page at the top, or at a section when the link has one (like /#features).
 function ScrollManager() {
   const location = useLocation();
 
@@ -46,6 +47,8 @@ function ScrollManager() {
       window.scrollTo(0, 0);
     }
   }, [location]);
+
+  useEffect(() => { showPageInfo(location.pathname); }, [location.pathname]);
 
   return null;
 }
@@ -109,7 +112,7 @@ function App() {
             {user && <EmailBanner account={emailAccount} />}
             <Routes>
               {/* Public pages: anyone already logged in goes to their own home */}
-              <Route path="/" element={user ? goHome : <LandingPage user={user} authView={authView} setAuthView={setAuthView} />} />
+              <Route path="/" element={user ? goHome : <LandingPage />} />
               <Route
                 path="/login"
                 element={user ? goHome : (

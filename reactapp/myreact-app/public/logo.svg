@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Reliant Carriers</title>
+  <rect width="64" height="64"/>
+  <g fill="#fff">
+    <rect x="5" y="14" width="35" height="29" rx="2"/>
+    <path d="M42.5 22h8.3a2 2 0 0 1 1.6.8L58.6 31a2 2 0 0 1 .4 1.2V43H42.5z"/>
+  </g>
+  <path transform="translate(1 1) scale(.9)" fill-rule="evenodd" d="M15.5 18h9.5a6.2 6.2 0 0 1 2.9 11.7l4.1 8.3h-5.3l-3.6-7.6h-2.8V38h-4.8zm4.8 4.2v4.2h4.3a2.1 2.1 0 0 0 0-4.2z"/>
+  <path d="M46.5 26h3.3l4.2 5.8h-7.5z"/>
+  <g fill="#fff" stroke="#000" stroke-width="2.5">
+    <circle cx="13" cy="44" r="5"/><circle cx="25" cy="44" r="5"/><circle cx="50.5" cy="44" r="5"/>
+  </g>
+  <path fill="#ff9800" d="M5 53h14v3H5zM25 53h14v3H25zM45 53h14v3H45z"/>
+</svg>
