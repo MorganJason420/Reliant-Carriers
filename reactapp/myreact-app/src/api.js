@@ -30,6 +30,8 @@ export const getTrips = () => axios.get(`${API_URL}/api/trips/`, withToken());
 export const getTrip = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/`, withToken());
 export const getDuty = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, withToken());
 export const changeDuty = (id, change) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, change, withToken());
+export const getSteps = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, withToken());
+export const saveStep = (id, step) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, step, withToken());
 export const getFuel = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, withToken());
 export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, withToken());
 

@@ -3,6 +3,7 @@ import '../components.css';
 import { getOverview } from '../api';
 import { dutyLabel, formatMinutes } from '../dutyTime';
 import { formatMoney, formatTime, greeting, placeName, roadProgress, tripTitle } from '../tripText';
+import { stepNames, stopNames } from '../stepText';
 import { useLive } from '../useLive';
 import Expiry from './Expiry';
 import MapDashboard from './MapDashboard';
@@ -43,6 +44,16 @@ function dutyText(duty) {
     return `${dutyLabel[duty.status]} since ${formatTime(duty.since)}${left == null ? '' : ` | ${formatMinutes(left)} of driving left`}`;
 }
 
+// What the driver last pressed, or the clock if the truck is being held
+function Stage({ stage }) {
+    const { step, waiting } = stage || {};
+    if (waiting) {
+        const over = waiting.over_minutes > 0;
+        return <span className={`chip ${over ? 'in_progress' : ''}`}>{stopNames[waiting.stop]}: waiting {formatMinutes(waiting.waited_minutes)}{over && `, ${formatMinutes(waiting.over_minutes)} over`}</span>;
+    }
+    return step ? <span className="chip">{stepNames[step]}</span> : null;
+}
+
 function DispatchBoard({ trips, total }) {
     return (
         <section className="board">
@@ -58,7 +69,7 @@ function DispatchBoard({ trips, total }) {
                                     <span className={`chip ${trip.is_late ? 'late' : 'in_progress'}`}>{trip.is_late ? 'Past its drop-off time' : 'In progress'}</span>
                                     Drop-off: {formatTime(trip.drop_off_time)}
                                 </span>
-                                <span className="board-duty">{dutyText(trip.duty)}</span>
+                                <span className="board-duty">{dutyText(trip.duty)} <Stage stage={trip.stage} /></span>
                             </Link>
                         </li>
                     ))}
@@ -147,7 +158,7 @@ function Overview({ overview, isOwner }) {
                     <section className="trip-section">
                         <h2>MAP</h2>
                         <MapDashboard trips={onRoad} />
-                        <p className="trip-note">Dots show where a driver last recorded their duty, or the pickup before that. This is not live tracking.</p>
+                        <p className="trip-note">Dots show where a driver last recorded their duty or a step, or the pickup before that. This is not live tracking.</p>
                     </section>
                 )}
                 <section className="trip-section">

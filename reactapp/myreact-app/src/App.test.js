@@ -96,6 +96,10 @@ describe('everyone lands on the right page', () => {
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
+    ['owner', '/trips/3/report', '/trips/3/report'],
+    ['dispatcher', '/trips/3/report', '/trips/3/report'],
+    ['driver', '/trips/3/report', DRIVER_HOME],
+    [null, '/trips/3/report', '/login'],
     ['owner', '/trips/3', '/trips/3'],
     ['dispatcher', '/', ADMIN_HOME],
     ['dispatcher', DRIVER_HOME, ADMIN_HOME],
@@ -953,7 +957,7 @@ describe('office pages', () => {
     id, name, email: 'a@example.com', phone: null, city: null, state: null, licence_number: '', licence_country: null,
     licence_expiry: null, can_drive: true, expiries: { licence_expiry: null }, ...more,
   });
-  const client = { id: 7, company_name: 'Tea Exports', contact_person: '', phone: '', email: '' };
+  const client = { id: 7, company_name: 'Tea Exports', contact_person: '', phone: '', email: '', free_waiting_minutes: 120 };
   const place = (name) => ({ lat: 0, lng: 0, place: name });
   const saved = {
     id: 3, status: 'planned', pickup_location: place('Juja'), drop_off_location: place('Embu'),
@@ -1089,7 +1093,7 @@ describe('office pages', () => {
     type('Company', 'Tea Exports');
     clickButton('Save');
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '' }]);
+    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '', free_waiting_minutes: 120 }]);
   });
 
   test('drivers can be edited but not added, and accounts without a profile are named', async () => {
@@ -1161,6 +1165,72 @@ describe('office pages', () => {
     expect(details).toMatchObject({ status: 'in_progress', driver: 1, vehicle: 5, distance: 772.5, cargo: [] });
     expect(details.pickup_town).toBeUndefined();
     expect(new Date(details.pickup_time)).toEqual(new Date(saved.pickup_time));
+  });
+});
+
+describe('trip steps', () => {
+  const API = 'http://localhost:8000/api/trips/3/steps/';
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const arrived = { kind: 'arrived_drop_off', happened_at: '2026-02-05T09:00:00Z', place: 'Embu', lat: -0.54, lng: 37.45, by: 'Asha Test', receiver_name: '', signature: [] };
+  const stop = {
+    stop: 'drop_off', arrived_at: arrived.happened_at, planned_at: '2026-02-05T08:30:00Z', counts_from: arrived.happened_at, late_minutes: 30,
+    ended_at: null, is_running: true, free_minutes: 120, waited_minutes: 200, over_minutes: 80,
+  };
+  const waiting = { now: '2026-02-05T12:20:00Z', company: 'Asha Haulage', left: ['delivered'], steps: [arrived], stops: [stop] };
+  const signed = { ...arrived, kind: 'delivered', happened_at: '2026-02-05T12:20:00Z', receiver_name: 'Mary Gate', signature: [[[1, 2], [30, 40]]] };
+  const delivered = { ...waiting, left: [], steps: [arrived, signed], stops: [{ ...stop, is_running: false, ended_at: signed.happened_at }] };
+  const open = (role, steps, path = '/trips/3') => {
+    giveTrip(bareTrip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/steps/') ? Promise.resolve({ data: steps() }) : others(url)));
+    openAs(role, path);
+  };
+  beforeEach(() => { axios.post.mockReset(); axios.patch.mockReset(); });
+
+  test('the driver presses the next step', async () => {
+    let now = { ...waiting, left: ['arrived_pickup', 'loaded', 'left_pickup'], steps: [], stops: [] };
+    open('driver', () => now);
+    axios.post.mockImplementation(() => { now = { ...now, left: ['loaded', 'left_pickup'], steps: [{ ...arrived, kind: 'arrived_pickup' }] }; return Promise.resolve({ data: now }); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrived at pickup' }));
+    expect(await screen.findByText('Saved: arrived at pickup.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([API, { kind: 'arrived_pickup' }]);
+    expect(screen.getByRole('button', { name: 'Loaded' })).toHaveClass('next-step');
+  });
+
+  test('the clock shows what is over, and delivery needs a name and a signature', async () => {
+    open('driver', () => waiting);
+    expect(await screen.findByText('3h 20m')).toBeInTheDocument();
+    expect(screen.getByText('1h 20m over the free time')).toBeInTheDocument();
+    clickButton('Delivered');
+    type('Who received the cargo?', 'Mary Gate');
+    clickButton('Save delivery');
+    expect(await screen.findByText(/Please ask them to sign/)).toBeInTheDocument();
+    expect(axios.post).not.toHaveBeenCalled();
+
+    axios.post.mockRejectedValueOnce({ response: { status: 400, data: { detail: 'This trip is closed.' } } });
+    fireEvent.click(screen.getByLabelText('They could not sign'));
+    clickButton('Save delivery');
+    expect(await screen.findByText('This trip is closed.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][1]).toEqual({ kind: 'delivered', receiver_name: 'Mary Gate', could_not_sign: true });
+    expect(screen.getByLabelText('Who received the cargo?')).toHaveValue('Mary Gate'); // nothing typed is lost
+  });
+
+  test('the office closes a delivered trip and opens the report', async () => {
+    open('dispatcher', () => delivered);
+    axios.patch.mockResolvedValue({ data: {} });
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as completed' }));
+    expect(await screen.findByText('This trip is completed.')).toBeInTheDocument();
+    expect(axios.patch.mock.calls[0].slice(0, 2)).toEqual(['http://localhost:8000/api/office/trips/3/', { status: 'completed' }]);
+    clickLink('Waiting-time report');
+    await expectPath('/trips/3/report');
+    expect(await screen.findByRole('img', { name: 'Signature of Mary Gate' })).toBeInTheDocument();
+    expect(screen.getByText('3h 20m, 1h 20m over the free time')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Arrived at drop-off.*Near Embu \(-0.5400, 37.4500\).*Asha Test/ })).toBeInTheDocument();
+  });
+
+  test('a missed step says so', async () => {
+    open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
+    expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
   });
 });
 

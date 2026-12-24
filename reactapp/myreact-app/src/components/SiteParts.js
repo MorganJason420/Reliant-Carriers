@@ -93,6 +93,16 @@ const example = {
             </div>
         </div>
     ),
+    'delivery-proof': (
+        <>
+            <div className="waiting over"><span>Waiting at the drop-off</span><strong>3h 40m</strong><span>1h 40m over the free time</span></div>
+            <ol className="step-list">
+                {[['Arrived at pickup', '6:10, near Nairobi'], ['Loaded', '7:05'], ['Left pickup', '7:20'], ['Arrived at drop-off', '15:30, near Mombasa']].map(([name, text]) => (
+                    <li key={name} className="done"><strong>{name}</strong><span>{text}</span></li>
+                ))}
+            </ol>
+        </>
+    ),
     compliance: (
         <ul className="lamp-list">
             {[['valid', 'KDA 123A: registration', 'Valid'], ['expires_soon', 'KDB 456B: insurance', 'Expires soon'],

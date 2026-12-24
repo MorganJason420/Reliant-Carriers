@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import '../components.css';
 import { getTrip } from '../api';
@@ -7,6 +7,7 @@ import DutyLog from './DutyLog';
 import Expiry from './Expiry';
 import FuelLog from './FuelLog';
 import TripMap from './TripMap';
+import TripSteps from './TripSteps';
 
 const withUnit = (value, unit) => (value == null ? null : `${value.toLocaleString()} ${unit}`);
 
@@ -37,7 +38,7 @@ const driverRows = (driver) => [
     ['Licence', <Expiry expiry={driver.licence_expiry} />],
 ];
 
-function TripDetails({ trip, isOffice, onLogout }) {
+function TripDetails({ trip, isOffice, onChanged, onLogout }) {
     const { vehicle, driver, co_driver: coDriver, client, cargo } = trip;
 
     return (
@@ -61,6 +62,10 @@ function TripDetails({ trip, isOffice, onLogout }) {
                 The dashed line joins pickup and drop-off. It is not the road route. Place names are the nearest town.
             </p>
 
+            <TripSteps
+                key={`steps-${trip.id}`} tripId={trip.id} isOffice={isOffice} isClosed={['completed', 'cancelled'].includes(trip.status)}
+                isOnTripPage onChanged={onChanged} onLogout={onLogout}
+            />
             <DutyLog key={`duty-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
             <FuelLog key={`fuel-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
 
@@ -120,7 +125,7 @@ function TripDetailsPage({ isOffice, onLogout }) {
     const [trip, setTrip] = useState(null);
     const [message, setMessage] = useState('Loading this trip...');
 
-    useEffect(() => {
+    const load = useCallback(() => (
         getTrip(tripId)
             .then((response) => {
                 setTrip(response.data);
@@ -130,14 +135,15 @@ function TripDetailsPage({ isOffice, onLogout }) {
                 if (error.response?.status === 401) onLogout();
                 else if (error.response?.status === 404) setMessage('We could not find this trip in your trips.');
                 else setMessage('We could not load this trip. Please refresh the page to try again.');
-            });
-    }, [tripId, onLogout]);
+            })
+    ), [tripId, onLogout]);
+    useEffect(() => { load(); }, [load]);
 
     return (
         <div className="trips-page">
             <Link className="back-link" to="/trips">{isOffice ? 'Back to trips' : 'Back to my trips'}</Link>
             <p role="status">{message}</p>
-            {trip && <TripDetails trip={trip} isOffice={isOffice} onLogout={onLogout} />}
+            {trip && <TripDetails trip={trip} isOffice={isOffice} onChanged={load} onLogout={onLogout} />}
         </div>
     );
 }

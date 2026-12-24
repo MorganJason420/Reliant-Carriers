@@ -28,6 +28,7 @@ import OfficeTripsPage from './components/OfficeTripsPage';
 import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
+import TripReportPage from './components/TripReportPage';
 import NotificationsPage, { Bell } from './components/NotificationsPage';
 import { DemoPage, PlanBanner } from './components/DemoPages';
 import Footer from './components/Footer';
@@ -172,6 +173,8 @@ function App() {
               {/* Everyone has trips: drivers see their own, the office sees the whole company's */}
               <Route path="/trips" element={!user ? goHome : isOffice(user) ? <OfficeTripsPage onLogout={handleLogout} /> : <TripsPage onLogout={handleLogout} />} />
               <Route path="/trips/:tripId" element={user ? <TripDetailsPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
+
+              <Route path="/trips/:tripId/report" element={isOffice(user) ? <TripReportPage onLogout={handleLogout} /> : goHome} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

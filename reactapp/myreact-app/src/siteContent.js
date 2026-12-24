@@ -37,6 +37,23 @@ export const features = [
     note: 'This is a working record. It is not a certified ELD or tachograph, so drivers must still keep the official log their country requires.',
   },
   {
+    slug: 'delivery-proof', icon: 'pen', name: 'Delivery proof and waiting time',
+    title: 'Prove how long your truck was held',
+    summary: 'One button for each step of the trip, a clock while you wait, and a signature at delivery.',
+    description: 'Record truck arrival, loading and delivery, measure waiting time against the free time agreed, and collect signed proof of delivery.',
+    problem: 'A truck stands at a gate for five hours. You send a bill for the wait, the client disagrees, and all you have is a phone call to remember.',
+    points: [
+      ['One button at a time', 'Arrived, loaded, left, arrived, delivered. The driver only sees the next one.'],
+      ['A clock that is fair', 'It starts on arrival, or at the planned time if the truck is early.'],
+      ['Free time for each client', 'Set what you agreed. The clock turns orange when it is used up.'],
+      ['The office is told', 'Dispatchers get a notification while there is still time to call the client.'],
+      ['Signed on the phone', 'The receiver types their name and signs with a finger.'],
+      ['A report to send', 'Times, places, waiting and the signature together, to print or save as a PDF.'],
+    ],
+    steps: ['The driver presses "Arrived".', 'The clock counts the wait.', 'The receiver signs.', 'You send the report with your invoice.'],
+    note: 'Buttons need an internet connection. If a step is missed, the report says so and never guesses.',
+  },
+  {
     slug: 'compliance', icon: 'shield', name: 'Papers and compliance',
     title: 'Know about an expired paper before the police do',
     summary: 'Registration, insurance, inspection and licence dates, with warnings 30 days before they run out.',
@@ -190,7 +207,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Dashboards and notifications']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Dashboards and notifications']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'An assistant that suggests, while people decide']],
 ];

@@ -5,7 +5,7 @@ import FormBox from './FormBox';
 
 // Django sends null for empty values, but form boxes need ''
 const toForm = (fields, record) =>
-    Object.fromEntries(fields.map(({ name }) => [name, record?.[name] ?? '']));
+    Object.fromEntries(fields.map(({ name, initial = '' }) => [name, (record ? record[name] : initial) ?? '']));
 
 // An empty date, number or choice has to go back as null
 const toDjango = (fields, form) =>
@@ -39,7 +39,7 @@ function RecordForm({ kind, fields, record, countries, onSaved, onCancel, onLogo
 
     return (
         <form className="profile-form fuel-form" onSubmit={handleSubmit}>
-            {fields.map(({ name, type, options, ...field }) => (
+            {fields.map(({ name, type, options, initial, ...field }) => (
                 <FormBox
                     key={name}
                     id={`${kind}-${name}`}

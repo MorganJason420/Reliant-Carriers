@@ -892,6 +892,57 @@ p[role="status"]:empty {
     padding-left: 12px;
     border-left: 4px solid var(--amber);
 }
+/* TRIP STEPS */
+.waiting {
+    display: grid;
+    gap: 2px;
+    margin-bottom: 16px;
+    padding: 16px 20px;
+    border-radius: var(--round-small);
+    background-color: var(--ink);
+    color: #fff;
+}
+.waiting strong { font-family: var(--heading); font-size: 34px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.waiting.over { background-color: var(--orange); color: #000; }
+.next-step { width: 100%; min-height: 68px; border: 0; font-size: 19px; cursor: pointer; }
+.next-step:disabled { opacity: 0.6; }
+.missed-step { margin-top: 12px; }
+.missed-step summary { display: inline-block; padding: 8px 0; font-weight: 600; cursor: pointer; }
+.missed-step p { margin-bottom: 12px; }
+.trip-steps [role="status"]:not(:empty) { margin-top: 12px; }
+.step-list { margin: 18px 0 0; padding: 0; list-style: none; }
+.step-list li { position: relative; display: grid; padding: 0 0 14px 30px; }
+.step-list li::before { content: ""; position: absolute; top: 5px; left: 3px; z-index: 1; width: 14px; height: 14px; border: 2px solid #bbb; border-radius: 50%; background-color: var(--card); }
+.step-list li.done::before { border-color: var(--green); background-color: var(--green); }
+.step-list li:not(:last-child)::after { content: ""; position: absolute; top: 8px; bottom: -8px; left: 9px; width: 2px; background-color: var(--line); }
+.step-list li:not(.done) { color: var(--muted); }
+.step-list span { font-size: 14px; }
+.delivery-form { display: grid; gap: 16px; }
+.signature-pad { display: grid; justify-items: start; gap: 10px; }
+.signature-pad > div { position: relative; width: 100%; max-width: 600px; border: 2px dashed #999; border-radius: var(--round-small); background-color: #fff; touch-action: none; cursor: crosshair; }
+.signature-pad > div > span { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.signature { display: block; width: 100%; max-width: 600px; }
+.signature path { fill: none; stroke: #111; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.profile-form .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; }
+.profile-form .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+
+/* REPORT */
+.report h1 { margin: 4px 0; font-size: 26px; }
+.trip-section.report h2 { margin: 30px 0 12px; font-size: 18px; letter-spacing: 0; }
+.report h3 { margin: 18px 0 10px; font-size: 15px; }
+.report header { margin-bottom: 22px; padding-bottom: 16px; border-bottom: 3px solid var(--orange); }
+.report .signature { max-width: 320px; margin-top: 10px; border-bottom: 1px solid #999; }
+.table-scroll { overflow-x: auto; }
+.report table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+.report th, .report td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+@media print {
+    .sidebar, .hamburger-btn, .overlay, .top-row, .no-print { display: none !important; }
+    .main-layout-with-sidebar .content { margin: 0 !important; padding: 0 !important; }
+    html, body { background: #fff; }
+    .trip-section.report { padding: 0; box-shadow: none; }
+    .report section, .report tr { break-inside: avoid; }
+}
+
 .team-list {
     margin: 0;
     padding: 0;

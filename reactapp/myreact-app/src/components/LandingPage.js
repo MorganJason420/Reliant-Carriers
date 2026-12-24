@@ -15,6 +15,7 @@ const facts = [
 const changes = [
     ['Trips planned over calls and messages', 'One trip record the office and driver share'],
     ['Hours counted by hand', 'A gauge that shows driving time left'],
+    ['Waiting for hours with nothing to show for it', 'A waiting clock and a signed report'],
     ['Expired papers found at a roadblock', 'A warning 30 days before'],
     ['A box of fuel receipts', 'Real consumption and cost for each trip'],
 ];
@@ -49,7 +50,7 @@ function LandingPage() {
                 </div>
             </Section>
 
-            <Section eyebrow="What it does" title="Six tools that work as one">
+            <Section eyebrow="What it does" title="Seven tools that work as one">
                 <FeatureCards />
             </Section>
 

@@ -11,6 +11,8 @@ const tripKinds = {
     new_trip: { title: 'New trip', time: 'Pickup', lamp: 'new' },
     late_start: { title: 'Not started yet', time: 'Pickup was planned for', lamp: 'expires_soon' },
     late_finish: { title: 'Past its drop-off time', time: 'Drop-off was planned for', lamp: 'expired' },
+    waiting: { title: 'Truck held too long', time: 'Waiting since', lamp: 'expires_soon' },
+    delivered: { title: 'Delivered, ready to close', time: 'Signed for on', lamp: 'valid' },
 };
 
 function Details({ item }) {
