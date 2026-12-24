@@ -12,14 +12,19 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 from pathlib import Path
 import os
 
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load secrets from demo/.env (not in git; see .env.example)
+load_dotenv(BASE_DIR / '.env')
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-&_pai=8-mnljv#rg6mlqxmm)g+)&dos4ec=q7p-sw9#0$x&1xc'
+SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -82,16 +87,10 @@ CSRF_COOKIE_HTTPONLY = False  # If this is True, React cannot read the token!
 
 ROOT_URLCONF = 'demo.urls'
 
-REACT_DIR = os.path.join(BASE_DIR, '..', '..', 'reactapp', 'my-react-app', 'build', 'static')
-
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [
-            os.path.join(BASE_DIR, 'templates'),
-            os.path.join(BASE_DIR, '../../demo/myapp/static'),
-            REACT_DIR,
-        ],
+        'DIRS': [],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -116,7 +115,7 @@ DATABASES = {
         'NAME': 'reliant-carriers',
         'USER': 'postgres',
         'HOST': 'localhost',
-        'PASSWORD': 'postgres',
+        'PASSWORD': os.environ['DB_PASSWORD'],
         'PORT': '5432',
     }
 }
@@ -157,10 +156,7 @@ STATIC_URL = '/static/'
 
 # MEDIA_URL = 'images/'
 
-STATICFILES_DIRS = (
-    REACT_DIR,
-)
-STATIC_ROOT = os.path.join(BASE_DIR, '../../reactapp/my-react-app/build')
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 
 # DRF Authentication Settings how to handle the login tokens.
