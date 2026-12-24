@@ -33,7 +33,7 @@ function RecordForm({ kind, fields, record, countries, onSaved, onCancel, onLogo
             else if (error.response?.status === 400) {
                 setErrors(error.response.data);
                 setMessage('Please check the details above.');
-            } else setMessage('We could not save this. Please try again.');
+            } else setMessage(error.response?.data?.detail || 'We could not save this. Please try again.');
         }
     };
 

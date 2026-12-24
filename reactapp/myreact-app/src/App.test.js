@@ -78,6 +78,8 @@ describe('everyone lands on the right page', () => {
     [null, '/notifications', '/login'],
     ['driver', '/notifications', '/notifications'],
     ['dispatcher', '/notifications', '/notifications'],
+    [null, '/demo', '/demo'],
+    ['driver', '/demo', DRIVER_HOME],
     [null, '/confirm-email', '/confirm-email'],
     ['owner', '/confirm-email', '/confirm-email'],
     ['driver', '/password', '/password'],
@@ -1162,6 +1164,73 @@ describe('office pages', () => {
   });
 });
 
+describe('demo and free trial', () => {
+  const demoPlan = { is_demo: true, can_change: true, ends_at: '2026-02-06T12:00:00Z', days_left: 1 };
+  const trialPlan = { is_demo: false, can_change: true, ends_at: '2026-02-06T12:00:00Z', days_left: 5 };
+  const withPlan = (plan) => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/plan/') ? Promise.resolve({ data: plan }) : others(url)));
+  };
+
+  test('a visitor starts a demo without an account, then changes seats', async () => {
+    withPlan(demoPlan);
+    openAs(null, '/demo');
+    fireEvent.click(screen.getByRole('radio', { name: /USA/ }));
+    axios.post.mockResolvedValueOnce({ data: { token: 'demo-1', username: 'Dana', role: 'owner', company: 'Lone Star' } });
+    clickButton('Start as owner');
+    await expectPath(ADMIN_HOME);
+    expect(axios.post).toHaveBeenCalledWith(expect.stringMatching(/\/demo\/$/), { role: 'owner', country: 'US' });
+    expect(localStorage.getItem('token')).toBe('demo-1');
+
+    axios.post.mockResolvedValueOnce({ data: { token: 'demo-2', username: 'Casey', role: 'driver', company: 'Lone Star' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Driver' }));
+    await expectPath(DRIVER_HOME);
+    expect(localStorage.getItem('token')).toBe('demo-2');
+    expect(await screen.findByRole('button', { name: 'Driver' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('creating an account leaves the demo first', async () => {
+    withPlan(demoPlan);
+    openAs('owner', ADMIN_HOME);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create your account' }));
+    await expectPath('/signup');
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+
+  test('a demo that will not start says why', async () => {
+    openAs(null, '/demo');
+    axios.post.mockRejectedValueOnce({ response: { status: 429, data: { detail: 'Try again in an hour.' } } });
+    clickButton('Start as driver');
+    expect(await screen.findByText('Try again in an hour.')).toBeInTheDocument();
+  });
+
+  test('owners see the days left, and drivers do not', async () => {
+    withPlan(trialPlan);
+    openAs('owner', ADMIN_HOME);
+    expect(await screen.findByText(/5 days left/)).toBeInTheDocument();
+    cleanup();
+    openAs('driver', DRIVER_HOME);
+    await screen.findByRole('link', { name: 'No unread notifications' });
+    await act(async () => {});
+    expect(screen.queryByText(/days left/)).not.toBeInTheDocument();
+  });
+
+  test.each(['owner', 'driver'])('after the trial a %s is told that nothing can be changed', async (role) => {
+    withPlan({ ...trialPlan, can_change: false, days_left: 0 });
+    openAs(role, '/');
+    expect(await screen.findByText(/free trial has ended/)).toBeInTheDocument();
+    expect(screen.queryAllByRole('link', { name: 'Talk to us to continue' })).toHaveLength(role === 'owner' ? 1 : 0);
+  });
+
+  test('a paid company sees nothing about trials', async () => {
+    withPlan({ is_demo: false, can_change: true, ends_at: null, days_left: null });
+    openAs('owner', ADMIN_HOME);
+    await screen.findByRole('link', { name: 'No unread notifications' });
+    await act(async () => {});
+    expect(screen.queryByText(/free trial/i)).not.toBeInTheDocument();
+  });
+});
+
 describe('public pages', () => {
   test.each([[null], ['driver'], ['owner']])('%s can open About', async (role) => {
     openAs(role, '/about');
@@ -1231,7 +1300,7 @@ describe('public pages', () => {
   });
 
   test('every link on the public pages goes to a page that exists', () => {
-    const known = [...publicPages, '/login', '/signup'];
+    const known = [...publicPages, '/demo', '/login', '/signup'];
     publicPages.forEach((path) => {
       openAs(null, path);
       screen.getAllByRole('link').map((link) => link.getAttribute('href')).filter((to) => to.startsWith('/'))
@@ -1275,7 +1344,7 @@ describe('public pages', () => {
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test.each(publicPages)('%s has one main heading, and never skips a level', (path) => {
+  test.each([...publicPages, '/demo'])('%s has one main heading, and never skips a level', (path) => {
     openAs(null, path);
     const levels = screen.getAllByRole('heading').map((heading) => Number(heading.tagName[1]));
     expect(levels[0]).toBe(1);

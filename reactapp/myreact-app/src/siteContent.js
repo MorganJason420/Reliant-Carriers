@@ -121,7 +121,8 @@ export const faqs = [
     items: [
       ['How does the free trial work?', `You can use every feature free for ${TRIAL_DAYS} days, with your whole team.`],
       ['Do I need a bank card?', 'No. We do not ask for card details, so nothing can be charged by surprise.'],
-      ['What happens after the trial?', 'You decide whether you want to continue. Talk to us and we will discuss a plan that fits the size of your fleet.'],
+      ['Can I try it without an account?', 'Yes. The live demo gives you a made-up trucking company to use for a day, as its owner, dispatcher or driver.'],
+      ['What happens after the trial?', 'Nothing is deleted. Your company can still see every record, but cannot add or change any until you continue. You decide whether you want to continue. Talk to us and we will discuss a plan that fits the size of your fleet.'],
     ],
   },
   {

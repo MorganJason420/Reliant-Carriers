@@ -15,6 +15,9 @@ export const sendMessage = (details) => axios.post(`${API_URL}/api/contact/`, de
 export const forgotPassword = (details) => axios.post(`${API_URL}/api/password/forgot/`, details);
 export const resetPassword = (details) => axios.post(`${API_URL}/api/password/reset/`, details);
 export const changePassword = (details) => axios.post(`${API_URL}/api/password/change/`, details, withToken());
+export const startDemo = (choice) => axios.post(`${API_URL}/api/demo/`, choice);
+export const switchDemo = (role) => axios.post(`${API_URL}/api/demo/role/`, { role }, withToken());
+export const getPlan = () => axios.get(`${API_URL}/api/plan/`, withToken());
 export const getEmail = () => axios.get(`${API_URL}/api/email/`, withToken());
 export const changeEmail = (details) => axios.put(`${API_URL}/api/email/`, details, withToken());
 export const sendConfirmation = () => axios.post(`${API_URL}/api/email/send/`, {}, withToken());

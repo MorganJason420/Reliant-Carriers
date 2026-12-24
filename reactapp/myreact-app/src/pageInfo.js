@@ -39,6 +39,10 @@ const pages = {
     title: `${TRIAL_DAYS}-Day Free Trial | Reliant Carriers`,
     description: `Try every trucking management feature free for ${TRIAL_DAYS} days. No bank card and no trackers or devices to buy.`,
   },
+  '/demo': {
+    title: 'Live Demo, No Account Needed | Reliant Carriers',
+    description: 'Try our trucking management software now, without an account. Explore a sample company as an owner, dispatcher or driver.',
+  },
   '/security': {
     title: 'Security and Privacy | Reliant Carriers',
     description: 'How Reliant Carriers keeps each trucking company\'s trips, drivers and trucks separate and protected.',

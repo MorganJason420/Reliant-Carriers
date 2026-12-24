@@ -29,8 +29,9 @@ import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
 import NotificationsPage, { Bell } from './components/NotificationsPage';
+import { DemoPage, PlanBanner } from './components/DemoPages';
 import Footer from './components/Footer';
-import { getEmail, getNotifications } from './api';
+import { getEmail, getNotifications, getPlan } from './api';
 import { useLive } from './useLive';
 import { showPageInfo } from './pageInfo';
 import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
@@ -80,12 +81,21 @@ function App() {
 
   // For the bell above every page and the page it opens
   const notifications = useLive(getNotifications, handleLogout, 'We could not load your notifications. Please check your connection.', Boolean(user));
+  // Refreshed too, so the line above every page changes when a trial or demo ends
+  const { data: plan } = useLive(getPlan, handleLogout, '', Boolean(user));
   const unread = notifications.data?.unread || 0;
 
   // Changing the password ends every login, so Django sends a new one for this device
   const handleNewToken = (token) => {
     localStorage.setItem('token', token);
     setUser({ ...user, token });
+  };
+
+  // A demo visitor changed role
+  const [seat, setSeat] = useState(0);
+  const handleNewSeat = (data) => {
+    setUser(data);
+    setSeat(seat + 1);
   };
 
   // Where this visitor belongs: /login, /UserHomePage or /AdminHomePage (see homePath.js)
@@ -104,10 +114,14 @@ function App() {
               : <UserSidebar user={user} unread={unread} onLogout={handleLogout} />
           )}
 
-          <div className="content">
+          {/* The key starts pages again when a demo visitor changes role, so nothing from the last one stays */}
+          <div className="content" key={seat}>
             {user && (
               <div className="top-row">
-                <EmailBanner account={emailAccount} />
+                <div className="banners">
+                  <PlanBanner plan={plan} user={user} onStart={handleNewSeat} onLogout={handleLogout} />
+                  {plan && !plan.is_demo && <EmailBanner account={emailAccount} />}
+                </div>
                 <Bell unread={unread} />
               </div>
             )}
@@ -133,6 +147,7 @@ function App() {
               <Route path="/who-its-for" element={<WhoItsForPage />} />
               <Route path="/countries" element={<CountriesPage />} />
               <Route path="/free-trial" element={<FreeTrialPage />} />
+              <Route path="/demo" element={user ? goHome : <DemoPage onStart={setUser} />} />
               <Route path="/security" element={<SecurityPage />} />
               <Route path="/faq" element={<FaqPage />} />
               <Route path="/forgot-password" element={user ? goHome : <ForgotPasswordPage />} />

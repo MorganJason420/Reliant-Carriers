@@ -34,7 +34,7 @@ export const TrialBand = ({ title = 'Ready to roll?' }) => (
         </div>
         <div className="hero-links">
             <Link className="orange-button" to="/signup">Start your free trial</Link>
-            <Link className="ghost-button" to="/contact">Talk to us</Link>
+            <Link className="ghost-button" to="/demo">Try the demo first</Link>
         </div>
     </section>
 );

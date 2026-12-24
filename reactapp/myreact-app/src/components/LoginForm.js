@@ -79,7 +79,7 @@ function Login({ onLoginSuccess }) {
                 <button className="profile-save" type="submit">Login</button>
             </form>
             <p><Link to="/forgot-password">Forgot your password?</Link></p>
-            <p>Don't have an account? <Link to="/signup">Register here</Link></p>
+            <p>Don't have an account? <Link to="/signup">Register here</Link>, or <Link to="/demo">try the demo</Link> without one.</p>
         </AuthLayout>
     );
 }

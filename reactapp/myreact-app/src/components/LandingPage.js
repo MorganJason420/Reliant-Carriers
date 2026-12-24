@@ -30,9 +30,9 @@ function LandingPage() {
                     <p>Trips, driving hours, fuel, trucks and papers in one place, so the office and the road always work from the same record.</p>
                     <div className="hero-links">
                         <Link className="orange-button" to="/signup">Start your free trial</Link>
-                        <Link className="ghost-button" to="/how-it-works">See how it works</Link>
+                        <Link className="ghost-button" to="/demo">Try the live demo</Link>
                     </div>
-                    <p className="hero-small">{TRIAL_DAYS} days free. No bank card. No devices to buy.</p>
+                    <p className="hero-small">{TRIAL_DAYS} days free. No bank card. No devices to buy. The demo needs no account.</p>
                 </div>
                 <Example of="driving-hours" />
             </section>

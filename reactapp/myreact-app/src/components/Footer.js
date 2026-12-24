@@ -5,7 +5,7 @@ import { features } from '../siteContent';
 
 const columns = [
     ['Features', features.map(({ slug, name }) => [`/features/${slug}`, name])],
-    ['Learn', [['/how-it-works', 'How it works'], ['/who-its-for', "Who it's for"], ['/countries', 'Countries'], ['/free-trial', 'Free trial'], ['/faq', 'Questions']]],
+    ['Learn', [['/how-it-works', 'How it works'], ['/who-its-for', "Who it's for"], ['/countries', 'Countries'], ['/free-trial', 'Free trial'], ['/demo', 'Live demo'], ['/faq', 'Questions']]],
     ['Company', [['/about', 'About Us'], ['/security', 'Security and privacy'], ['/contact', 'Contact Us']]],
 ];
 

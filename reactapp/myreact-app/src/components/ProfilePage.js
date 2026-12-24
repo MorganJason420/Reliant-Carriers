@@ -48,7 +48,7 @@ function ProfilePage({ user, onLogout }) {
         } catch (error) {
             if (error.response?.status === 401) onLogout();
             else if (error.response?.status === 400) setErrors(error.response.data);
-            else setMessage('We could not save your profile. Please try again.');
+            else setMessage(error.response?.data?.detail || 'We could not save your profile. Please try again.');
         } finally {
             setIsSaving(false);
         }
