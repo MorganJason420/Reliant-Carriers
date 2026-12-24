@@ -185,6 +185,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 LOGIN_REDIRECT_URL = 'home'
 
+# World locations from GeoNames, loaded with: python manage.py cities --import=...
+# cities500 has places of about 500 people or more (the default stops at 5,000).
+CITIES_FILES = {
+    'city': {'filename': 'cities500.zip'},
+}
+
 LEAFLET_CONFIG = {
     'DEFAULT_CENTER':  (-.023, 36.87),
     'DEFAULT_ZOOM': 5,
