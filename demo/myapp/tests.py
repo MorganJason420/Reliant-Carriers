@@ -624,6 +624,60 @@ class TripTests(LoggedInTestCase):
         self.assertEqual(trip['drop_off_location']['place'], 'Mombasa')
 
 
+class CabTests(LoggedInTestCase):
+    def cab(self):
+        return self.client.get('/api/cab/')
+
+    def test_only_for_drivers(self):
+        self.assertEqual(self.cab().status_code, 401)
+        self.log_in(make_member('boss'))
+        self.assertEqual(self.cab().status_code, 403)
+
+    def test_a_driver_with_no_profile_or_no_trips(self):
+        self.log_in(make_member('newbie', 'driver'))
+        self.assertFalse(self.cab().data['has_profile'])
+        self.log_in(make_driver('me').user)
+        data = self.cab().data
+        self.assertEqual((data['trip'], data['upcoming'], data['duty'], data['hours']), (None, [], None, None))
+        self.assertEqual(data['lights'], [{'label': 'Your licence', 'expiry': None}])
+
+    def test_shows_the_trip_on_the_road_with_hours_and_papers(self):
+        now, today = timezone.now(), timezone.localdate()
+        me, other = make_driver('me'), make_driver('other')
+        truck = make_vehicle(make_country(), insurance_expiry=today - timedelta(days=1))
+        next_trip = make_trip(me, pickup_time=now + timedelta(days=1))
+        trip = make_trip(other, co_driver=me, status='in_progress', vehicle=truck, estimated_distance_miles=100)
+        make_trip(me, status='completed')
+        make_trip(other)
+        for hours_ago, status in ((30 * 24, 'off_duty'), (3, 'driving'), (1, 'on_duty')):
+            DutyChange.objects.create(driver=me, trip=trip, status=status, started_at=now - timedelta(hours=hours_ago))
+        DutyChange.objects.create(driver=other, trip=trip, status='driving')
+        self.log_in(me.user)
+        data = self.cab().data
+        self.assertEqual((data['trip']['id'], data['trip']['is_late']), (trip.id, False))
+        self.assertEqual(data['trip']['distance'], {'value': 160.9, 'unit': 'km'})
+        self.assertEqual([line['id'] for line in data['upcoming']], [next_trip.id])
+        self.assertEqual((data['duty']['status'], data['duty']['is_this_trip']), ('on_duty', True))
+        self.assertEqual((data['hours']['rules'], data['hours']['driving_left_minutes']), ('Kenya', 120))
+        self.assertEqual([change['status'] for change in data['recent_duty']], ['off_duty', 'driving', 'on_duty'])
+        self.assertIsNone(data['recent_duty'][-1]['ended_at'])
+        self.assertEqual(
+            [(light['label'], light['expiry'] and light['expiry']['status']) for light in data['lights']],
+            [('Your licence', None), ('Truck registration', None), ('Truck insurance', 'expired'), ('Truck inspection', None)],
+        )
+
+    def test_with_two_trips_on_the_road_shows_the_one_with_the_latest_duty(self):
+        me = make_driver('me')
+        forgotten = make_trip(me, status='in_progress', pickup_time=timezone.now() - timedelta(days=2))
+        trip = make_trip(me, status='in_progress')
+        self.log_in(me.user)
+        self.assertEqual(self.cab().data['trip']['id'], forgotten.id)
+        DutyChange.objects.create(driver=me, trip=trip, status='driving')
+        data = self.cab().data
+        self.assertEqual((data['trip']['id'], data['duty']['is_this_trip']), (trip.id, True))
+        self.assertEqual([line['id'] for line in data['upcoming']], [forgotten.id])
+
+
 class DutyLogTests(LoggedInTestCase):
     def setUp(self):
         self.me, self.mate = make_driver('me'), make_driver('mate')
@@ -1304,7 +1358,48 @@ class OfficeTests(LoggedInTestCase):
             [(paper['name'], paper['document'], paper['expiry']['status']) for paper in data['papers']],
             [('KDA 123A', 'insurance', 'expired'), ('No Login', 'licence', 'expires_soon'), ('Asha Test', 'licence', 'expires_soon')],
         )
-        self.assertEqual(data['counts'], {'on_road': 2, 'starting_soon': 1, 'papers': 3})
+        self.assertEqual(data['counts'], {
+            'on_road': 2, 'starting_soon': 1, 'papers': 3, 'late': 2, 'trucks': 1, 'ready': 0,
+        })
+        self.assertEqual(data['on_road'][0]['duty']['status'], 'off_duty')
+        self.assertIsNone(data['on_road'][0]['duty']['driving_left_minutes'])  # no truck, so no country's rules
+        self.assertEqual(data['setup'], {'truck': True, 'driver': True, 'client': False, 'trip': True})
+
+    def test_the_yard_shows_what_each_truck_is_doing(self):
+        today = timezone.localdate()
+        busy = make_vehicle(self.kenya, registration_number='BUSY')
+        make_vehicle(self.kenya, registration_number='READY')
+        make_vehicle(self.kenya, registration_number='STUCK', insurance_expiry=today - timedelta(days=1))
+        make_vehicle(self.kenya, registration_number='THEIRS', company=Company.objects.create(name='Rival'))
+        trip = make_trip(self.driver, status='in_progress', vehicle=busy)
+        DutyChange.objects.create(driver=self.driver, trip=trip, status='driving')
+        data = self.send('get', 'overview').data
+        self.assertEqual(
+            [(bay['registration_number'], bay['trip_id'], bay['expired']) for bay in data['yard']],
+            [('STUCK', None, ['insurance']), ('BUSY', trip.id, []), ('READY', None, [])],
+        )
+        self.assertEqual(data['counts']['ready'], 1)
+        self.assertEqual(data['on_road'][0]['duty']['driving_left_minutes'], 239)  # the minute that has just begun
+
+    def test_business_figures_are_for_owners_only(self):
+        now, truck = timezone.now(), make_vehicle(self.kenya)
+        make_trip(self.driver, status='completed', drop_off_time=now, estimated_distance_miles=100)
+        make_trip(self.driver, status='completed', drop_off_time=now - timedelta(weeks=20), estimated_distance_miles=100)
+        make_trip(self.driver, status='planned', drop_off_time=now)
+        for days, cost, currency in ((1, 100, 'KES'), (2, 50, 'KES'), (40, 70, 'KES'), (3, 9, 'USD'), (90, 999, 'KES')):
+            FillUp.objects.create(
+                vehicle=truck, filled_at=now - timedelta(days=days), litres=10, odometer_km=100 - days, cost=cost, currency=currency,
+            )
+        self.log_in(make_member('owner2'))
+        data = self.client.get('/api/office/overview/').data['business']
+        self.assertEqual([week['trips'] for week in data['weeks']], [0] * 7 + [1])
+        self.assertEqual((data['distance'], data['fuel']), ({'value': 161, 'unit': 'km'}, {'value': 30, 'unit': 'litres'}))
+        self.assertEqual(
+            [(line['currency'], line['this_month'], line['before']) for line in data['fuel_costs']],
+            [('KES', 150, 70), ('USD', 9, 0)],
+        )
+        self.log_in(make_member('dispatcher2', 'dispatcher'))
+        self.assertIsNone(self.client.get('/api/office/overview/').data['business'])
 
     def test_town_search_puts_my_country_then_the_biggest_first(self):
         self.company.country = self.kenya

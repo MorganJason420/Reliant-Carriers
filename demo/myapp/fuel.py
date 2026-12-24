@@ -29,12 +29,14 @@ def distance_unit(company):
     return UNITS.get(company.country.code, METRIC).distance if company.country else METRIC.distance
 
 
+def show_miles(miles, unit):
+    return round(miles if unit == 'miles' else miles * float(KM_PER_MILE), 1)
+
+
 def show_distance(trip):
     """The trip's distance in its company's unit, or None when nobody has filled it in."""
     miles = trip.estimated_distance_miles
-    if miles is None:
-        return None
-    return round(miles if distance_unit(trip.company) == 'miles' else miles * float(KM_PER_MILE), 1)
+    return None if miles is None else show_miles(miles, distance_unit(trip.company))
 
 
 def to_miles(distance, company):

@@ -22,6 +22,11 @@ from .places import nearest_place
 EXPIRES_SOON_DAYS = 30
 
 
+def show_trip_distance(trip):
+    value = show_distance(trip)
+    return None if value is None else {'value': value, 'unit': distance_unit(trip.company)}
+
+
 class MapPointField(serializers.Field):
     """Turns a stored point into {lat, lng, place}: the shape the React map uses, plus the nearest town."""
 
@@ -118,8 +123,7 @@ class TripDetailsSerializer(TripSerializer):
         read_only_fields = fields
 
     def get_distance(self, trip):
-        value = show_distance(trip)
-        return None if value is None else {'value': value, 'unit': distance_unit(trip.company)}
+        return show_trip_distance(trip)
 
 class WithLocationSerializer(serializers.Serializer):
     """Turns an optional lat and lng from the driver's phone into a point for the database."""

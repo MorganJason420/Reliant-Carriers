@@ -1,7 +1,6 @@
 """Pages for owners and dispatchers: trucks, clients, drivers and trips, for their own company only."""
 import math
 from dataclasses import asdict
-from datetime import timedelta
 from decimal import Decimal
 
 from cities.models import City, Country
@@ -19,11 +18,9 @@ from .compliance import RegisterUnavailable, can_check, look_up
 from .fuel import distance_unit, show_distance, to_miles
 from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
 from .permissions import IsOffice
-from .serializers import EXPIRES_SOON_DAYS, ExpiryField, MapPointField, TripSerializer
+from .serializers import ExpiryField, MapPointField, TripSerializer
 
 TRIPS_PER_PAGE = 50
-STARTING_SOON = timedelta(days=7)
-HOME_PAGE_LIMIT = 50  # of each kind, so the home page stays quick for big companies
 CLOSED = (Trips.Status.COMPLETED, Trips.Status.CANCELLED)
 
 
@@ -412,56 +409,6 @@ def api_office_trip(request, trip_id):
     serializer = OfficeTripSerializer(trip, data=request.data, partial=True, context={'company': company})
     save(serializer)
     return Response(serializer.data)
-
-
-def last_seen(trip):
-    """Where a driver last recorded a duty change on this trip. There is no live tracking yet."""
-    change = trip.duty_changes.exclude(location=None).last()
-    if change:
-        point, place, time = change.location, change.place, change.started_at
-    else:
-        point, place, time = trip.current_location, '', None
-    return {'lat': point.y, 'lng': point.x, 'place': place, 'at': time}
-
-
-def papers_running_out(company):
-    """Truck papers and licences that have expired or soon will, the most urgent first."""
-    last_day = timezone.localdate() + timedelta(days=EXPIRES_SOON_DAYS)
-    papers = []
-    for name, label in DOCUMENTS.items():
-        trucks = company.vehicles.filter(**{f'{name}__lte': last_day})
-        papers += [(getattr(truck, name), truck.registration_number, label, 'fleet') for truck in trucks]
-    drivers = company.drivers.filter(licence_expiry__lte=last_day).exclude(user__is_active=False)
-    papers += [(driver.licence_expiry, person_name(driver), 'licence', 'drivers') for driver in drivers]
-    return [
-        {'name': name, 'document': label, 'page': page, 'expiry': ExpiryField().to_representation(expiry)}
-        for expiry, name, label, page in sorted(papers)
-    ]
-
-
-@api_view(['GET'])
-@permission_classes([IsOffice])
-def api_overview(request):
-    """The home page for owners and dispatchers: what is happening now, and what needs attention."""
-    company, now = company_of(request), timezone.now()
-    trips = company.trips.select_related('vehicle', 'driver', 'client')
-    on_road = trips.filter(status=Trips.Status.IN_PROGRESS).order_by('drop_off_time')
-    # Also finds planned trips whose pickup time has already passed
-    starting = trips.filter(status=Trips.Status.PLANNED, pickup_time__lte=now + STARTING_SOON).order_by('pickup_time')
-    papers = papers_running_out(company)
-    return Response({
-        'on_road': [
-            {**OfficeTripLineSerializer(trip).data, 'is_late': trip.drop_off_time < now, 'last_seen': last_seen(trip)}
-            for trip in on_road[:HOME_PAGE_LIMIT]
-        ],
-        'starting_soon': [
-            {**OfficeTripLineSerializer(trip).data, 'is_late': trip.pickup_time < now}
-            for trip in starting[:HOME_PAGE_LIMIT]
-        ],
-        'papers': papers[:HOME_PAGE_LIMIT],
-        # The real totals, even when the lists above are cut short
-        'counts': {'on_road': on_road.count(), 'starting_soon': starting.count(), 'papers': len(papers)},
-    })
 
 
 @api_view(['GET'])
