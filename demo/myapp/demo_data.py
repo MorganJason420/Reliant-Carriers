@@ -1,0 +1,139 @@
+"""The made-up companies visitors see in the demo. Nobody here is real, and all emails go nowhere."""
+from datetime import timedelta
+from decimal import Decimal
+from math import asin, cos, radians, sin, sqrt
+
+from django.contrib.gis.geos import Point
+from django.utils import timezone
+
+from .fuel import KM_PER_MILE
+from .models import Cargo, Client, Driver, DutyChange, FillUp, Trips, Vehicle
+
+# Towns are (name, latitude, longitude). The first one is home.
+SAMPLES = {
+    'KE': {
+        'company': 'Savanna Haulage (demo)',
+        'people': {'owner': ('Wanjiru', 'Kamau'), 'dispatcher': ('Otieno', 'Ouma'), 'driver': ('Baraka', 'Mwangi')},
+        'drivers': [('Achieng', 'Odhiambo'), ('Kiptoo', 'Rotich')],
+        'towns': [('Nairobi', -1.286, 36.817), ('Mombasa', -4.043, 39.668), ('Kisumu', -0.102, 34.762),
+                  ('Eldoret', 0.514, 35.27), ('Nakuru', -0.303, 36.08)],
+        'trucks': ['DEMO 01A', 'DEMO 02B', 'DEMO 03C', 'DEMO 04D', 'DEMO 05E'],
+        'clients': ['Highland Tea Exports', 'Coast Cement Supplies', 'Lakeside Grain Millers'],
+        'cargo': ['Tea chests', 'Bags of cement', 'Bags of maize'],
+        'currency': 'KES', 'litre': Decimal('185'),
+    },
+    'US': {
+        'company': 'Lone Star Freight (demo)',
+        'people': {'owner': ('Dana', 'Brooks'), 'dispatcher': ('Luis', 'Romero'), 'driver': ('Casey', 'Walker')},
+        'drivers': [('Jordan', 'Hayes'), ('Marcus', 'Reed')],
+        'towns': [('Dallas', 32.777, -96.797), ('Atlanta', 33.749, -84.388), ('Memphis', 35.15, -90.049),
+                  ('Houston', 29.76, -95.37), ('Oklahoma City', 35.468, -97.516)],
+        'trucks': ['DEMO 101', 'DEMO 102', 'DEMO 103', 'DEMO 104', 'DEMO 105'],
+        'clients': ['Red River Foods', 'Gulf Coast Building Supply', 'Prairie Home Goods'],
+        'cargo': ['Pallets of canned food', 'Bundles of lumber', 'Boxed furniture'],
+        'currency': 'USD', 'litre': Decimal('1.05'),
+    },
+    'NL': {
+        'company': 'Delta Wegtransport (demo)',
+        'people': {'owner': ('Sanne', 'de Vries'), 'dispatcher': ('Tomasz', 'Nowak'), 'driver': ('Daan', 'Bakker')},
+        'drivers': [('Elif', 'Kaya'), ('Lars', 'Jansen')],
+        'towns': [('Rotterdam', 51.924, 4.478), ('Berlin', 52.52, 13.405), ('Hamburg', 53.551, 9.994),
+                  ('Antwerp', 51.219, 4.402), ('Cologne', 50.938, 6.96)],
+        'trucks': ['DEMO-1-NL', 'DEMO-2-NL', 'DEMO-3-NL', 'DEMO-4-NL', 'DEMO-5-NL'],
+        'clients': ['Noordzee Flowers', 'Rhine Machine Parts', 'Polder Dairy'],
+        'cargo': ['Trolleys of flowers', 'Crates of machine parts', 'Pallets of cheese'],
+        'currency': 'EUR', 'litre': Decimal('1.62'),
+    },
+}
+MODELS = [('Scania', 'R450'), ('Volvo', 'FH16'), ('Mercedes-Benz', 'Actros'), ('DAF', 'XF'), ('MAN', 'TGX')]
+
+
+def road_km(start, end):
+    """Straight-line distance, plus a quarter because roads bend."""
+    lat1, lng1, lat2, lng2 = (radians(number) for number in (*start[1:], *end[1:]))
+    part = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lng2 - lng1) / 2) ** 2
+    return 2 * 6371 * asin(sqrt(part)) * 1.25
+
+
+def fill(company, driver_user, sample):
+    """Gives a new demo company trucks, drivers, clients, two months of trips, and something to fix today."""
+    now, today = timezone.now(), timezone.localdate()
+    towns, country = sample['towns'], company.country
+
+    def days(number):
+        return today + timedelta(days=number)
+
+    def driver(names, user, expiry):
+        return Driver.objects.create(
+            company=company, user=user, firstname=names[0], lastname=names[1], email='driver@example.com',
+            city=towns[0][0], licence_number=f'DEMO-{names[0].upper()}', licence_country=country, licence_expiry=expiry,
+        )
+
+    me = driver(sample['people']['driver'], driver_user, days(400))
+    second, third = driver(sample['drivers'][0], None, days(21)), driver(sample['drivers'][1], None, days(250))
+    # The last truck has expired insurance, and the second one needs an inspection soon
+    dates = [(300, 200, 150), (260, 120, 12), (190, 90, 210), (340, 45, 75), (150, -4, 60)]
+    trucks = [
+        Vehicle.objects.create(
+            company=company, registration_number=number, registration_country=country, make=make, model=model,
+            year=today.year - 3, vehicle_type=Vehicle.Type.TRACTOR, capacity_kg=28000,
+            registration_expiry=days(registration), insurance_expiry=days(insurance), inspection_expiry=days(inspection),
+        )
+        for number, (make, model), (registration, insurance, inspection) in zip(sample['trucks'], MODELS, dates)
+    ]
+    clients = [
+        Client.objects.create(company=company, company_name=name, contact_person='Demo contact', email='client@example.com')
+        for name in sample['clients']
+    ]
+
+    def trip(who, truck, start, end, pickup, drop_off, status, load, seen=0.0):
+        a, b = towns[start], towns[end]
+        made = Trips.objects.create(
+            company=company, driver=who, vehicle=truck, client=clients[load], status=status, current_cycle_used_hrs=0,
+            pickup_location=Point(a[2], a[1]), drop_off_location=Point(b[2], b[1]),
+            current_location=Point(a[2] + (b[2] - a[2]) * seen, a[1] + (b[1] - a[1]) * seen),
+            pickup_time=pickup, drop_off_time=drop_off, estimated_distance_miles=road_km(a, b) / float(KM_PER_MILE),
+        )
+        Cargo.objects.create(trip=made, description=sample['cargo'][load], quantity=40 + load * 100, weight_kg=9000 + load * 4000)
+        return made
+
+    def fuel(truck, on_trip, who, when, litres, odometer, place):
+        FillUp.objects.create(
+            vehicle=truck, trip=on_trip, driver=who, filled_at=when, litres=litres, odometer_km=round(Decimal(odometer), 1),
+            cost=round(litres * sample['litre'], 2), currency=sample['currency'], place=place,
+        )
+
+    # Two months of finished trips: more in recent weeks, each starting and ending with a full tank
+    odometers = {truck.id: 210000 + number * 35000 for number, truck in enumerate(trucks)}
+    past = [54, 47, 45, 39, 33, 31, 26, 24, 19, 17, 15, 12, 10, 8, 5, 3]
+    for number, days_ago in enumerate(past):
+        who, truck, town = (me, second, third)[number % 3], trucks[number % 3], number % 4 + 1
+        start, finish = (0, town) if number % 2 else (town, 0)
+        leaves = now - timedelta(days=days_ago, hours=6)
+        done = trip(who, truck, start, finish, leaves, leaves + timedelta(hours=10), Trips.Status.COMPLETED, number % 3)
+        km = road_km(towns[start], towns[finish])
+        fuel(truck, done, who, leaves, Decimal(60), odometers[truck.id], towns[start][0])
+        odometers[truck.id] += km
+        used = Decimal(km * (30 + number * 7 % 5) / 100).quantize(Decimal('0.1'))
+        fuel(truck, done, who, leaves + timedelta(hours=9), used, odometers[truck.id], towns[finish][0])
+        odometers[truck.id] += 40
+
+    # Today: one trip going well, one running late, and two still to leave
+    hour = timedelta(hours=1)
+    current = trip(me, trucks[0], 0, 1, now - 3 * hour, now + 6 * hour, Trips.Status.IN_PROGRESS, 0, seen=0.35)
+    late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 2 * hour, Trips.Status.IN_PROGRESS, 2, seen=0.7)
+    trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
+    trip(third, trucks[3], 0, 3, now + 20 * hour, now + 27 * hour, Trips.Status.PLANNED, 2)
+
+    status = DutyChange.Status
+    log = [
+        (me, current, status.OFF_DUTY, 15, 0), (me, current, status.ON_DUTY, 3.2, 0), (me, current, status.DRIVING, 2.8, 0.35),
+        (second, late, status.OFF_DUTY, 22, 0), (second, late, status.ON_DUTY, 11, 0), (second, late, status.DRIVING, 10.5, 0.4),
+        (second, late, status.OFF_DUTY, 6, 0.4), (second, late, status.DRIVING, 1.5, 0.7),
+    ]
+    for who, on_trip, duty, hours_ago, along in log:
+        a, b = on_trip.pickup_location, on_trip.drop_off_location
+        DutyChange.objects.create(
+            driver=who, trip=on_trip, status=duty, started_at=now - hours_ago * hour,
+            location=Point(a.x + (b.x - a.x) * along, a.y + (b.y - a.y) * along),
+        )

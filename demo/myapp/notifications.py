@@ -13,7 +13,7 @@ from rest_framework.response import Response
 
 from .dashboard import papers_running_out
 from .models import Driver, Notification, Trips
-from .permissions import InCompany
+from .permissions import InCompanyAnytime
 from .places import nearest_place
 from .serializers import ExpiryField
 from .views import trips_for
@@ -79,7 +79,7 @@ class ReadSerializer(serializers.Serializer):
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([InCompany])
+@permission_classes([InCompanyAnytime])
 def api_notifications(request):
     """GET gives the bell. POST {ids} marks those as read, and gives the bell again."""
     mine = Notification.objects.filter(user=request.user)

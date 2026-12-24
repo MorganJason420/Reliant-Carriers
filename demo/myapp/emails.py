@@ -16,7 +16,7 @@ from rest_framework.response import Response
 
 from .authentication import check_it_is_you, count
 from .models import ConfirmedEmail, Driver
-from .permissions import InCompany
+from .permissions import InCompanyAnytime, NotInDemo
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def show(user, **extra):
 
 
 @api_view(['GET', 'PUT'])
-@permission_classes([InCompany])
+@permission_classes([InCompanyAnytime, NotInDemo])
 def api_email(request):
     """The email of the person logged in. Changing it needs their password, because it can reset the password."""
     user = request.user
@@ -94,7 +94,7 @@ def api_email(request):
 
 
 @api_view(['POST'])
-@permission_classes([InCompany])
+@permission_classes([InCompanyAnytime, NotInDemo])
 def api_send_confirmation(request):
     user = request.user
     if not user.email:

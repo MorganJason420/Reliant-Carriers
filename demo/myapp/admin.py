@@ -2,6 +2,7 @@ from django.contrib import admin
 from .models import (
     Cargo, Client, Company, Countries, Driver, DutyChange, FillUp, Membership, Trips, Vehicle,
 )
+from .trials import extend
 from leaflet.admin import LeafletGeoAdmin
 from cities.models import Country, Region, City, Subregion, District
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -74,8 +75,29 @@ class UserAdmin(BaseUserAdmin):
     inlines = (MembershipInline, DriverInline)
 
 class CompanyAdmin(admin.ModelAdmin):
-    list_display = ('name', 'country', 'created_at')
+    list_display = ('name', 'country', 'created_at', 'free_use', 'is_demo')
+    list_filter = ('is_demo',)
     search_fields = ('name',)
+    actions = ('extend_trial', 'mark_as_paid')
+
+    @admin.display(description='Free use', ordering='trial_ends_at')
+    def free_use(self, company):
+        if company.trial_ends_at is None:
+            return 'No end'
+        return f"{'Ends' if company.can_change else 'Ended'} {company.trial_ends_at:%d %b %Y}"
+
+    # Demos are left out: they are for one visitor, and are deleted once they end
+    @admin.action(description='Give 14 more free days')
+    def extend_trial(self, request, companies):
+        on_trial = companies.filter(is_demo=False).exclude(trial_ends_at=None)
+        for company in on_trial:
+            extend(company)
+        self.message_user(request, f'{len(on_trial)} companies got 14 more days.')
+
+    @admin.action(description='Mark as paid (no end date)')
+    def mark_as_paid(self, request, companies):
+        changed = companies.filter(is_demo=False).update(trial_ends_at=None)
+        self.message_user(request, f'{changed} companies now have no end date.')
 admin.site.register(Company, CompanyAdmin)
 
 

@@ -12,7 +12,7 @@ from .compliance import can_check
 from .fuel import METRIC, UNITS
 from .hours import rules_for
 from .models import Invite, Membership
-from .permissions import IsOwner
+from .permissions import IsOwner, IsOwnerAnytime, NotInDemo
 
 
 class NewInviteSerializer(serializers.Serializer):
@@ -60,7 +60,7 @@ def api_team(request):
 
 
 @api_view(['PATCH'])
-@permission_classes([IsOwner])
+@permission_classes([IsOwnerAnytime, NotInDemo])
 def api_team_member(request, member_id):
     """Removes or restores someone's access. Their trips and logs always stay."""
     me = request.user.membership
@@ -78,7 +78,7 @@ def api_team_member(request, member_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsOwner])
+@permission_classes([IsOwner, NotInDemo])
 def api_team_invites(request):
     serializer = NewInviteSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -90,7 +90,7 @@ def api_team_invites(request):
 
 
 @api_view(['DELETE'])
-@permission_classes([IsOwner])
+@permission_classes([IsOwnerAnytime, NotInDemo])
 def api_team_invite(request, invite_id):
     get_object_or_404(Invite.open(), id=invite_id, company=request.user.membership.company).delete()
     return Response(status=204)

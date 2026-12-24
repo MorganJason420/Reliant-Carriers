@@ -18,6 +18,7 @@ from .models import (
     Cargo, Client, Company, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
 )
 from .places import nearest_place
+from .trials import trial_end
 
 EXPIRES_SOON_DAYS = 30
 
@@ -277,7 +278,9 @@ class SignUpSerializer(serializers.ModelSerializer):
     def join_company(self, data):
         """The company and role for this new account. The role never comes from what was typed."""
         if 'invite' not in data:
-            company = Company.objects.create(name=data['company_name'], country=data['company_country'])
+            company = Company.objects.create(
+                name=data['company_name'], country=data['company_country'], trial_ends_at=trial_end(),
+            )
             return company, Membership.Role.OWNER
         # Locked, so two people opening the same link at once can't both use it
         invite = Invite.open().select_for_update().filter(token_hash=Invite.fingerprint(data['invite'])).first()

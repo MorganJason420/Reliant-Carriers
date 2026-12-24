@@ -1600,6 +1600,188 @@ class AdminTests(TestCase):
                 self.assertEqual(self.client.get(page).status_code, 200)
 
 
+    def test_free_use_can_be_extended_or_ended_by_paying(self):
+        self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
+        now = timezone.now()
+        over, demo = make_company('Over'), make_company('Demo')
+        Company.objects.filter(id=over.id).update(trial_ends_at=now - timedelta(days=30))
+        Company.objects.filter(id=demo.id).update(trial_ends_at=now, is_demo=True)
+        always = make_company('Always open')
+
+        def run(action):
+            self.client.post('/admin/myapp/company/', {'action': action, '_selected_action': [over.id, demo.id, always.id]})
+            return [Company.objects.get(id=company.id).trial_ends_at for company in (over, demo, always)]
+
+        extended, demo_end, open_end = run('extend_trial')
+        self.assertAlmostEqual(extended, now + timedelta(days=14), delta=timedelta(minutes=1))
+        self.assertEqual((demo_end, open_end), (now, None))
+        self.assertEqual(run('mark_as_paid'), [None, now, None])
+
+
+class TrialTests(LoggedInTestCase):
+    def setUp(self):
+        cache.clear()
+        self.kenya = make_country()
+        self.boss = make_member('boss')
+        self.company = self.boss.membership.company
+        self.driver = make_driver('me')
+
+    def end_trial(self):
+        Company.objects.filter(id=self.company.id).update(trial_ends_at=timezone.now() - timedelta(minutes=1))
+
+    def test_a_new_company_gets_14_days(self):
+        self.client.post('/api/SignupForm/', {
+            'firstname': 'Asha', 'lastname': 'Test', 'email': 'a@example.com', 'username': 'asha', 'password': PASSWORD,
+            'confirm_password': PASSWORD, 'company_name': 'New Haulage', 'company_country': 'KE',
+        })
+        company = Company.objects.get(name='New Haulage')
+        self.assertAlmostEqual(company.trial_ends_at, timezone.now() + timedelta(days=14), delta=timedelta(minutes=1))
+        self.log_in(User.objects.get(username='asha'))
+        plan = self.client.get('/api/plan/').data
+        self.assertEqual((plan['days_left'], plan['can_change'], plan['is_demo']), (14, True, False))
+
+    def test_companies_from_before_trials_have_no_end(self):
+        self.log_in(self.boss)
+        plan = self.client.get('/api/plan/').data
+        self.assertEqual((plan['days_left'], plan['can_change']), (None, True))
+
+    def test_after_the_trial_everything_can_be_seen_but_not_changed(self):
+        trip = make_trip(self.driver, status='in_progress', vehicle=make_vehicle(self.kenya))
+        client = Client.objects.create(company=self.company, company_name='Tea')
+        self.end_trial()
+        office = ['team/', 'office/overview/', 'office/vehicles/', 'office/clients/', 'office/drivers/', 'office/trips/',
+                  f'office/trips/{trip.id}/', 'notifications/', 'email/', 'plan/']
+        cab = ['cab/', 'profile/', 'trips/', f'trips/{trip.id}/', f'trips/{trip.id}/duty/', f'trips/{trip.id}/fuel/']
+        for user, pages in ((self.boss, office), (self.driver.user, cab)):
+            self.log_in(user)
+            for page in pages:
+                with self.subTest(page=page):
+                    self.assertEqual(self.client.get(f'/api/{page}').status_code, 200)
+
+        changes = [
+            (self.boss, 'post', 'office/vehicles/'), (self.boss, 'post', 'office/clients/'), (self.boss, 'post', 'office/trips/'),
+            (self.boss, 'patch', f'office/clients/{client.id}/'), (self.boss, 'patch', f'office/trips/{trip.id}/'),
+            (self.boss, 'patch', f'office/vehicles/{trip.vehicle_id}/'), (self.boss, 'patch', f'office/drivers/{self.driver.id}/'),
+            (self.boss, 'post', f'office/vehicles/{trip.vehicle_id}/check/'), (self.boss, 'post', 'team/invites/'),
+            (self.driver.user, 'post', f'trips/{trip.id}/duty/'), (self.driver.user, 'post', f'trips/{trip.id}/fuel/'),
+            (self.driver.user, 'put', 'profile/'),
+        ]
+        for user, method, page in changes:
+            with self.subTest(page=page):
+                self.log_in(user)
+                response = getattr(self.client, method)(f'/api/{page}', {}, format='json')
+                self.assertEqual(response.status_code, 403)
+                self.assertIn('trial has ended', response.data['detail'])
+
+    def test_after_the_trial_accounts_can_still_be_kept_safe(self):
+        self.end_trial()
+        self.log_in(self.boss)
+        member = self.driver.user.membership
+        self.assertEqual(self.client.patch(f'/api/team/{member.id}/', {'is_active': False}).status_code, 200)
+        self.assertEqual(self.client.post('/api/notifications/', {'ids': []}, format='json').status_code, 200)
+        self.assertEqual(self.client.post('/api/password/change/', {
+            'current_password': PASSWORD, 'new_password': 'Tanker-Bridge-41', 'confirm_password': 'Tanker-Bridge-41',
+        }).status_code, 200)
+
+    def test_one_companys_trial_ending_does_not_stop_another(self):
+        self.end_trial()
+        self.log_in(make_member('other', company=make_company('Other')))
+        self.assertEqual(self.client.post('/api/office/clients/', {'company_name': 'Tea'}).status_code, 201)
+
+
+class DemoTests(LoggedInTestCase):
+    def setUp(self):
+        cache.clear()
+        for code, name, currency in (('KE', 'Kenya', 'KES'), ('US', 'USA', 'USD'), ('NL', 'Netherlands', 'EUR')):
+            make_country(code, name, currency)
+
+    def start(self, role='owner', country='KE'):
+        self.client.credentials()
+        response = self.client.post('/api/demo/', {'role': role, 'country': country})
+        if response.status_code == 200:
+            self.client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
+        return response
+
+    def test_every_country_and_role_opens_a_full_company(self):
+        for country in ('KE', 'US', 'NL'):
+            for role in ('owner', 'dispatcher', 'driver'):
+                with self.subTest(country=country, role=role):
+                    cache.clear()
+                    self.assertEqual(self.start(role, country).data['role'], role)
+                    self.assertTrue(self.client.get('/api/plan/').data['is_demo'])
+                    if role == 'driver':
+                        cab = self.client.get('/api/cab/').data
+                        self.assertEqual(cab['trip']['status'], 'in_progress')
+                        self.assertGreater(cab['hours']['driving_left_minutes'], 0)
+                        continue
+                    day = self.client.get('/api/office/overview/').data
+                    counts = day['counts']
+                    self.assertEqual((counts['on_road'], counts['late'], counts['trucks']), (2, 1, 5))
+                    self.assertGreater(counts['papers'], 0)
+                    self.assertEqual(day['business'] is not None, role == 'owner')
+
+    def test_a_visitor_can_change_roles_and_records(self):
+        self.start()
+        self.assertEqual(self.client.post('/api/office/clients/', {'company_name': 'My client'}).status_code, 201)
+        response = self.client.post('/api/demo/role/', {'role': 'driver'})
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
+        trip = self.client.get('/api/cab/').data['trip']['id']
+        self.assertEqual(self.client.post(f'/api/trips/{trip}/duty/', {'status': 'off_duty'}).status_code, 201)
+
+    def test_two_visitors_never_share_a_company(self):
+        self.start()
+        self.client.post('/api/office/clients/', {'company_name': 'Only mine'})
+        self.start()
+        self.assertNotIn('Only mine', [client['company_name'] for client in self.client.get('/api/office/clients/').data])
+
+    def test_a_demo_cannot_send_email_invite_people_or_use_a_register(self):
+        self.start()
+        company = Company.objects.get(is_demo=True)
+        member, truck = company.members.get(role='driver'), company.vehicles.first()
+        for method, page in (
+            ('put', 'email/'), ('post', 'email/send/'), ('post', 'password/change/'), ('post', 'team/invites/'),
+            ('patch', f'team/{member.id}/'), ('post', f'office/vehicles/{truck.id}/check/'),
+        ):
+            with self.subTest(page=page):
+                self.assertEqual(getattr(self.client, method)(f'/api/{page}', {}, format='json').status_code, 403)
+
+    def test_only_a_demo_can_change_roles(self):
+        self.log_in(make_member('worker', 'driver'))
+        self.assertEqual(self.client.post('/api/demo/role/', {'role': 'owner'}).status_code, 403)
+
+    def test_ended_demos_are_deleted_and_nothing_else_is(self):
+        real = make_driver('real')
+        make_trip(real, vehicle=make_vehicle(Country.objects.get(code='KE')))
+        ended = make_company('Trial over')
+        Company.objects.filter(id=ended.id).update(trial_ends_at=timezone.now() - timedelta(days=90))
+        self.start()
+        self.start()
+        old, fresh = Company.objects.filter(is_demo=True).order_by('id')
+        Company.objects.filter(id=old.id).update(trial_ends_at=timezone.now() - timedelta(minutes=1))
+        self.start()
+        self.assertFalse(Company.objects.filter(id=old.id).exists())
+        self.assertTrue(Company.objects.filter(id=fresh.id).exists())
+        self.assertTrue(Company.objects.filter(id=ended.id).exists())
+        self.assertEqual(Trips.objects.filter(company=real.company).count(), 1)
+        self.assertEqual(User.objects.filter(username__startswith='demo-').count(), 6)
+        self.assertTrue(User.objects.filter(username='real').exists())
+
+    def test_an_ended_demo_can_only_be_looked_at(self):
+        self.start()
+        Company.objects.update(trial_ends_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self.client.get('/api/office/overview/').status_code, 200)
+        response = self.client.post('/api/office/clients/', {'company_name': 'Late'})
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('demo has ended', response.data['detail'])
+
+    def test_wrong_choices_and_too_many_demos_are_refused(self):
+        self.assertEqual(self.start('admin').status_code, 400)
+        self.assertEqual(self.start(country='FR').status_code, 400)
+        with patch('myapp.trials.DEMOS_PER_ADDRESS', 1):
+            self.assertEqual(self.start().status_code, 200)
+            self.assertEqual(self.start().status_code, 429)
+
+
 class ContactTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()

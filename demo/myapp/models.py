@@ -20,9 +20,19 @@ class Company(models.Model):
     name = models.CharField(max_length=100)
     country = models.ForeignKey(Country, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+    trial_ends_at = models.DateTimeField(
+        "free use ends", null=True, blank=True,
+        help_text="After this, the company can see its records but not change them. Empty means no end.",
+    )
+    # Made for a visitor trying the app, and deleted with everything in it once it has ended (see trials.py)
+    is_demo = models.BooleanField("demo", default=False, editable=False)
 
     class Meta:
         verbose_name_plural = "companies"
+
+    @property
+    def can_change(self):
+        return self.trial_ends_at is None or now() < self.trial_ends_at
 
     def __str__(self):
         return self.name

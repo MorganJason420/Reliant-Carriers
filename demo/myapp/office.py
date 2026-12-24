@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from .compliance import RegisterUnavailable, can_check, look_up
 from .fuel import distance_unit, show_distance, to_miles
 from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
-from .permissions import IsOffice
+from .permissions import IsOffice, NotInDemo
 from .serializers import ExpiryField, MapPointField, TripSerializer
 
 TRIPS_PER_PAGE = 50
@@ -313,7 +313,7 @@ class RegisterProblem(APIException):
 
 
 @api_view(['POST'])
-@permission_classes([IsOffice])
+@permission_classes([IsOffice, NotInDemo])
 def api_vehicle_check(request, record_id):
     """Asks the official register about a truck and saves the answer. The truck itself is not changed."""
     truck = get_object_or_404(company_of(request).vehicles.select_related('registration_country'), id=record_id)

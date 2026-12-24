@@ -15,7 +15,7 @@ from rest_framework.response import Response
 
 from .authentication import address_of, check_it_is_you, count, new_token_for
 from .emails import link_email, send_in_background
-from .permissions import InCompany
+from .permissions import InCompanyAnytime, NotInDemo
 
 HOUR = 60 * 60
 EMAILS_PER_ACCOUNT, REQUESTS_PER_ADDRESS = 3, 10  # each hour
@@ -55,7 +55,7 @@ class ResetSerializer(serializers.Serializer):
 
 
 @api_view(['POST'])
-@permission_classes([InCompany])
+@permission_classes([InCompanyAnytime, NotInDemo])
 def api_change_password(request):
     user = request.user
     serializer = ChangePasswordSerializer(data=request.data, context={'user': user})
