@@ -1,0 +1,63 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Throwaway values for this run only, not real secrets
+      DJANGO_SECRET_KEY: ci-only-secret-key
+      DB_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install map libraries that GeoDjango needs
+        run: sudo apt-get update && sudo apt-get install -y binutils gdal-bin libproj-dev
+      - run: pip install -r requirements.txt
+      - name: Check settings
+        run: python manage.py check
+        working-directory: demo
+      - name: Run backend tests
+        run: python manage.py test
+        working-directory: demo
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: reactapp/myreact-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: reactapp/myreact-app/package-lock.json
+      - run: npm ci
+      - name: Run frontend tests
+        run: npm test -- --watchAll=false
+      - name: Build
+        run: npm run build
