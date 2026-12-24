@@ -7,15 +7,19 @@ import Icon from './Icon';
 // Same width as the phone rules in components.css
 const isSmallScreen = () => window.innerWidth <= 900;
 
-export const MenuLink = ({ to, icon, children }) => (
-    <NavLink to={to}><Icon name={icon} /><span>{children}</span></NavLink>
+export const MenuLink = ({ to, icon, count = 0, children }) => (
+    <NavLink to={to}>
+        <Icon name={icon} /><span>{children}</span>
+        {/* Screen readers hear this number on the bell above the page instead */}
+        {count > 0 && <span className="menu-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+    </NavLink>
 );
 
 // The menu frame shared by drivers and admins: logo, general links and logout.
 // Each role passes its own extra items as children.
 // On computers the menu slides out when the mouse reaches the left edge (see MENU ON HOVER in
 // components.css). The button and isOpen are only for screens without a mouse: phones and tablets.
-function Sidebar({ user, badge, onLogout, children }) {
+function Sidebar({ user, unread, badge, onLogout, children }) {
     const [isOpen, setIsOpen] = useState(() => !isSmallScreen());
     const navigate = useNavigate();
 
@@ -54,6 +58,7 @@ function Sidebar({ user, badge, onLogout, children }) {
                 <nav className="sidebar-content" onClick={handleMenuClick}>
                     <div className="nav-section">
                         <MenuLink to={homePathFor(user)} icon="home">Home</MenuLink>
+                        <MenuLink to="/notifications" icon="bell" count={unread}>Notifications</MenuLink>
                     </div>
                     {children}
                     <div className="nav-section">

@@ -5,9 +5,9 @@ import Sidebar, { MenuLink } from './Sidebar';
 const comingSoon = ['Live Map'];
 
 // Menu for owners and dispatchers. Only owners manage the team. ELD logs are on each trip's page.
-function AdminSidebar({ user, onLogout }) {
+function AdminSidebar({ user, unread, onLogout }) {
     return (
-        <Sidebar user={user} badge="ADMIN PORTAL" onLogout={onLogout}>
+        <Sidebar user={user} unread={unread} badge="ADMIN PORTAL" onLogout={onLogout}>
             <div className="nav-section">
                 <small className="section-title">OPERATIONS</small>
                 <MenuLink to="/trips" icon="trips">Trips</MenuLink>

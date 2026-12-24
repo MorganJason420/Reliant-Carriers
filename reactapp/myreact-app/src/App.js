@@ -26,8 +26,10 @@ import OfficeTripsPage from './components/OfficeTripsPage';
 import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
+import NotificationsPage, { Bell } from './components/NotificationsPage';
 import Footer from './components/Footer';
-import { getEmail } from './api';
+import { getEmail, getNotifications } from './api';
+import { useLive } from './useLive';
 import { showPageInfo } from './pageInfo';
 import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
 
@@ -83,6 +85,10 @@ function App() {
     localStorage.removeItem('token');
   }, []);
 
+  // For the bell above every page and the page it opens
+  const notifications = useLive(getNotifications, handleLogout, 'We could not load your notifications. Please check your connection.', Boolean(user));
+  const unread = notifications.data?.unread || 0;
+
   // Changing the password ends every login, so Django sends a new one for this device
   const handleNewToken = (token) => {
     localStorage.setItem('token', token);
@@ -101,12 +107,17 @@ function App() {
         <div className={user ? "main-layout-with-sidebar" : "main-layout"}>
           {user && (
             isOffice(user)
-              ? <AdminSidebar user={user} onLogout={handleLogout} />
-              : <UserSidebar user={user} onLogout={handleLogout} />
+              ? <AdminSidebar user={user} unread={unread} onLogout={handleLogout} />
+              : <UserSidebar user={user} unread={unread} onLogout={handleLogout} />
           )}
 
           <div className="content">
-            {user && <EmailBanner account={emailAccount} />}
+            {user && (
+              <div className="top-row">
+                <EmailBanner account={emailAccount} />
+                <Bell unread={unread} />
+              </div>
+            )}
             <Routes>
               {/* Public pages: anyone already logged in goes to their own home */}
               <Route path="/" element={user ? goHome : <LandingPage />} />
@@ -131,6 +142,7 @@ function App() {
               <Route path="/UserHomePage" element={isDriver(user) ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/profile" element={isDriver(user) ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/email" element={user ? <EmailPage account={emailAccount} onChange={setEmailAccount} onLogout={handleLogout} /> : goHome} />
+              <Route path="/notifications" element={user ? <NotificationsPage notifications={notifications} onLogout={handleLogout} /> : goHome} />
               <Route path="/password" element={user ? <ChangePasswordPage onNewToken={handleNewToken} onLogout={handleLogout} /> : goHome} />
               <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
 import App from './App';
 
@@ -22,6 +22,7 @@ const quietDay = {
   counts: { on_road: 0, starting_soon: 0, papers: 0, late: 0, ready: 0, trucks: 0 },
   setup: { truck: false, driver: true, client: false, trip: false },
 };
+const noNotifications = { unread: 0, total: 0, items: [] };
 const quietCab = {
   now: '2026-02-05T12:00:00Z', has_profile: true, trip: null, upcoming: [], duty: null, hours: null, country: null,
   recent_duty: [], lights: [{ label: 'Your licence', expiry: null }],
@@ -45,7 +46,7 @@ beforeEach(() => {
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
   axios.get.mockImplementation((url) => Promise.resolve({
-    data: url.endsWith('/overview/') ? quietDay : url.endsWith('/cab/') ? quietCab : /trips|countries/.test(url) ? [] : { username: 'asha' },
+    data: url.endsWith('/notifications/') ? noNotifications : url.endsWith('/overview/') ? quietDay : url.endsWith('/cab/') ? quietCab : /trips|countries/.test(url) ? [] : { username: 'asha' },
   }));
 });
 
@@ -74,6 +75,9 @@ describe('everyone lands on the right page', () => {
     [null, '/password', '/login'],
     [null, '/email', '/login'],
     ['driver', '/email', '/email'],
+    [null, '/notifications', '/login'],
+    ['driver', '/notifications', '/notifications'],
+    ['dispatcher', '/notifications', '/notifications'],
     [null, '/confirm-email', '/confirm-email'],
     ['owner', '/confirm-email', '/confirm-email'],
     ['driver', '/password', '/password'],
@@ -645,6 +649,82 @@ describe('signing up', () => {
     openAs(null, '/signup#invite=old');
     expect(await screen.findByText('This invite has expired.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign Up' })).toBeNull();
+  });
+});
+
+describe('notifications', () => {
+  const items = [
+    { id: 1, kind: 'new_trip', is_read: false, link: '/trips/3', pickup: 'Juja', drop_off: 'Embu', time: '2026-02-05T08:00:00Z' },
+    { id: 2, kind: 'late_finish', is_read: false, link: '/trips/4', pickup: 'Thika', drop_off: null, time: '2026-02-05T08:00:00Z' },
+    { id: 3, kind: 'paper', is_read: true, link: '/fleet', name: 'KDA 123A', document: 'insurance', expiry: { date: '2026-01-10', status: 'expired' } },
+  ];
+  const bellHas = (data, others) => axios.get.mockImplementation((url) => (
+    url.endsWith('/notifications/') ? Promise.resolve({ data }) : others?.() || new Promise(() => {})
+  ));
+  const readCalls = () => axios.post.mock.calls.filter(([url]) => url.endsWith('/api/notifications/')).map(([, body]) => body);
+
+  beforeEach(() => axios.post.mockReset().mockResolvedValue({ data: {} }));
+
+  test('the bell shows the number on every page and opens the list', async () => {
+    bellHas({ unread: 2, total: 3, items });
+    openAs('driver', '/about');
+    fireEvent.click(await screen.findByRole('link', { name: '2 unread notifications' }));
+    await expectPath('/notifications');
+    expect(screen.getByRole('link', { name: /New trip: Juja to Embu.*Pickup.*Unread/ })).toHaveAttribute('href', '/trips/3');
+    expect(screen.getByRole('link', { name: /Past its drop-off time: Thika to Unnamed place/ })).toBeInTheDocument();
+    const paper = screen.getByRole('link', { name: /KDA 123A: insurance.*Expired/ });
+    expect(paper).toHaveAttribute('href', '/fleet');
+    expect(paper).not.toHaveTextContent('Unread');
+  });
+
+  test('opening one marks only that one as read', async () => {
+    bellHas({ unread: 2, total: 3, items });
+    openAs('driver', '/notifications');
+    fireEvent.click(await screen.findByRole('link', { name: /New trip/ }));
+    await expectPath('/trips/3');
+    expect(readCalls()).toEqual([{ ids: [1] }]);
+  });
+
+  test('all can be marked as read', async () => {
+    bellHas({ unread: 2, total: 3, items });
+    openAs('driver', '/notifications');
+    await screen.findByRole('button', { name: 'Mark all as read' });
+    bellHas({ unread: 0, total: 3, items: items.map((item) => ({ ...item, is_read: true })) });
+    clickButton('Mark all as read');
+    expect(await screen.findByRole('link', { name: 'No unread notifications' })).toBeInTheDocument();
+    expect(readCalls()).toEqual([{ ids: [1, 2] }]);
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull();
+  });
+
+  test('a failure to mark as read is shown', async () => {
+    bellHas({ unread: 2, total: 40, items });
+    axios.post.mockRejectedValue(new Error('Network Error'));
+    openAs('driver', '/notifications');
+    expect(await screen.findByText(/Showing the first 3 of 40/)).toBeInTheDocument();
+    clickButton('Mark all as read');
+    expect(await screen.findByText(/could not mark that as read/)).toBeInTheDocument();
+  });
+
+  test('says when there is nothing', async () => {
+    openAs('owner', '/notifications');
+    expect(await screen.findByText(/All clear/)).toBeInTheDocument();
+  });
+
+  test('an answer that arrives after logging out is not shown to the next person', async () => {
+    let answer;
+    axios.get.mockImplementation((url) => (url.endsWith('/notifications/')
+      ? new Promise((resolve) => { answer = resolve; }) : new Promise(() => {})));
+    openAs('driver', '/about');
+    clickButton('Logout');
+    await expectPath('/login');
+    const late = answer;
+    axios.post.mockResolvedValue({ data: { token: 'new', username: 'other', role: 'driver', company: 'Asha Haulage' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter username'), { target: { value: 'other' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter password'), { target: { value: 'secret' } });
+    clickButton('Login');
+    await expectPath(DRIVER_HOME);
+    await act(async () => late({ data: { unread: 2, total: 3, items } }));
+    expect(screen.getByRole('link', { name: 'No unread notifications' })).toBeInTheDocument();
   });
 });
 

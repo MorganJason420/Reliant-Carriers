@@ -1,9 +1,9 @@
 import Sidebar, { MenuLink } from './Sidebar';
 
 // Driver menu. Duty logs are on each trip's own page.
-function UserSidebar({ user, onLogout }) {
+function UserSidebar({ user, unread, onLogout }) {
     return (
-        <Sidebar user={user} badge="DRIVER PORTAL" onLogout={onLogout}>
+        <Sidebar user={user} unread={unread} badge="DRIVER PORTAL" onLogout={onLogout}>
             <div className="nav-section">
                 <small className="section-title">MY WORK</small>
                 <MenuLink to="/trips" icon="trips">My Trips</MenuLink>

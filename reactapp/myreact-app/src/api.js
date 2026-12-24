@@ -19,6 +19,8 @@ export const getEmail = () => axios.get(`${API_URL}/api/email/`, withToken());
 export const changeEmail = (details) => axios.put(`${API_URL}/api/email/`, details, withToken());
 export const sendConfirmation = () => axios.post(`${API_URL}/api/email/send/`, {}, withToken());
 export const confirmEmail = (token) => axios.post(`${API_URL}/api/email/confirm/`, { token });
+export const getNotifications = () => axios.get(`${API_URL}/api/notifications/`, withToken());
+export const readNotifications = (ids) => axios.post(`${API_URL}/api/notifications/`, { ids }, withToken());
 export const getProfile = () => axios.get(`${API_URL}/api/profile/`, withToken());
 export const saveProfile = (details) => axios.put(`${API_URL}/api/profile/`, details, withToken());
 export const getTrips = () => axios.get(`${API_URL}/api/trips/`, withToken());

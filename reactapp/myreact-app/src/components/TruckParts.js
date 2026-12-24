@@ -80,9 +80,9 @@ export function Odometer({ value, label, isAlert }) {
     );
 }
 
-// A dashboard warning light. status is valid, expires_soon, expired, or nothing when there is no date.
+// A dashboard warning light. status is valid, expires_soon, expired, new, or nothing when there is no date.
 export const Lamp = ({ status = 'unset' }) => (
-    <span className={`lamp ${status}`} aria-hidden="true">{{ valid: '✓', expires_soon: '!', expired: '✕' }[status] || '–'}</span>
+    <span className={`lamp ${status}`} aria-hidden="true">{{ valid: '✓', expires_soon: '!', expired: '✕', new: '+' }[status] || '–'}</span>
 );
 
 // Simple upright bars, each with its number on top. items: [{ label, value, text }]. The last one is now.
