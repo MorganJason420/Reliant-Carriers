@@ -679,6 +679,22 @@ class CabTests(LoggedInTestCase):
         self.assertEqual([line['id'] for line in data['upcoming']], [forgotten.id])
 
 
+class CountryTests(APITestCase):
+    def test_says_what_the_app_knows_about_each_country(self):
+        for code, name in (('KE', 'Kenya'), ('US', 'United States'), ('NL', 'Netherlands'), ('UG', 'Uganda')):
+            make_country(code, name)
+        found = {country['name']: country for country in self.client.get('/api/countries/').data}
+        self.assertEqual(
+            {name: (c['hours_rules'], c['distance'], c['volume'], c['can_check']) for name, c in found.items()},
+            {
+                'Kenya': ('Kenya', 'km', 'litres', False),
+                'United States': ('USA', 'miles', 'US gallons', False),
+                'Netherlands': ('Europe', 'km', 'litres', True),
+                'Uganda': (None, 'km', 'litres', False),
+            },
+        )
+
+
 class NotificationTests(LoggedInTestCase):
     url = '/api/notifications/'
 

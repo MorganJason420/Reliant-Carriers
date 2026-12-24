@@ -8,6 +8,9 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from .compliance import can_check
+from .fuel import METRIC, UNITS
+from .hours import rules_for
 from .models import Invite, Membership
 from .permissions import IsOwner
 
@@ -106,4 +109,12 @@ def api_check_invite(request):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def api_countries(request):
-    return Response(list(Country.objects.order_by('name').values('code', 'name')))
+    """Every country, with what the app knows about it, so the website never promises more than that."""
+    countries = Country.objects.order_by('name').values_list('code', 'name')
+    return Response([
+        {
+            'code': code, 'name': name, 'hours_rules': rules_for(code)[0], 'can_check': can_check(code),
+            'distance': UNITS.get(code, METRIC).distance, 'volume': UNITS.get(code, METRIC).volume,
+        }
+        for code, name in countries
+    ])
