@@ -721,7 +721,7 @@ class CompanySeparationTests(LoggedInTestCase):
         for user in self.people:
             self.log_in(user)
             self.assertEqual(self.client.get('/api/trips/').data, [])
-            for name in ('vehicles', 'clients', 'drivers', 'trips'):
+            for name in ('vehicles', 'clients', 'drivers', 'trips', 'overview'):
                 data = self.client.get(f'/api/office/{name}/').data
                 self.assertNotRegex(str(data), 'rival|KDA|Theirs')
             for method, url in attempts:
@@ -770,7 +770,7 @@ class OfficeTests(LoggedInTestCase):
 
     def test_drivers_and_visitors_cannot_use_it(self):
         trip = make_trip(self.driver)
-        attempts = [('get', name) for name in ('vehicles', 'clients', 'drivers', 'trips', 'towns')]
+        attempts = [('get', name) for name in ('vehicles', 'clients', 'drivers', 'trips', 'towns', 'overview')]
         attempts += [('post', name) for name in ('vehicles', 'clients', 'trips')]
         attempts += [('patch', f'drivers/{self.driver.id}'), ('get', f'trips/{trip.id}'), ('patch', f'trips/{trip.id}')]
         for user, code in ((self.driver.user, 403), (None, 401)):
@@ -927,6 +927,37 @@ class OfficeTests(LoggedInTestCase):
         self.assertFalse(self.client.get(fuel).data['can_add'])
         for url in (duty, fuel):
             self.assertEqual(self.client.post(url, {'status': 'driving'}, format='json').status_code, 403)
+
+    def test_the_home_page_shows_what_needs_attention(self):
+        now, today = timezone.now(), timezone.localdate()
+        late = make_trip(self.driver, status='in_progress', drop_off_time=now - timedelta(hours=1), pickup_time=now - timedelta(days=1))
+        DutyChange.objects.create(
+            driver=self.driver, trip=late, status='driving', location=Point(37.45, -0.54), place='Embu',
+        )
+        DutyChange.objects.create(driver=self.driver, trip=late, status='off_duty', started_at=now + timedelta(seconds=1))
+        moving = make_trip(self.driver, status='in_progress')
+        overdue = make_trip(self.driver, pickup_time=now - timedelta(hours=1))
+        make_trip(self.driver, pickup_time=now + timedelta(days=8), drop_off_time=now + timedelta(days=9))
+        make_trip(self.driver, status='completed')
+        make_vehicle(self.kenya, insurance_expiry=today - timedelta(days=1), inspection_expiry=today + timedelta(days=31))
+        Driver.objects.filter(id=self.driver.id).update(licence_expiry=today + timedelta(days=30))
+        removed = make_driver('removed')
+        User.objects.filter(id=removed.user_id).update(is_active=False)
+        Driver.objects.filter(id=removed.id).update(licence_expiry=today)
+        Driver.objects.create(
+            company=self.company, firstname='No', lastname='Login', email='a@example.com', licence_expiry=today,
+        )
+
+        data = self.send('get', 'overview').data
+        self.assertEqual([(trip['id'], trip['is_late']) for trip in data['on_road']], [(late.id, True), (moving.id, False)])
+        self.assertEqual((data['on_road'][0]['last_seen']['place'], data['on_road'][0]['last_seen']['lat']), ('Embu', -0.54))
+        self.assertIsNone(data['on_road'][1]['last_seen']['at'])
+        self.assertEqual([(trip['id'], trip['is_late']) for trip in data['starting_soon']], [(overdue.id, True)])
+        self.assertEqual(
+            [(paper['name'], paper['document'], paper['expiry']['status']) for paper in data['papers']],
+            [('KDA 123A', 'insurance', 'expired'), ('No Login', 'licence', 'expires_soon'), ('Asha Test', 'licence', 'expires_soon')],
+        )
+        self.assertEqual(data['counts'], {'on_road': 2, 'starting_soon': 1, 'papers': 3})
 
     def test_town_search_puts_my_country_then_the_biggest_first(self):
         self.company.country = self.kenya

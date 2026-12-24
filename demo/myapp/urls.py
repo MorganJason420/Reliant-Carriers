@@ -30,6 +30,7 @@ urlpatterns = [
     path('api/team/<int:member_id>/', team.api_team_member, name='api_team_member'),
     path('api/team/invites/', team.api_team_invites, name='api_team_invites'),
     path('api/team/invites/<int:invite_id>/', team.api_team_invite, name='api_team_invite'),
+    path('api/office/overview/', office.api_overview, name='api_overview'),
     path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),
     path('api/office/vehicles/<int:record_id>/', office.api_vehicle, name='api_vehicle'),
     path('api/office/clients/', office.api_clients, name='api_clients'),
