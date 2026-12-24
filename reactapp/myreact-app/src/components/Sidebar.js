@@ -1,0 +1,66 @@
+import { useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import '../components.css';
+import logo from '../images/1.jpg';
+import { homePathFor } from '../homePath';
+
+// Same width as the phone rules in components.css
+const isSmallScreen = () => window.innerWidth <= 900;
+
+// The menu frame shared by drivers and admins: open/close button, logo,
+// general links and logout. Each role passes its own extra items as children.
+function Sidebar({ user, badge, onLogout, children }) {
+    const [isOpen, setIsOpen] = useState(() => !isSmallScreen());
+    const navigate = useNavigate();
+
+    // On phones the menu covers the page, so close it after choosing a link
+    const handleLinkClick = () => {
+        if (isSmallScreen()) setIsOpen(false);
+    };
+
+    const handleLogout = () => {
+        onLogout(); // Clears the user and token in App.js
+        navigate('/login');
+    };
+
+    return (
+        <>
+            <button
+                className="hamburger-btn"
+                onClick={() => setIsOpen(!isOpen)}
+                aria-label={isOpen ? 'Close menu' : 'Open menu'}
+                aria-expanded={isOpen}
+            >
+                {isOpen ? '✕' : '☰'}
+            </button>
+
+            <div className={`sidebar ${isOpen ? 'open' : 'closed'}`}>
+                <div className="sidebar-header">
+                    <img src={logo} alt="" className="sidebar-logo" />
+                    <div>
+                        <div className="brand-name">RELIANT CARRIERS</div>
+                        <span className="user-badge">{badge}</span>
+                    </div>
+                </div>
+
+                <nav className="sidebar-content">
+                    <div className="nav-section">
+                        <small className="section-title">GENERAL</small>
+                        <NavLink to={homePathFor(user)} onClick={handleLinkClick}>Home</NavLink>
+                        <NavLink to="/about" onClick={handleLinkClick}>About</NavLink>
+                        <NavLink to="/contact" onClick={handleLinkClick}>Contact Us</NavLink>
+                    </div>
+                    {children}
+                </nav>
+
+                <div className="sidebar-footer">
+                    <button className="logout-btn" onClick={handleLogout}>Logout</button>
+                </div>
+            </div>
+
+            {isOpen && <div className="overlay" onClick={() => setIsOpen(false)}></div>}
+        </>
+    );
+}
+
+export default Sidebar;

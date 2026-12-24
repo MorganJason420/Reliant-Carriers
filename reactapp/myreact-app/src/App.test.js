@@ -107,6 +107,61 @@ describe('logging in and out', () => {
   });
 });
 
+describe('sidebar', () => {
+  const setScreenWidth = (width) => { window.innerWidth = width; };
+  const menuButton = (name) => screen.queryByRole('button', { name });
+
+  afterEach(() => setScreenWidth(1024));
+
+  test.each([['user', DRIVER_HOME, 'DRIVER PORTAL'], ['admin', ADMIN_HOME, 'ADMIN PORTAL']])(
+    '%s has a menu with working links on every page', async (role, home, badge) => {
+      openAs(role, home);
+      expect(screen.getByText(badge)).toBeInTheDocument();
+      clickLink('About');
+      await expectPath('/about');
+      expect(screen.getByText(badge)).toBeInTheDocument();
+      clickLink('Contact Us');
+      await expectPath('/contact');
+      clickLink('Home');
+      await expectPath(home);
+    });
+
+  test('visitors have no sidebar', () => {
+    openAs(null, '/');
+    expect(menuButton('Close menu')).toBeNull();
+    expect(menuButton('Open menu')).toBeNull();
+  });
+
+  test('drivers do not see the admin items', () => {
+    openAs('user', '/about');
+    expect(screen.queryByText('Fleet Management')).toBeNull();
+  });
+
+  test('can be closed and opened again', () => {
+    openAs('user', '/about');
+    clickButton('Close menu');
+    expect(menuButton('Close menu')).toBeNull();
+    clickButton('Open menu');
+    expect(menuButton('Close menu')).toBeInTheDocument();
+  });
+
+  test('on phones it starts closed, and closes after choosing a link', async () => {
+    setScreenWidth(400);
+    openAs('user', '/about');
+    clickButton('Open menu');
+    clickLink('Contact Us');
+    await expectPath('/contact');
+    expect(menuButton('Open menu')).toBeInTheDocument();
+  });
+
+  test('logging out from any page goes to login', async () => {
+    openAs('user', '/about');
+    clickButton('Logout');
+    await expectPath('/login');
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+});
+
 describe('public pages', () => {
   test.each([[null], ['user'], ['admin']])('%s can open About', async (role) => {
     openAs(role, '/about');

@@ -11,7 +11,7 @@ import UserHomePage from './components/UserHomepage';
 import AdminHomePage from './components/AdminHomePage';
 import Navbar from './components/Navbar';
 import AdminSidebar from './components/AdminSidebar';
-import MainSidebar from './components/MainSidebar';
+import UserSidebar from './components/UserSidebar';
 import LoginForm from './components/LoginForm';
 import SignupForm from './components/SignupForm';
 import LandingPage from './components/LandingPage';
@@ -76,8 +76,8 @@ function App() {
         <div className={user ? "main-layout-with-sidebar" : "main-layout"}>
           {user && (
             user?.role === 'admin' 
-              ? <AdminSidebar user={user} onLogout={handleLogout} /> // Added user={user}
-              : <MainSidebar user={user} onLogout={handleLogout} />  // Added user={user}
+              ? <AdminSidebar user={user} onLogout={handleLogout} />
+              : <UserSidebar user={user} onLogout={handleLogout} />
           )}
 
           <div className="content">

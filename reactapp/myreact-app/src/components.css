@@ -546,17 +546,19 @@ hr{
 
 /* Sidebar Container */
 .sidebar {
-    height: 95vh;
+    box-sizing: border-box; /* the width includes the padding */
+    height: 100vh;
+    height: 100dvh; /* keeps Logout above the address bar on phones */
     width: var(--sidebar-width);
     position: fixed;
     top: 0;
     left: 0;
     background-color: var(--primary-color);
     color: var(--text-white);
-    transition: transform 0.3s ease-in-out;
+    transition: transform 0.3s ease-in-out, visibility 0.3s;
     display: flex;
     flex-direction: column;
-    z-index: 1000;
+    z-index: 1050; /* above the map's own buttons, which use 1000 */
     padding: 20px;
     box-shadow: 2px 0 5px rgba(0,0,0,0.5);
     font-family: "Space Grotesk", sans-serif;
@@ -567,6 +569,7 @@ hr{
 
 .sidebar.closed {
     transform: translateX(-100%);
+    visibility: hidden; /* so the keyboard can't reach hidden links */
 }
 
 /* Header */
@@ -575,6 +578,7 @@ hr{
     align-items: center;
     gap: 15px;
     margin-bottom: 30px;
+    padding-left: 55px; /* room for the open/close button */
     border-bottom: 1px solid #333;
     padding-bottom: 15px;
 }
@@ -622,9 +626,10 @@ hr{
     border: none;
     text-align: left;
     cursor: pointer;
+    font-family: "Space Grotesk", sans-serif;
 }
 
-.nav-section a:hover, .nav-btn:hover {
+.nav-section a:hover, .nav-section a.active, .nav-btn:enabled:hover {
     background-color: #333;
     color: var(--text-white);
 }
@@ -634,7 +639,7 @@ hr{
     border-left: 3px solid transparent;
 }
 
-.admin-section .nav-btn:hover {
+.admin-section .nav-btn:enabled:hover {
     border-left: 3px solid var(--accent-color);
 }
 
@@ -667,6 +672,7 @@ hr{
     padding: 12px;
     border-radius: 6px;
     font-weight: bold;
+    font-family: "Space Grotesk", sans-serif;
     cursor: pointer;
 }
 
@@ -682,7 +688,51 @@ hr{
     width: 100vw;
     height: 100vh;
     background: rgba(0,0,0,0.5);
-    z-index: 999;
+    z-index: 1040;
+}
+
+/* Menu items whose pages aren't built yet */
+.nav-btn:disabled {
+    display: flex;
+    justify-content: space-between;
+    color: #8a8a8a;
+    cursor: default;
+}
+.soon-label {
+    font-size: 0.7rem;
+}
+
+/* Logged-in pages share the width with the menu, so the heading is smaller */
+.main-layout-with-sidebar .main-header {
+    font-size: clamp(40px, 6vw, 80px);
+}
+@media (max-width: 900px) {
+    .main-layout-with-sidebar .text-button {
+        display: block;
+        margin-bottom: 40px;
+    }
+    .main-layout-with-sidebar .main-text {
+        width: 100%;
+        bottom: 0;
+        font-size: 24px;
+    }
+    .main-layout-with-sidebar .button1 {
+        width: auto;
+        left: -35px; /* lines up with the heading */
+    }
+}
+
+/* Computers: the page moves over so the menu doesn't cover it */
+@media (min-width: 901px) {
+    .main-layout-with-sidebar .content {
+        transition: margin-left 0.3s ease-in-out;
+    }
+    .sidebar.open ~ .content {
+        margin-left: calc(var(--sidebar-width) - 20px);
+    }
+    .overlay {
+        display: none;
+    }
 }
 
 /* USER SIDEBAR */
