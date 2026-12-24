@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import { logIn } from '../api';
 import '../components.css';
 import { useNavigate } from 'react-router-dom';
 import { homePathFor } from '../homePath';
@@ -17,7 +17,7 @@ function Login({ onLoginSuccess, switchToSignup }) {
 
         try {
             // Make request to Django backend
-            const response = await axios.post('http://localhost:8000/api/Login/', credentials);
+            const response = await logIn(credentials);
             
             if (!response.data) {
                 throw new Error("No response from server");

@@ -7,7 +7,7 @@ import icon from 'leaflet/dist/images/marker-icon.png';
 import iconShadow from 'leaflet/dist/images/marker-shadow.png';
 // import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { getProfile } from '../api';
 // import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 // import LeafletMaps from './LeafletMaps';
 
@@ -25,13 +25,8 @@ function AdminHomePage({ onLogout }) { // Removed the 'user' prop as it's fetche
 
     useEffect(() => {
         setIsMounted(true); // Flag that component is ready
-        const token = localStorage.getItem('token'); // Get the token saved during login
-        
-        axios.get('http://127.0.0.1:8000/api/profile/', {
-            headers: {
-                'Authorization': `Token ${token}` // IMPORTANT: Send the token to Django
-            }
-        })
+
+        getProfile()
         .then(response => {
             setProfileData(response.data); // Store the fetched data
         })

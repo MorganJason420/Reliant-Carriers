@@ -13,9 +13,10 @@ function Sidebar({ user, badge, onLogout, children }) {
     const [isOpen, setIsOpen] = useState(() => !isSmallScreen());
     const navigate = useNavigate();
 
-    // On phones the menu covers the page, so close it after choosing a link
-    const handleLinkClick = () => {
-        if (isSmallScreen()) setIsOpen(false);
+    // On phones the menu covers the page, so close it after choosing a link.
+    // This sits on the whole menu, so links added by each role get it too.
+    const handleMenuClick = (e) => {
+        if (isSmallScreen() && e.target.closest('a')) setIsOpen(false);
     };
 
     const handleLogout = () => {
@@ -43,12 +44,12 @@ function Sidebar({ user, badge, onLogout, children }) {
                     </div>
                 </div>
 
-                <nav className="sidebar-content">
+                <nav className="sidebar-content" onClick={handleMenuClick}>
                     <div className="nav-section">
                         <small className="section-title">GENERAL</small>
-                        <NavLink to={homePathFor(user)} onClick={handleLinkClick}>Home</NavLink>
-                        <NavLink to="/about" onClick={handleLinkClick}>About</NavLink>
-                        <NavLink to="/contact" onClick={handleLinkClick}>Contact Us</NavLink>
+                        <NavLink to={homePathFor(user)}>Home</NavLink>
+                        <NavLink to="/about">About</NavLink>
+                        <NavLink to="/contact">Contact Us</NavLink>
                     </div>
                     {children}
                 </nav>

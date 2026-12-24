@@ -4,7 +4,6 @@ import './index.css';
 import './components.css';
 import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-// import axios from 'axios';
 
 // Component Imports
 import UserHomePage from './components/UserHomepage';
@@ -17,6 +16,7 @@ import SignupForm from './components/SignupForm';
 import LandingPage from './components/LandingPage';
 import AboutPage from './components/AboutPage';
 import ContactPage from './components/ContactPage';
+import ProfilePage from './components/ProfilePage';
 import Footer from './components/Footer';
 import { homePathFor } from './homePath';
 
@@ -101,6 +101,7 @@ function App() {
 
               {/* Protected pages: the wrong role goes to its own home, visitors go to login */}
               <Route path="/UserHomePage" element={user && user.role !== 'admin' ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
+              <Route path="/profile" element={user && user.role !== 'admin' ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/AdminHomePage" element={user?.role === 'admin' ? <AdminHomePage onLogout={handleLogout} /> : goHome} />
 
               <Route path="*" element={<Navigate to="/" replace />} />

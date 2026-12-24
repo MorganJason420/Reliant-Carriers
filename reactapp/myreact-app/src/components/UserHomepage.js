@@ -1,18 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { getProfile } from '../api';
 import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 
 function UserHomePage({ user, onLogout }) {
   const [profileData, setProfileData] = useState(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('token'); // Get the token we saved during login
-    
-    axios.get('http://127.0.0.1:8000/api/profile/', {
-      headers: {
-        'Authorization': `Token ${token}` // IMPORTANT: Send the token to Django
-      }
-    })
+    getProfile()
     .then(response => {
       setProfileData(response.data);
     })

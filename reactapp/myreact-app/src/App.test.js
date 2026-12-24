@@ -3,7 +3,7 @@ import axios from 'axios';
 import App from './App';
 
 // Pretend server and map, so these tests need no backend or internet
-jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
 jest.mock('react-leaflet', () => ({
   MapContainer: () => null, TileLayer: () => null, Marker: () => null, Popup: () => null,
 }));
@@ -52,6 +52,9 @@ describe('everyone lands on the right page', () => {
     ['admin', DRIVER_HOME, ADMIN_HOME],
     ['admin', ADMIN_HOME, ADMIN_HOME],
     ['admin', '/unknown', ADMIN_HOME],
+    [null, '/profile', '/login'],
+    ['user', '/profile', '/profile'],
+    ['admin', '/profile', ADMIN_HOME],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     openAs(role, path);
     await expectPath(expected);
@@ -159,6 +162,60 @@ describe('sidebar', () => {
     clickButton('Logout');
     await expectPath('/login');
     expect(localStorage.getItem('token')).toBeNull();
+  });
+});
+
+describe('driver profile', () => {
+  const profile = {
+    username: 'asha', firstname: 'Asha', lastname: 'Test', email: 'asha@example.com',
+    phone: null, city: null, state: null, trips: [], role: 'user',
+  };
+  beforeEach(() => axios.get.mockResolvedValue({ data: profile }));
+
+  test('opens from the menu and shows the saved details', async () => {
+    openAs('user', DRIVER_HOME);
+    clickLink('Profile');
+    await expectPath('/profile');
+    expect(await screen.findByLabelText('First name')).toHaveValue('Asha');
+    expect(screen.getByLabelText('City')).toHaveValue('');
+  });
+
+  test('saves changes using the login token', async () => {
+    axios.put.mockImplementation((url, details) => Promise.resolve({ data: { ...profile, ...details } }));
+    openAs('user', '/profile');
+    fireEvent.change(await screen.findByLabelText('City'), { target: { value: 'Mombasa' } });
+    clickButton('Save changes');
+    expect(await screen.findByText('Your profile has been saved.')).toBeInTheDocument();
+    const [url, details, options] = axios.put.mock.calls[0];
+    expect(url).toBe('http://localhost:8000/api/profile/');
+    expect(details).toEqual({
+      firstname: 'Asha', lastname: 'Test', email: 'asha@example.com', phone: '', city: 'Mombasa', state: '',
+    });
+    expect(options.headers.Authorization).toBe('Token test-token');
+  });
+
+  test('shows the reason next to a field Django rejects, and keeps what was typed', async () => {
+    axios.put.mockRejectedValue({ response: { status: 400, data: { phone: ['Too long.'] } } });
+    openAs('user', '/profile');
+    fireEvent.change(await screen.findByLabelText('Phone'), { target: { value: '123' } });
+    clickButton('Save changes');
+    expect(await screen.findByText('Too long.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Phone')).toHaveValue('123');
+  });
+
+  test('says so when the profile cannot be loaded', async () => {
+    axios.get.mockRejectedValue(new Error('Network Error'));
+    openAs('user', '/profile');
+    expect(await screen.findByText(/could not load your profile/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  });
+
+  test('a rejected token while saving goes to login', async () => {
+    axios.put.mockRejectedValue({ response: { status: 401 } });
+    openAs('user', '/profile');
+    await screen.findByLabelText('City');
+    clickButton('Save changes');
+    await expectPath('/login');
   });
 });
 

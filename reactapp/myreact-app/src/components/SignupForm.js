@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import { signUp } from '../api';
 import '../components.css'; 
 import { useNavigate } from 'react-router-dom';
 
@@ -30,7 +30,7 @@ function SignupForm({ switchToLogin }) {
         };
 
         try {
-            const response = await axios.post('http://localhost:8000/api/SignupForm/', payload);
+            const response = await signUp(payload);
             if (response.status === 201) {
                 alert("Signup successful! Please login.");
                 if (switchToLogin) switchToLogin();
@@ -42,7 +42,7 @@ function SignupForm({ switchToLogin }) {
                 const serverErrors = err.response.data;
                 const firstKey = Object.keys(serverErrors)[0];
                 const msg = serverErrors[firstKey];
-                setError(`${firstKey}: ${msg}`);
+                setError(`${firstKey}: ${[].concat(msg).join(' ')}`); // Django can send several reasons
             } else {
                 setError("Registration failed. Is the server running?");
             }
