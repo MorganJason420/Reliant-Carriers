@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { getProfile } from '../api';
 import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 
@@ -25,8 +26,7 @@ function UserHomePage({ user, onLogout }) {
           {/* Fallback to user prop if profileData hasn't loaded yet */}
           Welcome {profileData?.username || user?.username || 'User'}, to Reliant Carriers.
         </h2>
-        {/* Use a normal button or Link, don't link to .js files in <a> tags */}
-        <button className="button1">Get started</button>
+        <Link className="button1 button-link" to="/trips">View my trips</Link>
       </div>
       <div className="home-image">
         <img src={localImage} alt="GPS-image" className="gps-image" />

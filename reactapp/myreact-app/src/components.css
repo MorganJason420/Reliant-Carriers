@@ -1210,3 +1210,90 @@ input {
     min-height: 24px;
     font-size: 18px;
 }
+
+/* DRIVER TRIPS PAGE */
+.trips-page {
+    margin: 90px 10px 60px;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 18px;
+}
+.trips-layout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 30px;
+    margin-top: 30px;
+}
+.trip-list {
+    flex: 1 1 280px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.trip-card {
+    width: 100%;
+    margin-bottom: 15px;
+    padding: 20px;
+    border: 1px solid #ddd;
+    background-color: white;
+    color: #333;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 16px;
+    text-align: left;
+    cursor: pointer;
+}
+.trip-card[aria-pressed="true"] {
+    border-color: black;
+    box-shadow: inset 5px 0 0 black;
+}
+.trip-card strong {
+    display: block;
+    margin-bottom: 8px;
+    font-family: "Sora", sans-serif;
+    font-size: 18px;
+}
+.trip-card span {
+    display: block;
+    line-height: 1.6;
+}
+.trip-details {
+    flex: 2 1 420px;
+    min-width: 0;
+}
+.trip-map {
+    height: 460px;
+}
+.trip-note {
+    margin: 10px 0 0;
+    font-size: 14px;
+}
+.trip-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 20px;
+    margin: 25px 0 0;
+}
+.trip-facts dt {
+    font-size: 14px;
+}
+.trip-facts dd {
+    margin: 4px 0 0;
+    font-family: "Sora", sans-serif;
+    font-weight: 700;
+}
+
+/* A link that looks like the black buttons */
+.button-link {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: max-content;
+    text-align: center;
+    text-decoration: none;
+}
+@media (max-width: 900px) {
+    .trip-details {
+        flex-basis: 100%;
+    }
+    .trip-map {
+        height: 340px;
+    }
+}

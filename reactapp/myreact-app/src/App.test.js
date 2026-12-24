@@ -4,9 +4,15 @@ import App from './App';
 
 // Pretend server and map, so these tests need no backend or internet
 jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
-jest.mock('react-leaflet', () => ({
-  MapContainer: () => null, TileLayer: () => null, Marker: () => null, Popup: () => null,
-}));
+jest.mock('react-leaflet', () => {
+  const { createElement } = require('react');
+  return {
+    MapContainer: ({ children }) => createElement('div', null, children),
+    TileLayer: () => null, Marker: () => null, Popup: () => null, Polyline: () => null,
+    CircleMarker: ({ center, children }) => createElement('div', null, children, ` at ${center.lat}, ${center.lng}`),
+    Tooltip: ({ children }) => children,
+  };
+});
 
 const DRIVER_HOME = '/UserHomePage';
 const ADMIN_HOME = '/AdminHomePage';
@@ -28,7 +34,7 @@ beforeEach(() => {
   localStorage.clear();
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
-  axios.get.mockResolvedValue({ data: { username: 'asha' } });
+  axios.get.mockResolvedValue({ data: { username: 'asha', trips: [] } });
 });
 
 describe('everyone lands on the right page', () => {
@@ -55,6 +61,9 @@ describe('everyone lands on the right page', () => {
     [null, '/profile', '/login'],
     ['user', '/profile', '/profile'],
     ['admin', '/profile', ADMIN_HOME],
+    [null, '/trips', '/login'],
+    ['user', '/trips', '/trips'],
+    ['admin', '/trips', ADMIN_HOME],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     openAs(role, path);
     await expectPath(expected);
@@ -215,6 +224,57 @@ describe('driver profile', () => {
     openAs('user', '/profile');
     await screen.findByLabelText('City');
     clickButton('Save changes');
+    await expectPath('/login');
+  });
+});
+
+describe('my trips', () => {
+  const older = {
+    id: 1, pickup_time: '2026-01-05T06:00:00Z', drop_off_time: '2026-01-05T14:00:00Z',
+    current_location: { lat: -1.5, lng: 37 }, pickup_location: { lat: -1.29, lng: 36.82 },
+    drop_off_location: { lat: -4.04, lng: 39.66 },
+    estimated_distance_miles: 300, estimated_duration_hours: 8, fuel_stops_required: 0,
+  };
+  const newer = {
+    ...older, id: 2, pickup_time: '2026-02-05T06:00:00Z', drop_off_location: { lat: 0.35, lng: 32.58 },
+    estimated_distance_miles: 410, estimated_duration_hours: null, fuel_stops_required: null,
+  };
+  const giveTrips = (trips) => axios.get.mockResolvedValue({ data: { username: 'asha', trips } });
+
+  test.each(['View my trips', 'My Trips'])('"%s" on the home page opens it', async (link) => {
+    openAs('user', DRIVER_HOME);
+    clickLink(link);
+    await expectPath('/trips');
+    expect(await screen.findByText(/You have no trips yet/)).toBeInTheDocument();
+  });
+
+  test('shows the newest trip first, then the one that is chosen', async () => {
+    giveTrips([older, newer]);
+    openAs('user', '/trips');
+    const cards = await screen.findAllByRole('button', { name: /^Trip/ });
+    expect(cards.map((card) => card.querySelector('strong').textContent)).toEqual(['Trip 2', 'Trip 1']);
+    expect(screen.getByText('410 miles')).toBeInTheDocument();
+    expect(screen.getAllByText('Not set')).toHaveLength(2);
+    expect(screen.getByText('Drop-off at 0.35, 32.58')).toBeInTheDocument();
+
+    fireEvent.click(cards[1]);
+    expect(cards[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('300 miles')).toBeInTheDocument();
+    expect(screen.getByText('0')).toBeInTheDocument(); // no fuel stops, not "Not set"
+    expect(screen.getByText('Pickup at -1.29, 36.82')).toBeInTheDocument();
+    expect(screen.getByText('Drop-off at -4.04, 39.66')).toBeInTheDocument();
+    expect(screen.getByText('Current location at -1.5, 37')).toBeInTheDocument();
+  });
+
+  test('says so when the trips cannot be loaded', async () => {
+    axios.get.mockRejectedValue(new Error('Network Error'));
+    openAs('user', '/trips');
+    expect(await screen.findByText(/could not load your trips/)).toBeInTheDocument();
+  });
+
+  test('a rejected token goes to login', async () => {
+    axios.get.mockRejectedValue({ response: { status: 401 } });
+    openAs('user', '/trips');
     await expectPath('/login');
   });
 });
