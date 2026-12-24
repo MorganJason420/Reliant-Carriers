@@ -1568,7 +1568,10 @@ input {
     overflow-wrap: anywhere;
 }
 
-/* OFFICE PAGES: FLEET, CLIENTS, DRIVERS AND TRIPS */
+/* OFFICE PAGES: HOME, FLEET, CLIENTS, DRIVERS AND TRIPS */
+.trip-card .late-label {
+    display: inline-block;
+}
 .plain-button {
     min-height: 44px;
     padding: 8px 16px;

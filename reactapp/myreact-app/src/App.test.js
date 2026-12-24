@@ -17,6 +17,8 @@ jest.mock('react-leaflet', () => {
 const DRIVER_HOME = '/UserHomePage';
 const ADMIN_HOME = '/AdminHomePage';
 
+const quietDay = { on_road: [], starting_soon: [], papers: [], counts: { on_road: 0, starting_soon: 0, papers: 0 } };
+
 function openAs(role, path) {
   if (role) {
     localStorage.setItem('token', 'test-token');
@@ -34,7 +36,9 @@ beforeEach(() => {
   localStorage.clear();
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
-  axios.get.mockImplementation((url) => Promise.resolve({ data: /trips|countries/.test(url) ? [] : { username: 'asha' } }));
+  axios.get.mockImplementation((url) => Promise.resolve({
+    data: url.endsWith('/overview/') ? quietDay : /trips|countries/.test(url) ? [] : { username: 'asha' },
+  }));
 });
 
 describe('everyone lands on the right page', () => {
@@ -715,6 +719,28 @@ describe('office pages', () => {
     const answer = answers[url.replace(`${API}/`, '')];
     return answer ? Promise.resolve({ data: answer }) : Promise.reject(new Error(`No answer for ${url}`));
   }));
+
+  test('home says when there is nothing to do', async () => {
+    axios.get.mockResolvedValue({ data: quietDay });
+    openAs('dispatcher', ADMIN_HOME);
+    expect(await screen.findByText('No trips are in progress.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveAttribute('href', '/trips/new');
+  });
+
+  test('home shows trips on the road, late trips and papers to renew', async () => {
+    const line = { ...saved, driver: 'Asha Test', vehicle: 'KDA 123A', is_late: false };
+    axios.get.mockResolvedValue({ data: {
+      on_road: [{ ...line, last_seen: { lat: -0.54, lng: 37.45, place: 'Embu', at: '2026-02-05T09:00:00Z' } }],
+      starting_soon: [{ ...line, id: 4, is_late: true }],
+      papers: [{ name: 'KDA 123A', document: 'insurance', page: 'fleet', expiry: { date: '2026-01-10', status: 'expired' } }],
+      counts: { on_road: 1, starting_soon: 60, papers: 1 },
+    } });
+    openAs('owner', ADMIN_HOME);
+    expect(await screen.findByText(/at -0.54, 37.45/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'KDA 123A' })).toHaveAttribute('href', '/fleet');
+    expect(screen.getByRole('link', { name: /Not started yet/ })).toHaveAttribute('href', '/trips/4');
+    expect(screen.getByText('Showing the first 1 of 60.')).toBeInTheDocument();
+  });
 
   test('fleet shows expired papers and edits a truck', async () => {
     axios.patch.mockResolvedValue({ data: truck });

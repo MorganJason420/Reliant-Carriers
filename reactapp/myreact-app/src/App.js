@@ -110,7 +110,7 @@ function App() {
               {/* Protected pages: the wrong role goes to its own home, visitors go to login */}
               <Route path="/UserHomePage" element={isDriver(user) ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/profile" element={isDriver(user) ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
-              <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage onLogout={handleLogout} /> : goHome} />
+              <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 
               <Route path="/fleet" element={isOffice(user) ? <FleetPage onLogout={handleLogout} /> : goHome} />

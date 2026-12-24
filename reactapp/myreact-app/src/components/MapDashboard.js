@@ -1,35 +1,35 @@
-import 'leaflet/dist/leaflet.css';
-import L from 'leaflet';
-// import icon from 'leaflet/dist/images/marker-icon.png';
-// import iconShadow from 'leaflet/dist/images/marker-shadow.png';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import { CircleMarker, MapContainer, TileLayer, Tooltip } from 'react-leaflet';
+import { formatTime, tripTitle } from '../tripText';
 
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-    iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-    iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
-
-function MapDashboard() {
-    const position = [51.505, -0.09]; // Example Coordinates
-
-  return (
-    <div style={{ height: "500px", width: "100%"}}> {/* Container must have height */}
-      <MapContainer
-                    center={[48.8566, 2.3522]} 
-                    zoom={13} 
-                    style={{ height: "100%", width: "100%" , position: "relative", right: "35px"}}
+// Where each trip on the road was last recorded. Orange, or red when its drop-off time has passed.
+function MapDashboard({ trips }) {
+    return (
+        // Leaflet only reads bounds once, so the key makes a new map when the trips change
+        <MapContainer
+            key={trips.map((trip) => trip.id).join()}
+            className="trip-map"
+            bounds={trips.map((trip) => trip.last_seen)}
+            boundsOptions={{ padding: [50, 50], maxZoom: 9 }}
+        >
+            <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            {trips.map((trip) => (
+                <CircleMarker
+                    key={trip.id}
+                    center={trip.last_seen}
+                    radius={9}
+                    pathOptions={{ color: '#ffffff', weight: 2, fillColor: trip.is_late ? '#c62828' : '#ff9800', fillOpacity: 1 }}
                 >
-                    <TileLayer 
-                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                    />
-                    <Marker position={position}>
-                        <Popup>Default Location</Popup>
-                    </Marker>
-                </MapContainer>
-    </div>
-  );
+                    <Tooltip>
+                        {trip.vehicle || trip.driver}: {tripTitle(trip)}
+                        {trip.last_seen.at && `, recorded ${formatTime(trip.last_seen.at)}`}
+                    </Tooltip>
+                </CircleMarker>
+            ))}
+        </MapContainer>
+    );
 }
+
 export default MapDashboard;
