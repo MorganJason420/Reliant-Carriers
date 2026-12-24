@@ -11,6 +11,7 @@ const withToken = () => ({
 
 export const logIn = (credentials) => axios.post(`${API_URL}/api/Login/`, credentials);
 export const signUp = (details) => axios.post(`${API_URL}/api/SignupForm/`, details);
+export const sendMessage = (details) => axios.post(`${API_URL}/api/contact/`, details);
 export const forgotPassword = (details) => axios.post(`${API_URL}/api/password/forgot/`, details);
 export const resetPassword = (details) => axios.post(`${API_URL}/api/password/reset/`, details);
 export const changePassword = (details) => axios.post(`${API_URL}/api/password/change/`, details, withToken());

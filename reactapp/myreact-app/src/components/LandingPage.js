@@ -149,37 +149,6 @@ function LandingPage({ user, setAuthView }) {
         </div>
         <hr />
       </div>
-      <div className="testimonials-container">
-        <div className="testimonials-header">
-          <h2 className="header2">TESTIMONIALS</h2>
-        </div>
-        <div className="testimonials-txt">
-          <p className="testimonials-txtheader">Customer Feedback</p>
-          <p className="testimonials-txtparagraph">
-            "RELIANT CARRIERS has been instrumental in ensuring the safe and
-            timely delivery of our shipments. Their commitment to excellence and
-            personalized service truly set them apart."
-          </p>
-        </div>
-        <hr />
-        <div className="testimonials-txt2">
-          <p className="testimonials-txtheader2">Satisfied Client</p>
-          <p className="testimonials-txtparagraph2">
-            "I highly recommend RELIANT CARRIERS for their reliable and
-            efficient transportation services. They have consistently met and
-            exceeded our expectations."
-          </p>
-        </div>
-        <hr />
-        <div className="testimonials-txt3">
-          <p className="testimonials-txtheader3">Exceptional Experience</p>
-          <p className="testimonials-txtparagraph3">
-            "The dedication and professionalism of RELIANT CARRIERS have truly
-            impressed us. Their personalized approach and attention to detail
-            make them our trusted partner for transportation needs."
-          </p>
-        </div>
-      </div>
       <div className="discover-section">
         <div className="discover-header">
           <h2>WHY CHOOSE US</h2>

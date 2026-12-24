@@ -16,10 +16,6 @@ function Footer() {
                 <p><a href={emailLink}>{contactInfo.email}</a></p>
                 <p>{contactInfo.location}</p>
             </div>
-            <div className="footer-bottom">
-                <h3>Newsletter</h3>
-                <p>Subscribe to our newsletter to get our latest updates and news</p>
-            </div>
         </footer>
     )
 }

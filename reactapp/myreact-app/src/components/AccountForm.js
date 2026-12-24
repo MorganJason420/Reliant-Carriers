@@ -2,7 +2,7 @@ import { useState } from 'react';
 import '../components.css';
 import FormBox from './FormBox';
 
-// The form on the password and email pages. send gets what was typed, and onDone gets Django's answer.
+// The form on the password, email and contact pages. send gets what was typed, and onDone gets Django's answer.
 function AccountForm({ fields, buttonText, send, onDone }) {
     const [form, setForm] = useState(() => Object.fromEntries(fields.map(({ name }) => [name, ''])));
     const [errors, setErrors] = useState({});

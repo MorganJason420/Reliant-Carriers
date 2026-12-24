@@ -1013,6 +1013,25 @@ describe('public pages', () => {
     expect(await screen.findByRole('heading', { name: 'CONTACT' })).toBeInTheDocument();
   });
 
+  test('a visitor can send a message, and is told if it fails', async () => {
+    const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    openAs(null, '/contact');
+    type('Your name', 'Asha');
+    type('Your email', 'asha@example.com');
+    type('Message', 'Do you serve Kisumu?');
+    expect(screen.getByLabelText('Company (optional)')).not.toBeRequired();
+    axios.post.mockRejectedValueOnce({ response: { status: 503, data: { detail: 'We could not send your message.' } } });
+    clickButton('Send message');
+    expect(await screen.findByText('We could not send your message.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Message')).toHaveValue('Do you serve Kisumu?'); // nothing typed is lost
+    axios.post.mockResolvedValueOnce({ data: { message: 'Thank you.' } });
+    clickButton('Send message');
+    expect(await screen.findByText('Thank you.')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith('http://localhost:8000/api/contact/', {
+      name: 'Asha', company: '', email: 'asha@example.com', message: 'Do you serve Kisumu?',
+    });
+  });
+
   test('menu links work', async () => {
     openAs(null, '/');
     clickLink('About');

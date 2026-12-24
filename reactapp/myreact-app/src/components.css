@@ -376,87 +376,6 @@ hr{
     width: 95%;
     bottom: 75px;
 }
-.testimonials-header{
-    position: relative;
-    height: 150px;
-}
-.header2{
-    font-family: "Sora", sans-serif;
-    font-size: 64px;
-    font-weight: 700;
-    width: 60%;
-    position: relative;
-    left: 20px;
-}
-.testimonials-txt{
-    display: flex;
-    position: relative;
-}
-.testimonials-txtheader{
-    position: relative;
-    width: 20%;
-    left: 300px;
-    font-family: "Space Grotesk", sans-serif;
-    font-weight: 350;
-    font-style: normal;
-    font-size: 18px;
-}
-.testimonials-txtparagraph{
-    position: relative;
-    width: 45%;
-    left: 350px;
-    font-family: "Space Grotesk", sans-serif;
-    font-weight: 350;
-    font-style: normal;
-    font-size: 22px;
-    bottom: 10px;
-}
-.testimonials-txt2{
-    display: flex;
-    position: relative;
-}
-.testimonials-txtheader2{
-    position: relative;
-    width: 20%;
-    left: 300px;
-    font-family: "Space Grotesk", sans-serif;
-    font-weight: 350;
-    font-style: normal;
-    font-size: 18px;
-}
-.testimonials-txtparagraph2{
-    position: relative;
-    width: 45%;
-    left: 350px;
-    font-family: "Space Grotesk", sans-serif;
-    font-weight: 350;
-    font-style: normal;
-    font-size: 22px;
-    bottom: 10px;
-}
-.testimonials-txt3{
-    display: flex;
-    position: relative;
-}
-.testimonials-txtheader3{
-    position: relative;
-    width: 20%;
-    left: 300px;
-    font-family: "Space Grotesk", sans-serif;
-    font-weight: 350;
-    font-style: normal;
-    font-size: 18px;
-}
-.testimonials-txtparagraph3{
-    position: relative;
-    width: 45%;
-    left: 350px;
-    font-family: "Space Grotesk", sans-serif;
-    font-weight: 350;
-    font-style: normal;
-    font-size: 22px;
-    bottom: 10px;
-}
 .discover-section{
     background-color: rgb(224, 224, 224);
     position: relative;
@@ -1100,7 +1019,8 @@ label {
 }
 
 /* Browsers don't pass the page font to form boxes unless told to */
-input {
+input,
+textarea {
     font-family: "Space Grotesk", sans-serif;
 }
 
@@ -1176,6 +1096,22 @@ input {
     color: inherit;
 }
 
+/* The message form, under the contact details */
+.contact-message {
+    max-width: 760px;
+    margin: 70px 10px 0;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 18px;
+}
+.contact-message h2 {
+    margin: 0;
+    font-family: "Sora", sans-serif;
+    font-size: 28px;
+}
+.contact-message .wide-box {
+    grid-column: 1 / -1;
+}
+
 /* FOOTER */
 .footer-container {
     display: flex;
@@ -1241,7 +1177,8 @@ input {
 .profile-form label {
     width: auto;
 }
-.profile-form input {
+.profile-form input,
+.profile-form textarea {
     width: 100%;
     margin: 8px 0;
     padding: 10px;
@@ -1250,7 +1187,11 @@ input {
     border-radius: 5px;
     font-size: 16px; /* smaller text makes iPhones zoom in */
 }
-.profile-form input[aria-invalid="true"] {
+.profile-form textarea {
+    resize: vertical;
+}
+.profile-form input[aria-invalid="true"],
+.profile-form textarea[aria-invalid="true"] {
     border-color: #c62828;
 }
 .field-error {
