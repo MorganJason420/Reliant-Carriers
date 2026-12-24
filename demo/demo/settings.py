@@ -85,6 +85,9 @@ CSRF_COOKIE_SECURE = False
 
 CSRF_COOKIE_HTTPONLY = False  # If this is True, React cannot read the token!
 
+# Where the React app lives. Override in .env when deploying.
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000')
+
 ROOT_URLCONF = 'demo.urls'
 
 TEMPLATES = [

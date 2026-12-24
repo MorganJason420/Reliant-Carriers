@@ -1,32 +1,27 @@
+from django.conf import settings
 from django.urls import path
-from django.contrib import admin
-from . import views  
+from django.views.generic import RedirectView
+
+from . import views
+
+# People use the site through React, so the old Django pages just send them there.
+# React then picks the right page for them (see homePath.js).
+to_react = RedirectView.as_view(url=settings.FRONTEND_URL)
 
 urlpatterns = [
-    # --- Website Template Pages ---
-    path("", views.home, name="home"),
-    path('login/', views.login_view, name="login"),
-    path('logout/', views.logout_view, name="logout"),
-    path('signup/', views.signup_view, name="signup"),
-    path('contact/', views.contact_view, name="contact"),
-    path('about/', views.about_view, name="about"),
-    path('protected/', views.ProtectedView.as_view(), name="protected"),
+    # --- Old website pages, now handled by React ---
+    path('', to_react, name='home'),
+    path('login/', to_react, name='login'),
+    path('logout/', to_react, name='logout'),
+    path('signup/', to_react, name='signup'),
+    path('contact/', to_react, name='contact'),
+    path('about/', to_react, name='about'),
+    path('protected/', to_react, name='protected'),
+    path('dashboard/', to_react, name='dashboard'),
+    path('profile', to_react, name='profile'),
 
-
-    # --- React Admin Dashboard ---
-    # profile_view should point to the page where React is loaded
-    path('dashboard/', views.dashboard_view, name='dashboard'),
- 
-
-    # Standard HTML Profile Page
-    path('profile', views.profile_view, name="profile"),
-
-   
     # --- API Endpoints (JSON for React) ---
     path('api/profile/', views.api_driver_profile, name='api_profile'),
     path('api/SignupForm/', views.api_signup, name='api_signup'),
     path('api/Login/', views.api_login, name='api_login'),
-    
-    # Django Admin
-    path('admin/', admin.site.urls), 
 ]

@@ -16,18 +16,15 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
-from myapp import views
-from django.views.generic import TemplateView
+from myapp.urls import to_react
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path("", include("myapp.urls")),
-    path('accounts/login/', views.login_view, name="login"),
-    path('accounts/logout/', views.logout_view, name="logout"),
-    path('accounts/signup/', views.signup_view, name="signup"),
-    path('registration/protected', views.ProtectedView.as_view(), name="protected"),
-    path('', TemplateView.as_view(template_name='base.html')),
-    path('', include("myapp.urls")),
+    path('', include('myapp.urls')),
 
-
+    # Old addresses of the Django pages, now handled by React
+    path('accounts/login/', to_react),
+    path('accounts/logout/', to_react),
+    path('accounts/signup/', to_react),
+    path('registration/protected', to_react),
 ]
