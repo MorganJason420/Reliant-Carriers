@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from .dashboard import papers_running_out
 from .models import Driver, Notification, Trips, TripStep
+from .money import overdue
 from .permissions import InCompanyAnytime
 from .places import nearest_place
 from .serializers import ExpiryField
@@ -69,6 +70,13 @@ def needs_attention(user):
             paper(line['page'], line['id'], line['name'], line['document'], line['expiry'])
             for line in papers_running_out(user.membership.company)
         )
+        if user.membership.is_owner:
+            found.update(
+                (f'overdue:{invoice.id}', {
+                    'kind': 'overdue', 'name': invoice.name, 'client': invoice.client_name, 'date': invoice.due_on,
+                    'link': f'/invoices/{invoice.id}',
+                }) for invoice in overdue(user.membership.company)
+            )
         return found
     me = Driver.objects.filter(user=user).first()
     if me and me.licence_expiry:

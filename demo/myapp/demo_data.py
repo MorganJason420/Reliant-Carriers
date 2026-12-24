@@ -7,7 +7,7 @@ from django.contrib.gis.geos import Point
 from django.utils import timezone
 
 from .fuel import KM_PER_MILE
-from .models import Cargo, Client, Driver, DutyChange, FillUp, Trips, TripStep, Vehicle
+from .models import Cargo, Client, Driver, DutyChange, Expense, FillUp, Invoice, Trips, TripStep, Vehicle
 
 # Towns are (name, latitude, longitude). The first one is home.
 SAMPLES = {
@@ -20,7 +20,7 @@ SAMPLES = {
         'trucks': ['DEMO 01A', 'DEMO 02B', 'DEMO 03C', 'DEMO 04D', 'DEMO 05E'],
         'clients': ['Highland Tea Exports', 'Coast Cement Supplies', 'Lakeside Grain Millers'],
         'cargo': ['Tea chests', 'Bags of cement', 'Bags of maize'],
-        'currency': 'KES', 'litre': Decimal('185'),
+        'currency': 'KES', 'litre': Decimal('185'), 'km': 130, 'wait': 2500, 'fee': 1500,
     },
     'US': {
         'company': 'Lone Star Freight (demo)',
@@ -31,7 +31,7 @@ SAMPLES = {
         'trucks': ['DEMO 101', 'DEMO 102', 'DEMO 103', 'DEMO 104', 'DEMO 105'],
         'clients': ['Red River Foods', 'Gulf Coast Building Supply', 'Prairie Home Goods'],
         'cargo': ['Pallets of canned food', 'Bundles of lumber', 'Boxed furniture'],
-        'currency': 'USD', 'litre': Decimal('1.05'),
+        'currency': 'USD', 'litre': Decimal('1.05'), 'km': Decimal('1.5'), 'wait': 60, 'fee': 25,
     },
     'NL': {
         'company': 'Delta Wegtransport (demo)',
@@ -42,7 +42,7 @@ SAMPLES = {
         'trucks': ['DEMO-1-NL', 'DEMO-2-NL', 'DEMO-3-NL', 'DEMO-4-NL', 'DEMO-5-NL'],
         'clients': ['Noordzee Flowers', 'Rhine Machine Parts', 'Polder Dairy'],
         'cargo': ['Trolleys of flowers', 'Crates of machine parts', 'Pallets of cheese'],
-        'currency': 'EUR', 'litre': Decimal('1.62'),
+        'currency': 'EUR', 'litre': Decimal('1.62'), 'km': Decimal('1.6'), 'wait': 55, 'fee': 20,
     },
 }
 MODELS = [('Scania', 'R450'), ('Volvo', 'FH16'), ('Mercedes-Benz', 'Actros'), ('DAF', 'XF'), ('MAN', 'TGX')]
@@ -83,7 +83,7 @@ def fill(company, driver_user, sample):
     ]
     clients = [
         Client.objects.create(company=company, company_name=name, contact_person='Demo contact', email='client@example.com',
-                              free_waiting_minutes=free)
+                              free_waiting_minutes=free, waiting_rate=sample['wait'], waiting_currency=sample['currency'])
         for name, free in zip(sample['clients'], (120, 180, 120))
     ]
 
@@ -94,6 +94,7 @@ def fill(company, driver_user, sample):
             pickup_location=Point(a[2], a[1]), drop_off_location=Point(b[2], b[1]),
             current_location=Point(a[2] + (b[2] - a[2]) * seen, a[1] + (b[1] - a[1]) * seen),
             pickup_time=pickup, drop_off_time=drop_off, estimated_distance_miles=road_km(a, b) / float(KM_PER_MILE),
+            price=round(sample['km'] * Decimal(road_km(a, b)) + 150 * sample['litre']), price_currency=sample['currency'],
         )
         Cargo.objects.create(trip=made, description=sample['cargo'][load], quantity=40 + load * 100, weight_kg=9000 + load * 4000)
         return made
@@ -122,6 +123,36 @@ def fill(company, driver_user, sample):
             for kind, time in zip(TripStep.Kind.values, times)
         )
 
+    def spend(on_trip, who, when, is_costly):
+        costs = [(Expense.Kind.TOLL, 1, ''), (Expense.Kind.ALLOWANCE, 2, '')]
+        if on_trip.id % 5 == 0 or is_costly:
+            costs.append((Expense.Kind.PARKING, 1, 'Overnight'))
+        for kind, times, note in costs:
+            Expense.objects.create(
+                trip=on_trip, added_by=who.user, kind=kind, amount=sample['fee'] * times, currency=sample['currency'],
+                spent_at=when + timedelta(hours=3), note=note,
+            )
+
+    def bill(on_trip, number, day, trips_after):
+        """The older ones are paid, some are overdue, and the last two trips still need an invoice."""
+        if number == 11:  # a repair that turned a good trip into a loss
+            Expense.objects.create(
+                trip=on_trip, kind=Expense.Kind.REPAIR, amount=on_trip.price, currency=sample['currency'],
+                spent_at=on_trip.drop_off_time, note='New tyres after a puncture',
+            )
+        if trips_after <= 2:
+            return
+        over = 120 if number % 3 == 1 else 0
+        due = day + timedelta(days=14)
+        Invoice.objects.create(
+            company=company, trip=on_trip, number=number + 1, issued_on=day, due_on=due,
+            paid_on=due if trips_after > 9 else None, client_name=on_trip.client.company_name, client_contact='Demo contact',
+            client_email='client@example.com', description=f'Transport, trip {on_trip.id}, truck {on_trip.vehicle.registration_number}',
+            currency=sample['currency'], price=on_trip.price, waiting_minutes=over,
+            waiting_rate=sample['wait'] if over else None, waiting_fee=Decimal(sample['wait']) * over / 60,
+            notes='This is a demo invoice. Please do not pay it.',
+        )
+
     # Two months of finished trips: more in recent weeks, each starting and ending with a full tank
     odometers = {truck.id: 210000 + number * 35000 for number, truck in enumerate(trucks)}
     past = [54, 47, 45, 39, 33, 31, 26, 24, 19, 17, 15, 12, 10, 8, 5, 3]
@@ -139,6 +170,8 @@ def fill(company, driver_user, sample):
         # Every third trip was held up at the drop-off
         held = 5 if number % 3 == 1 else 1
         steps(done, [leaves + timedelta(hours=hours) for hours in (-0.2, 0.8, 1, 9.5, 10 + held)])
+        spend(done, who, leaves, number % 3 == 0)
+        bill(done, number, today - timedelta(days=days_ago), len(past) - number)
 
     # Today: one trip going well, one running late, and two still to leave
     hour = timedelta(hours=1)

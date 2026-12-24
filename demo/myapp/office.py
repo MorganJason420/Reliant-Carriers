@@ -97,7 +97,28 @@ class FleetSerializer(WithExpiries):
 class OfficeClientSerializer(serializers.ModelSerializer):
     class Meta:
         model = Client
-        fields = ['id', 'company_name', 'contact_person', 'phone', 'email', 'free_waiting_minutes']
+        fields = [
+            'id', 'company_name', 'contact_person', 'phone', 'email', 'free_waiting_minutes', 'waiting_rate', 'waiting_currency',
+        ]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if not self.context.get('is_owner'):  # what clients pay is for owners only
+            del fields['waiting_rate'], fields['waiting_currency']
+        return fields
+
+    def validate_waiting_currency(self, currency):
+        if currency and not Country.objects.filter(currency=currency).exists():
+            raise serializers.ValidationError('Choose a currency from the list.')
+        return currency
+
+    def validate(self, data):
+        def value(name):
+            return data[name] if name in data else getattr(self.instance, name, None)
+
+        if (value('waiting_rate') is None) != (not value('waiting_currency')):
+            raise serializers.ValidationError({'waiting_currency': 'A waiting fee needs both an amount and a currency.'})
+        return data
 
 
 class OfficeDriverSerializer(WithExpiries):
@@ -277,15 +298,19 @@ def save(serializer, **kwargs):
 
 
 def list_or_add(request, records, serializer_class):
+    context = {'is_owner': request.user.membership.is_owner}
     if request.method == 'POST':
-        serializer = serializer_class(data=request.data)
+        serializer = serializer_class(data=request.data, context=context)
         save(serializer, company=company_of(request))
         return Response(serializer.data, status=201)
-    return Response(serializer_class(records, many=True).data)
+    return Response(serializer_class(records, many=True, context=context).data)
 
 
 def change(request, records, serializer_class, record_id):
-    serializer = serializer_class(get_object_or_404(records, id=record_id), data=request.data, partial=True)
+    serializer = serializer_class(
+        get_object_or_404(records, id=record_id), data=request.data, partial=True,
+        context={'is_owner': request.user.membership.is_owner},
+    )
     save(serializer)
     return Response(serializer.data)
 

@@ -110,11 +110,11 @@ def api_check_invite(request):
 @permission_classes([AllowAny])
 def api_countries(request):
     """Every country, with what the app knows about it, so the website never promises more than that."""
-    countries = Country.objects.order_by('name').values_list('code', 'name')
+    countries = Country.objects.order_by('name').values_list('code', 'name', 'currency')
     return Response([
         {
-            'code': code, 'name': name, 'hours_rules': rules_for(code)[0], 'can_check': can_check(code),
+            'code': code, 'name': name, 'currency': currency, 'hours_rules': rules_for(code)[0], 'can_check': can_check(code),
             'distance': UNITS.get(code, METRIC).distance, 'volume': UNITS.get(code, METRIC).volume,
         }
-        for code, name in countries
+        for code, name, currency in countries
     ])

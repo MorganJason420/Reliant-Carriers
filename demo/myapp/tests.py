@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone as dt_timezone
+from decimal import Decimal
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qsl
@@ -17,9 +18,10 @@ from django.contrib.gis.geos import Point
 from django.core import mail, signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.db.models import ProtectedError
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.authtoken.models import Token
@@ -27,7 +29,7 @@ from rest_framework.test import APITestCase
 
 from .hours import europe, kenya, make_periods, rules_for, usa
 from .models import (
-    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, FillUp, Invite, Membership, Notification, Trips,
+    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, Membership, Notification, Trips,
     TripStep, Vehicle,
 )
 from .serializers import ExpiryField
@@ -969,6 +971,239 @@ class TripStepTests(LoggedInTestCase):
             self.assertEqual(self.client.patch(url, {'free_waiting_minutes': wrong}, format='json').status_code, 400)
 
 
+class MoneyTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya = make_country()
+        make_country('US', 'USA', 'USD')
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.customer = Client.objects.create(
+            company=self.company, company_name='Tea', free_waiting_minutes=60, waiting_rate=1000, waiting_currency='KES',
+        )
+        self.truck = make_vehicle(self.kenya)
+        now = timezone.now()
+        self.trip = make_trip(
+            self.me, client=self.customer, vehicle=self.truck, status='completed', price=50000, price_currency='KES',
+            pickup_time=now - timedelta(days=2), drop_off_time=now - timedelta(days=1),
+        )
+        self.url = f'/api/trips/{self.trip.id}/'
+        self.log_in(self.boss)
+
+    def spend(self, amount, currency='KES', trip=None):
+        return Expense.objects.create(trip=trip or self.trip, added_by=self.me.user, kind='toll', amount=amount, currency=currency)
+
+    def wait(self, minutes):
+        """Held at the drop-off this long, starting at the planned time."""
+        planned = self.trip.drop_off_time
+        for kind, time, extra in (
+            ('arrived_drop_off', planned, {'planned_at': planned, 'free_minutes': 60}),
+            ('delivered', planned + timedelta(minutes=minutes), {'receiver_name': 'Mary'}),
+        ):
+            TripStep.objects.create(trip=self.trip, driver=self.me, kind=kind, happened_at=time, **extra)
+
+    def bill(self, **details):
+        due = timezone.localdate() + timedelta(days=30)
+        return self.client.post(self.url + 'invoice/', {'due_on': due, 'tax_percent': '16', **details}, format='json')
+
+    def money(self):
+        return self.client.get(self.url + 'money/').data
+
+    # --- Who may see and do what ---
+
+    def test_only_owners_see_prices_invoices_and_profit(self):
+        invoice = self.bill().data['id']
+        for user in (self.office, self.me.user):
+            self.log_in(user)
+            for method, url in (
+                ('get', self.url + 'money/'), ('patch', self.url + 'money/'), ('post', self.url + 'invoice/'),
+                ('get', '/api/money/'), ('get', '/api/invoices/'), ('get', f'/api/invoices/{invoice}/'),
+                ('patch', f'/api/invoices/{invoice}/'),
+            ):
+                with self.subTest(role=user.membership.role, url=url):
+                    self.assertEqual(getattr(self.client, method)(url, {}, format='json').status_code, 403)
+            for url in (self.url, '/api/trips/'):
+                self.assertNotIn('price', str(self.client.get(url).data))
+        self.log_in(self.office)
+        for url in ('/api/office/clients/', f'/api/office/trips/{self.trip.id}/', '/api/office/overview/', '/api/office/trips/?show=closed'):
+            self.assertNotRegex(str(self.client.get(url).data), 'waiting_rate|price|50000')
+        self.client.patch(f'/api/office/clients/{self.customer.id}/', {'waiting_rate': 1, 'phone': '0711'}, format='json')
+        self.customer.refresh_from_db()
+        self.assertEqual((self.customer.waiting_rate, self.customer.phone), (1000, '0711'))
+
+    def test_drivers_add_and_take_back_their_own_expenses_while_the_trip_is_open(self):
+        Trips.objects.update(status='in_progress')
+        from_office = Expense.objects.create(trip=self.trip, added_by=self.boss, kind='repair', amount=900, currency='KES')
+        self.log_in(self.me.user)
+        url = self.url + 'expenses/'
+        self.assertEqual(self.client.get(url).data['currency'], 'KES')
+        response = self.client.post(url, {'kind': 'border', 'amount': '20.50', 'currency': 'USD', 'note': 'Malaba'})
+        self.assertEqual((response.status_code, len(response.data['expenses'])), (201, 1))  # not the office's
+        mine = response.data['expenses'][0]['id']
+        self.assertEqual(self.client.delete(f'{url}{from_office.id}/').status_code, 404)
+        self.assertEqual(self.client.delete(f'{url}{mine}/').data['expenses'], [])
+        self.client.post(url, {'kind': 'toll', 'amount': 5, 'currency': 'KES'})
+        Trips.objects.update(status='completed')
+        self.assertEqual(self.client.post(url, {'kind': 'toll', 'amount': 5, 'currency': 'KES'}).status_code, 400)
+        self.assertEqual(self.client.delete(f'{url}{Expense.objects.last().id}/').status_code, 400)
+
+    def test_the_office_can_add_a_bill_that_comes_later(self):
+        self.log_in(self.office)
+        response = self.client.post(self.url + 'expenses/', {'kind': 'repair', 'amount': 900, 'currency': 'KES'})
+        self.assertEqual((response.status_code, response.data['can_change']), (201, True))
+
+    def test_wrong_expenses_are_refused(self):
+        for wrong in ({'amount': 0}, {'amount': -5}, {'amount': 'nan'}, {'currency': 'XXX'}, {'currency': ''}, {'kind': 'bribe'}, {'lat': 5}):
+            with self.subTest(wrong=wrong):
+                details = {'kind': 'toll', 'amount': 5, 'currency': 'KES', **wrong}
+                self.assertEqual(self.client.post(self.url + 'expenses/', details).status_code, 400)
+
+    # --- Profit ---
+
+    def test_profit_is_the_price_minus_fuel_and_expenses(self):
+        FillUp.objects.create(vehicle=self.truck, trip=self.trip, litres=100, odometer_km=1000, cost=18000, currency='KES')
+        self.spend(2000)
+        self.spend(500)
+        money = self.money()
+        self.assertEqual((money['income'], money['profit'], money['problem']), (50000, 29500, None))
+        self.assertEqual([(line['name'], line['amount']) for line in money['cost_lines']], [('Fuel', 18000), ('Toll', 2500)])
+
+    def test_profit_is_not_guessed_across_currencies_or_without_a_price(self):
+        self.spend(20, 'USD')
+        self.assertEqual((self.money()['profit'], self.money()['problem']), (None, 'other_currency'))
+        Trips.objects.update(price=None, price_currency='')
+        self.assertEqual((self.money()['profit'], self.money()['problem']), (None, 'no_price'))
+        data = self.client.get('/api/money/').data
+        self.assertEqual((data['counted'], data['no_price'], data['totals']), (0, 1, []))
+
+    def test_the_money_page_adds_up_trips_trucks_and_clients_with_losses_first(self):
+        self.spend(10000)
+        day_ago = timezone.now() - timedelta(days=1)
+        lost = make_trip(self.me, client=self.customer, status='completed', price=1000, price_currency='KES', drop_off_time=day_ago)
+        self.spend(3000, trip=lost)
+        make_trip(self.me, status='completed', price=70, price_currency='USD', drop_off_time=day_ago)
+        make_trip(self.me, status='completed', price=9, price_currency='KES', drop_off_time=timezone.now() - timedelta(days=60))
+        make_trip(self.me, status='cancelled', price=9, price_currency='KES', drop_off_time=day_ago)
+        data = self.client.get('/api/money/').data
+        self.assertEqual((data['counted'], data['losing'], data['trips'][0]['id']), (3, 1, lost.id))
+        self.assertEqual(
+            [(line['currency'], line['income'], line['costs'], line['profit']) for line in data['totals']],
+            [('KES', 51000, 13000, 38000), ('USD', 70, 0, 70)],
+        )
+        self.assertEqual([(line['name'], line['profit']) for line in data['trucks']], [('No truck', -2000), ('KDA 123A', 40000), ('No truck', 70)])
+        self.assertEqual([(line['name'], line['trips']) for line in data['clients']], [('Tea', 2), ('No client', 1)])
+        self.assertEqual(self.client.get('/api/money/?days=90').data['counted'], 4)
+        self.assertEqual(self.client.get('/api/money/?days=9999').data['days'], 30)
+
+    def test_the_money_page_asks_the_database_the_same_number_of_times_for_more_trips(self):
+        def queries():
+            with CaptureQueriesContext(connection) as found:
+                self.client.get('/api/money/')
+            # Naming the towns is separate, and stops at the 50 trips shown
+            return sum('cities_city' not in query['sql'] for query in found)
+        before = queries()
+        for _ in range(5):
+            trip = make_trip(self.me, client=self.customer, vehicle=self.truck, status='completed', price=5,
+                             price_currency='KES', drop_off_time=timezone.now() - timedelta(hours=1))
+            self.spend(1, trip=trip)
+        self.assertEqual(queries(), before)
+
+    # --- Prices and invoices ---
+
+    def test_a_price_needs_a_currency_and_can_be_removed(self):
+        url = self.url + 'money/'
+        for wrong in ({'price': 5, 'currency': ''}, {'price': 5, 'currency': 'XXX'}, {'price': -1, 'currency': 'KES'}, {'price': 5}):
+            self.assertEqual(self.client.patch(url, wrong, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, {'price': '75.50', 'currency': 'USD'}, format='json').data['price'], Decimal('75.50'))
+        self.assertIsNone(self.client.patch(url, {'price': None, 'currency': 'USD'}, format='json').data['price'])
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.price_currency, '')
+
+    def test_an_invoice_adds_waiting_and_tax(self):
+        self.wait(150)  # an hour is free, so an hour and a half is charged
+        self.assertEqual((self.money()['waiting']['over_minutes'], self.money()['waiting']['fee']), (90, 1500))
+        invoice = self.bill(include_waiting=True, notes='Pay by bank').data
+        self.assertEqual(
+            [invoice[name] for name in ('name', 'price', 'waiting_minutes', 'waiting_fee', 'subtotal', 'tax', 'total', 'status')],
+            ['INV-0001', 50000, 90, 1500, 51500, 8240, 59740, 'unpaid'],
+        )
+        # The tax is passed on, so it is not income
+        self.assertEqual((self.money()['income'], self.money()['profit']), (51500, 51500))
+        self.assertEqual(self.money()['new_invoice']['notes'], 'Pay by bank')
+
+    def test_waiting_is_left_out_when_the_owner_says_so_or_the_currency_differs(self):
+        self.wait(150)
+        self.assertEqual(self.bill().data['waiting_fee'], 0)
+        Invoice.objects.update(cancelled_at=timezone.now())
+        Client.objects.update(waiting_currency='USD')
+        self.assertEqual(self.money()['waiting']['problem'], 'other_currency')
+        self.assertEqual(self.bill(include_waiting=True).data['waiting_fee'], 0)
+        Client.objects.update(waiting_currency='', waiting_rate=None)
+        self.assertEqual(self.money()['waiting']['problem'], 'no_rate')
+
+    def test_an_invoice_never_changes_and_a_wrong_one_is_replaced(self):
+        invoice = self.bill().data
+        self.assertEqual(self.bill().status_code, 400)  # only one at a time
+        self.assertEqual(self.client.patch(self.url + 'money/', {'price': 1, 'currency': 'KES'}, format='json').status_code, 400)
+        Client.objects.update(company_name='New name')
+        url = f"/api/invoices/{invoice['id']}/"
+        self.assertEqual(self.client.get(url).data['client_name'], 'Tea')
+
+        def act(action):
+            return self.client.patch(url, {'action': action}, format='json')
+        self.assertEqual(act('paid').data['status'], 'paid')
+        self.assertEqual(act('cancel').status_code, 400)  # it was paid
+        self.assertEqual(act('unpaid').data['status'], 'unpaid')
+        self.assertEqual(act('cancel').data['status'], 'cancelled')
+        self.assertEqual(act('paid').status_code, 400)
+        self.assertEqual(self.bill().data['name'], 'INV-0002')  # a number is never used twice
+
+    def test_each_company_counts_its_own_invoices(self):
+        self.bill()
+        other = make_company('Other')
+        driver = make_driver('other', other)
+        client = Client.objects.create(company=other, company_name='Coffee')
+        trip = make_trip(driver, client=client, status='completed', price=5, price_currency='KES')
+        self.log_in(make_member('otherboss', company=other))
+        self.url = f'/api/trips/{trip.id}/'
+        self.assertEqual(self.bill().data['name'], 'INV-0001')
+
+    def test_an_invoice_needs_a_delivered_trip_a_client_and_a_price(self):
+        for fields in ({'status': 'in_progress'}, {'status': 'cancelled'}, {'client': None}, {'price': None, 'price_currency': ''}):
+            with self.subTest(fields=fields):
+                before = {'status': 'completed', 'client': self.customer, 'price': 50000, 'price_currency': 'KES'}
+                Trips.objects.update(**{**before, **fields})
+                self.assertFalse(self.money()['can_invoice'])
+                self.assertEqual(self.bill().status_code, 400)
+        Trips.objects.update(status='in_progress', client=self.customer, price=50000, price_currency='KES')
+        self.wait(10)  # delivered, though the office hasn't closed it yet
+        for wrong in ({'due_on': '2020-01-01'}, {'tax_percent': 101}, {'tax_percent': -1}):
+            self.assertEqual(self.bill(**wrong).status_code, 400)
+        self.assertEqual(self.bill().status_code, 201)
+
+    def test_an_overdue_invoice_is_listed_and_rings_the_owners_bell_only(self):
+        self.bill()
+        self.assertEqual(self.client.get('/api/notifications/').data['total'], 0)
+        Invoice.objects.update(due_on=timezone.localdate() - timedelta(days=1))
+        item = self.client.get('/api/notifications/').data['items'][0]
+        self.assertEqual((item['kind'], item['name'], item['client']), ('overdue', 'INV-0001', 'Tea'))
+        self.assertEqual(self.client.get('/api/invoices/').data['invoices'][0]['status'], 'overdue')
+        self.assertEqual(self.client.get('/api/money/').data['owed'], [{'currency': 'KES', 'unpaid': 58000, 'overdue': 58000}])
+        self.log_in(self.office)
+        self.assertEqual(self.client.get('/api/notifications/').data['total'], 0)
+        self.log_in(self.boss)
+        self.client.patch(f'/api/invoices/{Invoice.objects.get().id}/', {'action': 'paid'}, format='json')
+        self.assertEqual(self.client.get('/api/notifications/').data['total'], 0)
+        self.assertEqual(self.client.get('/api/invoices/').data['invoices'], [])
+        self.assertEqual(len(self.client.get('/api/invoices/?show=paid').data['invoices']), 1)
+
+    def test_a_waiting_fee_needs_an_amount_and_a_currency(self):
+        url = f'/api/office/clients/{self.customer.id}/'
+        for wrong in ({'waiting_rate': None}, {'waiting_currency': ''}, {'waiting_currency': 'XXX'}, {'waiting_rate': -1}):
+            self.assertEqual(self.client.patch(url, wrong, format='json').status_code, 400)
+        none = {'waiting_rate': None, 'waiting_currency': ''}
+        self.assertEqual(self.client.patch(url, none, format='json').status_code, 200)
+
+
 class DutyLogTests(LoggedInTestCase):
     def setUp(self):
         self.me, self.mate = make_driver('me'), make_driver('mate')
@@ -1310,9 +1545,19 @@ class CompanySeparationTests(LoggedInTestCase):
         trip, member = self.their_trip.id, self.their_driver.user.membership.id
         invite = Invite.find(self.their_invite).id
         their_client = Client.objects.create(company=self.theirs, company_name='Theirs')
+        their_expense = Expense.objects.create(trip=self.their_trip, kind='toll', amount=5, currency='KES')
+        their_invoice = Invoice.objects.create(
+            company=self.theirs, trip=self.their_trip, number=1, due_on=timezone.localdate() - timedelta(days=1),
+            client_name='Theirs', description='Theirs', currency='KES', price=9,
+        )
+        Trips.objects.filter(id=trip).update(status='completed', drop_off_time=timezone.now(), price=9, price_currency='KES')
         attempts = [
             ('get', f'/api/trips/{trip}/'), ('get', f'/api/trips/{trip}/duty/'), ('get', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/trips/{trip}/steps/'), ('post', f'/api/trips/{trip}/steps/'),
+            ('get', f'/api/trips/{trip}/expenses/'), ('post', f'/api/trips/{trip}/expenses/'),
+            ('delete', f'/api/trips/{trip}/expenses/{their_expense.id}/'),
+            ('get', f'/api/trips/{trip}/money/'), ('patch', f'/api/trips/{trip}/money/'), ('post', f'/api/trips/{trip}/invoice/'),
+            ('get', f'/api/invoices/{their_invoice.id}/'), ('patch', f'/api/invoices/{their_invoice.id}/'),
             ('post', f'/api/trips/{trip}/duty/'), ('post', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/office/trips/{trip}/'), ('patch', f'/api/office/trips/{trip}/'),
             ('patch', f'/api/office/vehicles/{self.their_truck.id}/'),
@@ -1328,12 +1573,17 @@ class CompanySeparationTests(LoggedInTestCase):
             for name in ('vehicles', 'clients', 'drivers', 'trips', 'overview'):
                 data = self.client.get(f'/api/office/{name}/').data
                 self.assertNotRegex(str(data), 'rival|KDA|Theirs')
+            if user.membership.is_owner:
+                self.assertEqual(self.client.get('/api/invoices/').data['invoices'], [])
+                money = self.client.get('/api/money/').data
+                self.assertEqual((money['counted'], money['owed']), (0, []))
             for method, url in attempts:
                 with self.subTest(role=user.membership.role, method=method, url=url):
                     response = getattr(self.client, method)(url, {'status': 'driving', 'is_active': False}, format='json')
                     self.assertIn(response.status_code, (403, 404))
         self.assertFalse(DutyChange.objects.exists())
         self.assertFalse(TripStep.objects.exists())
+        self.assertEqual((Expense.objects.count(), Invoice.objects.count()), (1, 1))
         self.their_driver.user.refresh_from_db()
         self.assertTrue(self.their_driver.user.is_active)
         self.assertIsNotNone(Invite.find(self.their_invite))
@@ -1738,7 +1988,7 @@ class AdminTests(TestCase):
         self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
         trip = make_trip(make_driver('me'))
         pages = [f'/admin/myapp/trips/{trip.id}/change/']
-        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange', 'fillup', 'company', 'tripstep'):
+        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange', 'fillup', 'company', 'tripstep', 'expense'):
             pages += [f'/admin/myapp/{name}/', f'/admin/myapp/{name}/add/']
         pages.append(f'/admin/auth/user/{trip.driver.user_id}/change/')
         for page in pages:
@@ -1810,7 +2060,8 @@ class TrialTests(LoggedInTestCase):
             (self.boss, 'patch', f'office/vehicles/{trip.vehicle_id}/'), (self.boss, 'patch', f'office/drivers/{self.driver.id}/'),
             (self.boss, 'post', f'office/vehicles/{trip.vehicle_id}/check/'), (self.boss, 'post', 'team/invites/'),
             (self.driver.user, 'post', f'trips/{trip.id}/duty/'), (self.driver.user, 'post', f'trips/{trip.id}/fuel/'),
-            (self.driver.user, 'post', f'trips/{trip.id}/steps/'),
+            (self.driver.user, 'post', f'trips/{trip.id}/steps/'), (self.driver.user, 'post', f'trips/{trip.id}/expenses/'),
+            (self.boss, 'patch', f'trips/{trip.id}/money/'), (self.boss, 'post', f'trips/{trip.id}/invoice/'),
             (self.driver.user, 'put', 'profile/'),
         ]
         for user, method, page in changes:
@@ -1868,6 +2119,10 @@ class DemoTests(LoggedInTestCase):
                     waits = [trip['stage']['waiting'] for trip in day['on_road']]
                     self.assertEqual([wait and wait['over_minutes'] > 0 for wait in waits], [True, None])
                     self.assertEqual(day['business'] is not None, role == 'owner')
+                    if role == 'owner':
+                        money = self.client.get('/api/money/?days=90').data
+                        self.assertEqual((money['counted'], money['losing'], money['no_price']), (16, 1, 0))
+                        self.assertGreater(money['owed'][0]['overdue'], 0)
 
     def test_a_visitor_can_change_roles_and_records(self):
         self.start()

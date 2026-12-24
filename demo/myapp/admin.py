@@ -1,6 +1,6 @@
 from django.contrib import admin
 from .models import (
-    Cargo, Client, Company, Countries, Driver, DutyChange, FillUp, Membership, Trips, TripStep, Vehicle,
+    Cargo, Client, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, Membership, Trips, TripStep, Vehicle,
 )
 from .trials import extend
 from leaflet.admin import LeafletGeoAdmin
@@ -43,6 +43,28 @@ class FillUpAdmin(LeafletGeoAdmin):
     search_fields = ('vehicle__registration_number',)
     list_select_related = ('vehicle', 'trip')
 admin.site.register(FillUp, FillUpAdmin)
+
+class ExpenseAdmin(LeafletGeoAdmin):
+    list_display = ('spent_at', 'trip', 'kind', 'amount', 'currency', 'added_by', 'note')
+    list_filter = ('kind', 'currency', 'trip__company')
+    list_select_related = ('trip', 'added_by')
+admin.site.register(Expense, ExpenseAdmin)
+
+# Only to look at: an invoice that was sent must not change
+class InvoiceAdmin(admin.ModelAdmin):
+    list_display = ('name', 'company', 'client_name', 'total', 'currency', 'due_on', 'paid_on', 'cancelled_at')
+    list_filter = ('company',)
+    list_select_related = ('company',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+admin.site.register(Invoice, InvoiceAdmin)
 
 class VehicleAdmin(admin.ModelAdmin):
     list_display = (

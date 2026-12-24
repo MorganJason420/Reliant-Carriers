@@ -20,7 +20,7 @@ from rest_framework.response import Response
 
 from .authentication import address_of, count
 from .demo_data import SAMPLES, fill
-from .models import Client, Company, Driver, FillUp, Membership, Trips, Vehicle
+from .models import Client, Company, Driver, FillUp, Invoice, Membership, Trips, Vehicle
 from .permissions import InCompany, InCompanyAnytime
 
 TRIAL = timedelta(days=14)  # the website says this too: TRIAL_DAYS in siteContent.js
@@ -74,7 +74,7 @@ def delete_old_demos():
         if not old:
             return
         FillUp.objects.filter(vehicle__company__in=old).delete()
-        for model in (Trips, Vehicle, Client, Driver):
+        for model in (Invoice, Trips, Vehicle, Client, Driver):
             model.objects.filter(company__in=old).delete()
         User.objects.filter(membership__company__in=old).delete()
         Company.objects.filter(id__in=old, is_demo=True).delete()

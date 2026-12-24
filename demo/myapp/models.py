@@ -1,13 +1,13 @@
 import hashlib
 import secrets
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import models
 from django.contrib.gis.geos import Point
 from django.contrib.gis.db import models
 from cities.models import Country
-from django.utils.timezone import now
+from django.utils.timezone import localdate, now
 from django.contrib.gis.db.models import Manager
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -231,6 +231,14 @@ class Client(models.Model):
         "free waiting time (minutes)", default=FREE_WAITING_MINUTES, validators=[MaxValueValidator(7 * 24 * 60)],
         help_text="How long a truck may be held at each stop before waiting counts",
     )
+    waiting_rate = models.DecimalField(
+        "waiting fee per hour", max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)],
+    )
+    waiting_currency = models.CharField(max_length=3, blank=True, help_text="Like USD, EUR or KES")
+
+    def clean(self):
+        if (self.waiting_rate is None) != (not self.waiting_currency):
+            raise ValidationError('A waiting fee needs both an amount and a currency.')
 
     def __str__(self):
         return self.company_name
@@ -260,6 +268,9 @@ class Trips(models.Model):
     # PROTECT: a truck or client can't be deleted while trips still refer to it
     vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, null=True, blank=True, related_name='trips')
     client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, blank=True, related_name='trips')
+    # What the client pays, without tax. Only owners see it (see money.py).
+    price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    price_currency = models.CharField(max_length=3, blank=True, help_text="Like USD, EUR or KES")
     # Empty only on trips made before statuses existed
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PLANNED)
     country = models.ForeignKey(Countries, on_delete=models.CASCADE, related_name='trips', null=True, blank=True)
@@ -272,6 +283,8 @@ class Trips(models.Model):
     def clean(self):
         if self.co_driver_id and self.co_driver_id == self.driver_id:
             raise ValidationError({'co_driver': 'The co-driver must be someone other than the driver.'})
+        if (self.price is None) != (not self.price_currency):
+            raise ValidationError('A price needs both an amount and a currency.')
         for name in ('driver', 'co_driver', 'vehicle', 'client'):
             if getattr(self, f'{name}_id') and getattr(self, name).company_id != self.company_id:
                 raise ValidationError({name: 'This belongs to a different company.'})
@@ -393,6 +406,86 @@ class FillUp(PlacedRecord):
 
     def __str__(self):
         return f"{self.litres} litres at {self.odometer_km} km"
+
+
+class Expense(PlacedRecord):
+    """Money spent on a trip, other than fuel."""
+    class Kind(models.TextChoices):
+        TOLL = 'toll', 'Toll'
+        BORDER = 'border', 'Border or customs fee'
+        PARKING = 'parking', 'Parking'
+        REPAIR = 'repair', 'Repair'
+        ALLOWANCE = 'allowance', 'Driver allowance'
+        OTHER = 'other', 'Other'
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='expenses')
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
+    currency = models.CharField(max_length=3, help_text="Like USD, EUR or KES")
+    spent_at = models.DateTimeField(default=now)
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ['spent_at', 'id']
+
+    def __str__(self):
+        return f"{self.get_kind_display()}: {self.amount} {self.currency}"
+
+
+def today():
+    return localdate()
+
+
+class Invoice(models.Model):
+    """
+    A bill for one trip. Everything on it is a copy, so later changes to the trip or client never alter it.
+    A wrong one is cancelled and replaced, never edited or deleted, so the numbers have no gaps.
+    """
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='invoices')
+    trip = models.ForeignKey(Trips, on_delete=models.PROTECT, related_name='invoices')
+    number = models.PositiveIntegerField(help_text="Counts up from 1 in each company")
+    issued_on = models.DateField(default=today)
+    due_on = models.DateField()
+    paid_on = models.DateField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    client_name = models.CharField(max_length=100)
+    client_contact = models.CharField(max_length=100, blank=True)
+    client_email = models.EmailField(blank=True)
+    description = models.CharField(max_length=500)
+    currency = models.CharField(max_length=3)
+    price = models.DecimalField(max_digits=12, decimal_places=2)
+    waiting_minutes = models.PositiveIntegerField(default=0)
+    waiting_rate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    waiting_fee = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    notes = models.TextField(max_length=1000, blank=True, help_text="How to pay, tax number and so on")
+
+    class Meta:
+        ordering = ['-number']
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'number'], name='invoice_number_once'),
+            models.UniqueConstraint(fields=['trip'], condition=models.Q(cancelled_at=None), name='one_active_invoice_per_trip'),
+        ]
+
+    @property
+    def name(self):
+        return f'INV-{self.number:04d}'
+
+    @property
+    def subtotal(self):
+        return self.price + self.waiting_fee
+
+    @property
+    def tax(self):
+        return (self.subtotal * self.tax_percent / 100).quantize(Decimal('0.01'), ROUND_HALF_UP)
+
+    @property
+    def total(self):
+        return self.subtotal + self.tax
+
+    def __str__(self):
+        return f"{self.name}, {self.company}"
 
 
 class Notification(models.Model):
