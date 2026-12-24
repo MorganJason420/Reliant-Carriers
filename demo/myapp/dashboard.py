@@ -10,10 +10,11 @@ from rest_framework.response import Response
 
 from .fuel import METRIC, UNITS, show_miles
 from .hours import hours_left
-from .models import Driver, FillUp, Membership, Trips
+from .models import Driver, FillUp, Membership, Trips, TripStep
 from .office import DOCUMENTS, OfficeTripLineSerializer, company_of, person_name
 from .permissions import InCompany, IsOffice
 from .serializers import EXPIRES_SOON_DAYS, ExpiryField, TripSerializer, show_trip_distance
+from .steps import stage
 from .views import trips_for
 
 STARTING_SOON = timedelta(days=7)
@@ -23,13 +24,23 @@ MONTH = timedelta(days=30)
 
 
 def last_seen(trip):
-    """Where a driver last recorded a duty change on this trip. There is no live tracking yet."""
+    """Where a driver last recorded their duty or a step on this trip. There is no live tracking yet."""
     change = trip.duty_changes.exclude(location=None).last()
-    if change:
-        point, place, time = change.location, change.place, change.started_at
+    seen = [(change.started_at, change)] if change else []
+    seen += [(step.happened_at, step) for step in trip.steps.all() if step.location]
+    if seen:
+        time, record = max(seen, key=lambda one: one[0])
+        point, place = record.location, record.place
     else:
         point, place, time = trip.current_location, '', None
     return {'lat': point.y, 'lng': point.x, 'place': place, 'at': time}
+
+
+def is_late(trip, now):
+    """Past its next planned time. A delivered trip only waits for the office to close it."""
+    if trip.status == Trips.Status.PLANNED:
+        return trip.pickup_time < now
+    return trip.drop_off_time < now and not any(step.kind == TripStep.Kind.DELIVERED for step in trip.steps.all())
 
 
 def papers_running_out(company):
@@ -110,15 +121,16 @@ def api_overview(request):
     """The control room: what is happening now, and what needs attention."""
     company, now = company_of(request), timezone.now()
     trips = company.trips.select_related('vehicle__registration_country', 'driver', 'client')
-    on_road = trips.filter(status=Trips.Status.IN_PROGRESS).order_by('drop_off_time')
+    on_road = trips.filter(status=Trips.Status.IN_PROGRESS).prefetch_related('steps').order_by('drop_off_time')
+    late = on_road.filter(drop_off_time__lt=now).exclude(steps__kind=TripStep.Kind.DELIVERED)
     # Also finds planned trips whose pickup time has already passed
     starting = trips.filter(status=Trips.Status.PLANNED, pickup_time__lte=now + STARTING_SOON).order_by('pickup_time')
     papers, bays = papers_running_out(company), yard(company)
     return Response({
         'on_road': [
             {
-                **OfficeTripLineSerializer(trip).data, 'is_late': trip.drop_off_time < now,
-                'last_seen': last_seen(trip), 'duty': duty_now(trip.driver, trip.vehicle, now),
+                **OfficeTripLineSerializer(trip).data, 'is_late': is_late(trip, now),
+                'stage': stage(trip, now), 'last_seen': last_seen(trip), 'duty': duty_now(trip.driver, trip.vehicle, now),
             }
             for trip in on_road[:HOME_PAGE_LIMIT]
         ],
@@ -131,7 +143,7 @@ def api_overview(request):
         # The real totals, even when the lists above are cut short
         'counts': {
             'on_road': on_road.count(), 'starting_soon': starting.count(), 'papers': len(papers), 'trucks': len(bays),
-            'late': on_road.filter(drop_off_time__lt=now).count() + starting.filter(pickup_time__lt=now).count(),
+            'late': late.count() + starting.filter(pickup_time__lt=now).count(),
             'ready': sum(not bay['trip_id'] and not bay['expired'] for bay in bays),
         },
         # What a new company still has to add before its first trip
@@ -183,7 +195,7 @@ def api_cab(request):
             **TripSerializer(trip).data,
             'distance': show_trip_distance(trip),
             'client': trip.client and trip.client.company_name,
-            'is_late': (trip.drop_off_time if trip.status == Trips.Status.IN_PROGRESS else trip.pickup_time) < now,
+            'is_late': is_late(trip, now),
             'last_seen': last_seen(trip),
         },
         'upcoming': TripSerializer(mine[1:], many=True).data,

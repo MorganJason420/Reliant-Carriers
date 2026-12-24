@@ -7,7 +7,7 @@ from django.contrib.gis.geos import Point
 from django.utils import timezone
 
 from .fuel import KM_PER_MILE
-from .models import Cargo, Client, Driver, DutyChange, FillUp, Trips, Vehicle
+from .models import Cargo, Client, Driver, DutyChange, FillUp, Trips, TripStep, Vehicle
 
 # Towns are (name, latitude, longitude). The first one is home.
 SAMPLES = {
@@ -82,8 +82,9 @@ def fill(company, driver_user, sample):
         for number, (make, model), (registration, insurance, inspection) in zip(sample['trucks'], MODELS, dates)
     ]
     clients = [
-        Client.objects.create(company=company, company_name=name, contact_person='Demo contact', email='client@example.com')
-        for name in sample['clients']
+        Client.objects.create(company=company, company_name=name, contact_person='Demo contact', email='client@example.com',
+                              free_waiting_minutes=free)
+        for name, free in zip(sample['clients'], (120, 180, 120))
     ]
 
     def trip(who, truck, start, end, pickup, drop_off, status, load, seen=0.0):
@@ -103,6 +104,24 @@ def fill(company, driver_user, sample):
             cost=round(litres * sample['litre'], 2), currency=sample['currency'], place=place,
         )
 
+    # A made-up signature: a few loops
+    scribble = [[[60 + n * 6, int(100 - 45 * sin(n / 3) - 20 * sin(n / 1.3))] for n in range(70)]]
+
+    def steps(on_trip, times):
+        """times are when each step happened, in order. A trip still on the road has fewer."""
+        def place(kind):
+            return on_trip.pickup_location if 'drop_off' not in kind and kind != 'delivered' else on_trip.drop_off_location
+        planned = {'arrived_pickup': on_trip.pickup_time, 'arrived_drop_off': on_trip.drop_off_time}
+        TripStep.objects.bulk_create(
+            TripStep(
+                trip=on_trip, driver=on_trip.driver, kind=kind, happened_at=time, location=place(kind),
+                place=next(town[0] for town in towns if town[2] == place(kind).x), planned_at=planned.get(kind),
+                free_minutes=on_trip.client.free_waiting_minutes if kind in planned else None,
+                receiver_name='Demo Receiver' if kind == 'delivered' else '', signature=scribble if kind == 'delivered' else [],
+            )
+            for kind, time in zip(TripStep.Kind.values, times)
+        )
+
     # Two months of finished trips: more in recent weeks, each starting and ending with a full tank
     odometers = {truck.id: 210000 + number * 35000 for number, truck in enumerate(trucks)}
     past = [54, 47, 45, 39, 33, 31, 26, 24, 19, 17, 15, 12, 10, 8, 5, 3]
@@ -117,19 +136,26 @@ def fill(company, driver_user, sample):
         used = Decimal(km * (30 + number * 7 % 5) / 100).quantize(Decimal('0.1'))
         fuel(truck, done, who, leaves + timedelta(hours=9), used, odometers[truck.id], towns[finish][0])
         odometers[truck.id] += 40
+        # Every third trip was held up at the drop-off
+        held = 5 if number % 3 == 1 else 1
+        steps(done, [leaves + timedelta(hours=hours) for hours in (-0.2, 0.8, 1, 9.5, 10 + held)])
 
     # Today: one trip going well, one running late, and two still to leave
     hour = timedelta(hours=1)
     current = trip(me, trucks[0], 0, 1, now - 3 * hour, now + 6 * hour, Trips.Status.IN_PROGRESS, 0, seen=0.35)
-    late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 2 * hour, Trips.Status.IN_PROGRESS, 2, seen=0.7)
+    late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 4 * hour, Trips.Status.IN_PROGRESS, 2, seen=1)
     trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
     trip(third, trucks[3], 0, 3, now + 20 * hour, now + 27 * hour, Trips.Status.PLANNED, 2)
+
+    # The late one is being held at the drop-off, past the free time
+    steps(current, [now - number * hour for number in (3.2, 3, 2.8)])
+    steps(late, [now - number * hour for number in (11, 10, 9.5, 3.5)])
 
     status = DutyChange.Status
     log = [
         (me, current, status.OFF_DUTY, 15, 0), (me, current, status.ON_DUTY, 3.2, 0), (me, current, status.DRIVING, 2.8, 0.35),
-        (second, late, status.OFF_DUTY, 22, 0), (second, late, status.ON_DUTY, 11, 0), (second, late, status.DRIVING, 10.5, 0.4),
-        (second, late, status.OFF_DUTY, 6, 0.4), (second, late, status.DRIVING, 1.5, 0.7),
+        (second, late, status.OFF_DUTY, 22, 0), (second, late, status.ON_DUTY, 11, 0), (second, late, status.DRIVING, 9.5, 0),
+        (second, late, status.OFF_DUTY, 8, 0.4), (second, late, status.DRIVING, 6.5, 0.4), (second, late, status.ON_DUTY, 3.5, 1),
     ]
     for who, on_trip, duty, hours_ago, along in log:
         a, b = on_trip.pickup_location, on_trip.drop_off_location

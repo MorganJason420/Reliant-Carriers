@@ -11,7 +11,7 @@ from django.utils.timezone import now
 from django.contrib.gis.db.models import Manager
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from .places import nearest_place
 
 # Create your models here.
@@ -218,12 +218,19 @@ class VehicleCheck(models.Model):
         return f"{self.registration_number} checked with {self.register} on {self.checked_at:%d %b %Y}"
 
 
+FREE_WAITING_MINUTES = 120  # the usual two hours, until something else is agreed
+
+
 class Client(models.Model):
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='clients')
     company_name = models.CharField(max_length=100, help_text="The client's own name")
     contact_person = models.CharField(max_length=100, blank=True)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
+    free_waiting_minutes = models.PositiveIntegerField(
+        "free waiting time (minutes)", default=FREE_WAITING_MINUTES, validators=[MaxValueValidator(7 * 24 * 60)],
+        help_text="How long a truck may be held at each stop before waiting counts",
+    )
 
     def __str__(self):
         return self.company_name
@@ -331,6 +338,40 @@ class DutyChange(PlacedRecord):
 
     def __str__(self):
         return f"{self.get_status_display()} from {self.started_at:%d %b %Y %H:%M} UTC"
+
+
+class TripStep(PlacedRecord):
+    """One step of a trip, saved when a driver presses the button. See steps.py for the waiting time."""
+    class Kind(models.TextChoices):  # in the order they happen
+        ARRIVED_PICKUP = 'arrived_pickup', 'Arrived at pickup'
+        LOADED = 'loaded', 'Loaded'
+        LEFT_PICKUP = 'left_pickup', 'Left pickup'
+        ARRIVED_DROP_OFF = 'arrived_drop_off', 'Arrived at drop-off'
+        DELIVERED = 'delivered', 'Delivered'
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='steps')
+    driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    happened_at = models.DateTimeField(default=now)
+    # Only on arrivals: copied from the trip and the client, so later changes can't alter a report
+    planned_at = models.DateTimeField(null=True, blank=True)
+    free_minutes = models.PositiveIntegerField(null=True, blank=True)
+    # Only on the delivery
+    receiver_name = models.CharField(max_length=100, blank=True)
+    signature = models.JSONField(default=list, blank=True, help_text="Lines drawn on a box of 600 by 200")
+
+    class Meta:
+        ordering = ['happened_at', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['trip', 'kind'], name='each_step_once'),
+        ]
+
+    def clean(self):
+        if 'arrived' in self.kind and (self.planned_at is None or self.free_minutes is None):
+            raise ValidationError('An arrival needs the planned time and the free minutes.')
+
+    def __str__(self):
+        return f"Trip {self.trip_id}: {self.get_kind_display()}"
 
 
 class FillUp(PlacedRecord):

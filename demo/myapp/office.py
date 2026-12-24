@@ -97,7 +97,7 @@ class FleetSerializer(WithExpiries):
 class OfficeClientSerializer(serializers.ModelSerializer):
     class Meta:
         model = Client
-        fields = ['id', 'company_name', 'contact_person', 'phone', 'email']
+        fields = ['id', 'company_name', 'contact_person', 'phone', 'email', 'free_waiting_minutes']
 
 
 class OfficeDriverSerializer(WithExpiries):

@@ -28,7 +28,7 @@ from rest_framework.test import APITestCase
 from .hours import europe, kenya, make_periods, rules_for, usa
 from .models import (
     Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, FillUp, Invite, Membership, Notification, Trips,
-    Vehicle,
+    TripStep, Vehicle,
 )
 from .serializers import ExpiryField
 
@@ -825,6 +825,150 @@ class NotificationTests(LoggedInTestCase):
         self.assertEqual((data['unread'], [item['is_read'] for item in data['items'][:3]]), (2, [False, False, True]))
 
 
+class TripStepTests(LoggedInTestCase):
+    SIGNED = {'kind': 'delivered', 'receiver_name': 'Mary Gate', 'signature': [[[1, 2], [30, 40]], [[600, 200]]]}
+
+    def setUp(self):
+        self.me = make_driver('me')
+        self.boss = make_member('boss')
+        self.client_company = Client.objects.create(company=self.me.company, company_name='Tea', free_waiting_minutes=60)
+        self.trip = make_trip(self.me, client=self.client_company)
+        self.log_in(self.me.user)
+
+    def press(self, kind, **extra):
+        return self.client.post(f'/api/trips/{self.trip.id}/steps/', {'kind': kind, **extra}, format='json')
+
+    def add(self, kind, hours_ago, **extra):
+        """A step in the past. Arrivals were planned for the moment they happened, unless told otherwise."""
+        time = timezone.now() - timedelta(hours=hours_ago)
+        if 'arrived' in kind:
+            extra = {'planned_at': time, 'free_minutes': 60, **extra}
+        return TripStep.objects.create(trip=self.trip, driver=self.me, kind=kind, happened_at=time, **extra)
+
+    def stops(self):
+        return {stop['stop']: stop for stop in self.client.get(f'/api/trips/{self.trip.id}/steps/').data['stops']}
+
+    def test_a_whole_trip_from_arrival_to_signature(self):
+        make_town(make_country(), 'Thika', -1.03, 37.07)
+        data = self.press('arrived_pickup', lat=-1.03, lng=37.07).data
+        self.assertEqual((data['steps'][0]['place'], data['steps'][0]['by']), ('Thika', 'Asha Test'))
+        self.assertEqual(data['left'][0], 'loaded')
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.status, 'in_progress')
+        for kind in ('loaded', 'left_pickup', 'arrived_drop_off'):
+            self.assertEqual(self.press(kind).status_code, 200)
+        data = self.client.post(f'/api/trips/{self.trip.id}/steps/', self.SIGNED, format='json').data
+        self.assertEqual((data['steps'][-1]['receiver_name'], data['left']), ('Mary Gate', []))
+        self.assertEqual(data['steps'][-1]['signature'], self.SIGNED['signature'])
+        # Still open, so the driver can go off duty, and the office closes it
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.status, 'in_progress')
+
+    def test_pressing_twice_saves_once_and_steps_never_go_back(self):
+        self.press('arrived_pickup')
+        self.assertEqual(self.press('arrived_pickup').status_code, 200)
+        self.assertEqual(TripStep.objects.count(), 1)
+        self.press('left_pickup')  # loaded was forgotten
+        self.assertEqual(self.press('loaded').status_code, 400)
+        self.assertEqual(TripStep.objects.count(), 2)
+
+    def test_the_clock_runs_and_counts_what_is_over_the_free_time(self):
+        self.add('arrived_pickup', 3)
+        stop = self.stops()['pickup']
+        self.assertEqual((stop['is_running'], stop['waited_minutes'], stop['over_minutes']), (True, 180, 120))
+        self.add('left_pickup', 2.5)
+        stop = self.stops()['pickup']
+        self.assertEqual((stop['is_running'], stop['waited_minutes'], stop['over_minutes']), (False, 30, 0))
+
+    def test_arriving_early_does_not_count_and_arriving_late_is_shown(self):
+        now = timezone.now()
+        self.add('arrived_pickup', 5, planned_at=now - timedelta(hours=2))
+        self.add('left_pickup', 1)
+        self.add('arrived_drop_off', 0.5, planned_at=now - timedelta(hours=1))
+        stops = self.stops()
+        self.assertEqual((stops['pickup']['waited_minutes'], stops['pickup']['late_minutes']), (60, 0))
+        self.assertEqual((stops['drop_off']['waited_minutes'], stops['drop_off']['late_minutes']), (30, 30))
+
+    def test_a_missed_step_is_never_guessed(self):
+        self.add('arrived_pickup', 9)
+        self.add('arrived_drop_off', 1)
+        stop = self.stops()['pickup']
+        self.assertEqual((stop['is_running'], stop['waited_minutes'], stop['over_minutes']), (False, None, None))
+
+    def test_later_changes_do_not_alter_the_waiting_time(self):
+        planned = self.trip.pickup_time
+        self.press('arrived_pickup')
+        Client.objects.update(free_waiting_minutes=0)
+        Trips.objects.update(pickup_time=planned - timedelta(days=1), client=None)
+        stop = self.stops()['pickup']
+        self.assertEqual((stop['free_minutes'], stop['planned_at']), (60, planned))
+
+    def test_a_trip_without_a_client_gets_two_free_hours(self):
+        Trips.objects.update(client=None)
+        self.press('arrived_pickup')
+        self.assertEqual(self.stops()['pickup']['free_minutes'], 120)
+
+    def test_delivery_needs_a_name_and_a_signature_or_a_reason(self):
+        for wrong in (
+            {}, {'receiver_name': ' ', 'could_not_sign': True}, {'receiver_name': 'Mary'}, {'receiver_name': 'Mary', 'signature': []},
+            {'receiver_name': 'Mary', 'signature': [[[1, 601]]]}, {'receiver_name': 'Mary', 'signature': [[[1]]]},
+            {'receiver_name': 'Mary', 'signature': '<svg>'}, {'receiver_name': 'Mary', 'signature': [[[1, 1]] * 3000] * 2},
+        ):
+            with self.subTest(wrong=str(wrong)[:60]):
+                self.assertEqual(self.press('delivered', **wrong).status_code, 400)
+        self.assertEqual(self.press('delivered', receiver_name='Mary', could_not_sign=True).data['steps'][0]['signature'], [])
+
+    def test_only_the_trips_drivers_can_press_and_only_while_it_is_open(self):
+        self.log_in(self.boss)
+        self.assertEqual(self.press('arrived_pickup').status_code, 403)
+        self.assertEqual(self.client.get(f'/api/trips/{self.trip.id}/steps/').data['left'], [])
+        self.log_in(make_driver('other').user)
+        self.assertEqual(self.press('arrived_pickup').status_code, 404)
+        self.log_in(self.me.user)
+        for status in ('completed', 'cancelled'):
+            Trips.objects.update(status=status)
+            self.assertEqual(self.press('arrived_pickup').status_code, 400)
+        self.assertEqual(self.press('flying').status_code, 400)
+
+    def test_the_office_sees_the_wait_is_told_and_closes_the_trip(self):
+        now = timezone.now()
+        Trips.objects.update(
+            status='in_progress', pickup_time=now - timedelta(hours=12), drop_off_time=now - timedelta(hours=4),
+        )
+        self.add('arrived_drop_off', 2)
+        self.log_in(self.boss)
+
+        def bell():
+            return [item['kind'] for item in self.client.get('/api/notifications/').data['items']]
+        day = self.client.get('/api/office/overview/').data
+        self.assertEqual(day['on_road'][0]['stage']['waiting']['over_minutes'], 60)
+        self.assertEqual(day['counts']['late'], 1)
+        self.assertEqual(bell(), ['waiting', 'late_finish'])
+
+        self.add('delivered', 0.1, receiver_name='Mary')
+        day = self.client.get('/api/office/overview/').data
+        self.assertEqual(day['on_road'][0]['stage'], {'step': 'delivered', 'waiting': None})
+        self.assertEqual((day['counts']['late'], day['on_road'][0]['is_late']), (0, False))
+        self.assertEqual(bell(), ['delivered'])
+        response = self.client.patch(f'/api/office/trips/{self.trip.id}/', {'status': 'completed'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(bell(), [])
+
+    def test_a_step_with_a_place_moves_the_dot_on_the_map(self):
+        Trips.objects.update(status='in_progress')
+        self.press('arrived_pickup', lat=-1.5, lng=37.5)
+        self.log_in(self.boss)
+        seen = self.client.get('/api/office/overview/').data['on_road'][0]['last_seen']
+        self.assertEqual((seen['lat'], seen['lng']), (-1.5, 37.5))
+
+    def test_free_time_is_set_for_each_client(self):
+        self.log_in(self.boss)
+        url = f'/api/office/clients/{self.client_company.id}/'
+        self.assertEqual(self.client.patch(url, {'free_waiting_minutes': 90}).data['free_waiting_minutes'], 90)
+        for wrong in (-1, 20000, ''):
+            self.assertEqual(self.client.patch(url, {'free_waiting_minutes': wrong}, format='json').status_code, 400)
+
+
 class DutyLogTests(LoggedInTestCase):
     def setUp(self):
         self.me, self.mate = make_driver('me'), make_driver('mate')
@@ -1168,6 +1312,7 @@ class CompanySeparationTests(LoggedInTestCase):
         their_client = Client.objects.create(company=self.theirs, company_name='Theirs')
         attempts = [
             ('get', f'/api/trips/{trip}/'), ('get', f'/api/trips/{trip}/duty/'), ('get', f'/api/trips/{trip}/fuel/'),
+            ('get', f'/api/trips/{trip}/steps/'), ('post', f'/api/trips/{trip}/steps/'),
             ('post', f'/api/trips/{trip}/duty/'), ('post', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/office/trips/{trip}/'), ('patch', f'/api/office/trips/{trip}/'),
             ('patch', f'/api/office/vehicles/{self.their_truck.id}/'),
@@ -1188,6 +1333,7 @@ class CompanySeparationTests(LoggedInTestCase):
                     response = getattr(self.client, method)(url, {'status': 'driving', 'is_active': False}, format='json')
                     self.assertIn(response.status_code, (403, 404))
         self.assertFalse(DutyChange.objects.exists())
+        self.assertFalse(TripStep.objects.exists())
         self.their_driver.user.refresh_from_db()
         self.assertTrue(self.their_driver.user.is_active)
         self.assertIsNotNone(Invite.find(self.their_invite))
@@ -1592,7 +1738,7 @@ class AdminTests(TestCase):
         self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
         trip = make_trip(make_driver('me'))
         pages = [f'/admin/myapp/trips/{trip.id}/change/']
-        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange', 'fillup', 'company'):
+        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange', 'fillup', 'company', 'tripstep'):
             pages += [f'/admin/myapp/{name}/', f'/admin/myapp/{name}/add/']
         pages.append(f'/admin/auth/user/{trip.driver.user_id}/change/')
         for page in pages:
@@ -1651,7 +1797,7 @@ class TrialTests(LoggedInTestCase):
         self.end_trial()
         office = ['team/', 'office/overview/', 'office/vehicles/', 'office/clients/', 'office/drivers/', 'office/trips/',
                   f'office/trips/{trip.id}/', 'notifications/', 'email/', 'plan/']
-        cab = ['cab/', 'profile/', 'trips/', f'trips/{trip.id}/', f'trips/{trip.id}/duty/', f'trips/{trip.id}/fuel/']
+        cab = ['cab/', 'profile/', 'trips/', f'trips/{trip.id}/', f'trips/{trip.id}/duty/', f'trips/{trip.id}/fuel/', f'trips/{trip.id}/steps/']
         for user, pages in ((self.boss, office), (self.driver.user, cab)):
             self.log_in(user)
             for page in pages:
@@ -1664,6 +1810,7 @@ class TrialTests(LoggedInTestCase):
             (self.boss, 'patch', f'office/vehicles/{trip.vehicle_id}/'), (self.boss, 'patch', f'office/drivers/{self.driver.id}/'),
             (self.boss, 'post', f'office/vehicles/{trip.vehicle_id}/check/'), (self.boss, 'post', 'team/invites/'),
             (self.driver.user, 'post', f'trips/{trip.id}/duty/'), (self.driver.user, 'post', f'trips/{trip.id}/fuel/'),
+            (self.driver.user, 'post', f'trips/{trip.id}/steps/'),
             (self.driver.user, 'put', 'profile/'),
         ]
         for user, method, page in changes:
@@ -1718,6 +1865,8 @@ class DemoTests(LoggedInTestCase):
                     counts = day['counts']
                     self.assertEqual((counts['on_road'], counts['late'], counts['trucks']), (2, 1, 5))
                     self.assertGreater(counts['papers'], 0)
+                    waits = [trip['stage']['waiting'] for trip in day['on_road']]
+                    self.assertEqual([wait and wait['over_minutes'] > 0 for wait in waits], [True, None])
                     self.assertEqual(day['business'] is not None, role == 'owner')
 
     def test_a_visitor_can_change_roles_and_records(self):

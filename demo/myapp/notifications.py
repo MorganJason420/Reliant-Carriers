@@ -12,10 +12,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from .dashboard import papers_running_out
-from .models import Driver, Notification, Trips
+from .models import Driver, Notification, Trips, TripStep
 from .permissions import InCompanyAnytime
 from .places import nearest_place
 from .serializers import ExpiryField
+from .steps import stage
 from .views import trips_for
 
 SHOWN = 30
@@ -25,11 +26,25 @@ def late_trips(user, now):
     planned, on_road = Trips.Status.PLANNED, Trips.Status.IN_PROGRESS
     trips = trips_for(user).filter(
         Q(status=planned, pickup_time__lt=now) | Q(status=on_road, drop_off_time__lt=now),
-    )
+    ).exclude(steps__kind=TripStep.Kind.DELIVERED)
     for trip in trips.order_by('-pickup_time', '-id'):
         kind, due = ('late_start', trip.pickup_time) if trip.status == planned else ('late_finish', trip.drop_off_time)
         # The time is part of the key, so a trip that is moved and then late again counts as new
         yield f'{kind}:{trip.id}:{due.isoformat()}', {'kind': kind, 'trip': trip, 'time': due}
+
+
+def held_or_delivered(user, now):
+    """For the office: a truck held longer than agreed, while there is still time to call, and trips to close."""
+    trips = trips_for(user).filter(status=Trips.Status.IN_PROGRESS).exclude(steps=None).prefetch_related('steps')
+    for trip in trips.order_by('drop_off_time', 'id'):
+        now_at = stage(trip, now)
+        waiting = now_at['waiting']
+        if waiting and waiting['over_minutes'] > 0:
+            yield f"waiting:{trip.id}:{waiting['stop']}", {
+                'kind': 'waiting', 'trip': trip, 'time': waiting['counts_from'], 'stop': waiting['stop'],
+            }
+        elif now_at['step'] == TripStep.Kind.DELIVERED:
+            yield f'delivered:{trip.id}', {'kind': 'delivered', 'trip': trip, 'time': list(trip.steps.all())[-1].happened_at}
 
 
 def new_trips(user, now):
@@ -49,6 +64,7 @@ def needs_attention(user):
     now = timezone.now()
     found = dict(late_trips(user, now))
     if user.membership.is_office:
+        found = {**dict(held_or_delivered(user, now)), **found}
         found.update(
             paper(line['page'], line['id'], line['name'], line['document'], line['expiry'])
             for line in papers_running_out(user.membership.company)

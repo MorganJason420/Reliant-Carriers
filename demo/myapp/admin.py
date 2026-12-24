@@ -1,6 +1,6 @@
 from django.contrib import admin
 from .models import (
-    Cargo, Client, Company, Countries, Driver, DutyChange, FillUp, Membership, Trips, Vehicle,
+    Cargo, Client, Company, Countries, Driver, DutyChange, FillUp, Membership, Trips, TripStep, Vehicle,
 )
 from .trials import extend
 from leaflet.admin import LeafletGeoAdmin
@@ -28,6 +28,14 @@ class DutyChangeAdmin(LeafletGeoAdmin):
     list_select_related = ('driver', 'trip')
     date_hierarchy = 'started_at'
 admin.site.register(DutyChange, DutyChangeAdmin)
+
+# For correcting a button pressed too early or too late
+class TripStepAdmin(LeafletGeoAdmin):
+    list_display = ('happened_at', 'trip', 'kind', 'driver', 'place', 'receiver_name')
+    list_filter = ('kind', 'trip__company')
+    list_select_related = ('trip', 'driver')
+    readonly_fields = ('signature',)
+admin.site.register(TripStep, TripStepAdmin)
 
 class FillUpAdmin(LeafletGeoAdmin):
     list_display = ('filled_at', 'vehicle', 'litres', 'odometer_km', 'cost', 'currency', 'full_tank', 'place', 'trip')
