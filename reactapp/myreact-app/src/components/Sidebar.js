@@ -65,7 +65,9 @@ function Sidebar({ user, unread, badge, onLogout, children }) {
                         <small className="section-title">ACCOUNT AND HELP</small>
                         <MenuLink to="/email" icon="mail">My Email</MenuLink>
                         <MenuLink to="/password" icon="key">Change Password</MenuLink>
-                        <MenuLink to="/about" icon="info">About</MenuLink>
+                        <MenuLink to="/how-it-works" icon="map">How it works</MenuLink>
+                        <MenuLink to="/faq" icon="info">Questions</MenuLink>
+                        <MenuLink to="/about" icon="globe">About</MenuLink>
                         <MenuLink to="/contact" icon="chat">Contact Us</MenuLink>
                     </div>
                 </nav>

@@ -1,0 +1,135 @@
+import { Link } from 'react-router-dom';
+import '../components.css';
+import { features, TRIAL_DAYS } from '../siteContent';
+import Icon from './Icon';
+import { Columns, Gauge, Lamp, Meter, Odometer, Road, TruckIcon } from './TruckParts';
+
+// The dark band at the top of every public page
+export const PageHero = ({ eyebrow, title, children, picture }) => (
+    <header className={`page-hero ${picture ? 'with-picture' : ''}`}>
+        <div>
+            <p className="eyebrow">{eyebrow}</p>
+            <h1>{title}</h1>
+            <div className="hero-words">{children}</div>
+        </div>
+        {picture}
+        <div className="hero-road" aria-hidden="true"><TruckIcon /></div>
+    </header>
+);
+
+export const Section = ({ eyebrow, title, id, children }) => (
+    <section id={id}>
+        <p className="eyebrow">{eyebrow}</p>
+        <h2>{title}</h2>
+        {children}
+    </section>
+);
+
+// Hidden for people already logged in (see components.css)
+export const TrialBand = ({ title = 'Ready to roll?' }) => (
+    <section className="trial-band">
+        <div>
+            <h2>{title}</h2>
+            <p>Use every feature free for {TRIAL_DAYS} days. No bank card and no devices to buy.</p>
+        </div>
+        <div className="hero-links">
+            <Link className="orange-button" to="/signup">Start your free trial</Link>
+            <Link className="ghost-button" to="/contact">Talk to us</Link>
+        </div>
+    </section>
+);
+
+export const FeatureCards = ({ without }) => (
+    <ul className="feature-cards">
+        {features.filter(({ slug }) => slug !== without).map(({ slug, icon, name, summary }) => (
+            <li key={slug}>
+                <Link to={`/features/${slug}`}>
+                    <span className="icon-badge"><Icon name={icon} /></span>
+                    <h3>{name}</h3>
+                    <p>{summary}</p>
+                    <span className="card-more" aria-hidden="true">Read more</span>
+                </Link>
+            </li>
+        ))}
+    </ul>
+);
+
+export const Steps = ({ steps }) => (
+    <ol className="steps">
+        {steps.map(([title, text]) => <li key={title}><div><h3>{title}</h3><p>{text}</p></div></li>)}
+    </ol>
+);
+
+export const Questions = ({ items }) => (
+    <div className="questions">
+        {items.map(([question, answer]) => (
+            <details key={question}><summary>{question}</summary><p>{answer}</p></details>
+        ))}
+    </div>
+);
+
+// Pictures of each feature, made from the app's own parts with made-up numbers
+const example = {
+    trips: (
+        <>
+            <div className="road-sign"><strong>Mombasa</strong><span>485 km</span></div>
+            <Road from="Nairobi" to="Mombasa" progress={0.6} isMoving />
+            <dl className="trip-facts">
+                <div><dt>Driver</dt><dd>Asha Otieno</dd></div>
+                <div><dt>Truck</dt><dd>KDA 123A</dd></div>
+                <div><dt>Client</dt><dd>Highland Tea</dd></div>
+                <div><dt>Cargo</dt><dd>40 x Tea chests</dd></div>
+            </dl>
+        </>
+    ),
+    'driving-hours': (
+        <div className="example-cab">
+            <Gauge minutes={145} max={480} label="Driving time left" />
+            <div>
+                <Meter label="Driving this shift" left={385} max={660} />
+                <Meter label="Before a break" left={145} max={480} />
+                <Meter label="Work in 8 days" left={2310} max={4200} />
+                <div className="example-duty"><span>Off duty</span><span>Sleeper</span><span className="on">Driving</span><span>On duty</span></div>
+            </div>
+        </div>
+    ),
+    compliance: (
+        <ul className="lamp-list">
+            {[['valid', 'KDA 123A: registration', 'Valid'], ['expires_soon', 'KDB 456B: insurance', 'Expires soon'],
+                ['expired', 'KDC 789C: inspection', 'Expired'], ['valid', 'Asha Otieno: licence', 'Valid']].map(([status, name, text]) => (
+                <li key={name}><Lamp status={status} /><span>{name}</span><span><span className={`expiry-label ${status}`}>{text}</span></span></li>
+            ))}
+        </ul>
+    ),
+    fuel: (
+        <>
+            <p className="big-number">31.4 <small>litres per 100 km</small></p>
+            <Columns items={[['Trip 1', 34.2], ['Trip 2', 33.1], ['Trip 3', 35.6], ['Trip 4', 32], ['Trip 5', 31.4]].map(([label, value]) => ({ label, value, text: String(value) }))} />
+        </>
+    ),
+    fleet: (
+        <div className="yard">
+            {[['ready', 'KDA 123A', 'Ready'], ['away', 'KDB 456B', 'On the road'], ['expired', 'KDC 789C', 'Papers expired'],
+                ['away', 'KDD 012D', 'On the road'], ['ready', 'KDE 345E', 'Ready'], ['ready', 'KDF 678F', 'Ready']].map(([kind, number, text]) => (
+                <span className={`bay ${kind}`} key={number}><TruckIcon /><strong>{number}</strong><span className="bay-state">{text}</span></span>
+            ))}
+        </div>
+    ),
+    'control-room': (
+        <div className="example-board">
+            <div className="example-counters">
+                <Odometer value={14} label="On the road" /><Odometer value={2} label="Running late" isAlert /><Odometer value={9} label="Trucks ready" />
+            </div>
+            <Road from="Nairobi" to="Kampala" progress={0.35} isMoving />
+            <Road from="Rotterdam" to="Berlin" progress={0.8} isMoving />
+            <Road from="Dallas" to="Atlanta" progress={0.55} isMoving />
+        </div>
+    ),
+};
+
+export const Example = ({ of }) => (
+    <figure className={`example ${of}`}>
+        <figcaption>Example</figcaption>
+        {example[of]}
+    </figure>
+);

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
 import App from './App';
+import { features } from './siteContent';
 
 // Pretend server and map, so these tests need no backend or internet
 jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
@@ -44,7 +45,6 @@ const clickButton = (name) => fireEvent.click(screen.getByRole('button', { name 
 beforeEach(() => {
   localStorage.clear();
   window.scrollTo = jest.fn();
-  Element.prototype.scrollIntoView = jest.fn();
   axios.get.mockImplementation((url) => Promise.resolve({
     data: url.endsWith('/notifications/') ? noNotifications : url.endsWith('/overview/') ? quietDay : url.endsWith('/cab/') ? quietCab : /trips|countries/.test(url) ? [] : { username: 'asha' },
   }));
@@ -1199,8 +1199,7 @@ describe('public pages', () => {
     clickLink('Contact Us');
     await expectPath('/contact');
     clickLink('Features');
-    await expectPath('/');
-    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+    await expectPath('/features');
   });
 
   test('landing page links work', async () => {
@@ -1213,7 +1212,70 @@ describe('public pages', () => {
     await expectPath('/signup');
   });
 
-  test.each(['/', '/about', '/contact'])('%s has one main heading, and never skips a level', (path) => {
+  const publicPages = [
+    '/', '/about', '/contact', '/features', '/how-it-works', '/who-its-for', '/countries', '/free-trial', '/security', '/faq',
+    ...features.map(({ slug }) => `/features/${slug}`),
+  ];
+
+  // Logged in people opening / go to their own home instead
+  test.each(publicPages.slice(1))('%s opens for visitors and for people logged in, with its own title', async (path) => {
+    openAs(null, path);
+    await expectPath(path);
+    const title = document.title;
+    expect(title).toMatch(/ \| Reliant Carriers$/);
+    expect(title.length).toBeLessThan(75);
+    cleanup();
+    openAs('driver', path);
+    await expectPath(path);
+    expect(document.title).toBe(title);
+  });
+
+  test('every link on the public pages goes to a page that exists', () => {
+    const known = [...publicPages, '/login', '/signup'];
+    publicPages.forEach((path) => {
+      openAs(null, path);
+      screen.getAllByRole('link').map((link) => link.getAttribute('href')).filter((to) => to.startsWith('/'))
+        .forEach((to) => expect(known).toContain(to));
+      cleanup();
+    });
+  });
+
+  test('an unknown feature goes to the list of features', async () => {
+    openAs(null, '/features/teleport');
+    await expectPath('/features');
+  });
+
+  test('the country check says what is and is not included', async () => {
+    axios.get.mockResolvedValue({ data: [
+      { code: 'US', name: 'United States', hours_rules: 'USA', distance: 'miles', volume: 'US gallons', can_check: false },
+      { code: 'UG', name: 'Uganda', hours_rules: null, distance: 'km', volume: 'litres', can_check: false },
+    ] });
+    openAs(null, '/countries');
+    const choose = (code) => fireEvent.change(screen.getByLabelText(/Where are your trucks/), { target: { value: code } });
+    await screen.findByRole('option', { name: 'Uganda' });
+    choose('US');
+    expect(screen.getByText(/standard limits for USA/)).toBeInTheDocument();
+    expect(screen.getByText('Distances in miles, fuel in US gallons')).toBeInTheDocument();
+    choose('UG');
+    expect(screen.getByText(/Driving time left is not available yet/)).toBeInTheDocument();
+  });
+
+  test('the country check says when the list cannot load', async () => {
+    axios.get.mockRejectedValue(new Error('Network Error'));
+    openAs(null, '/countries');
+    expect(await screen.findByText(/could not load the list of countries/)).toBeInTheDocument();
+  });
+
+  test('on phones the menu opens, and closes after choosing a page', async () => {
+    openAs(null, '/');
+    clickButton('Menu');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-expanded', 'true');
+    clickLink('About');
+    await expectPath('/about');
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test.each(publicPages)('%s has one main heading, and never skips a level', (path) => {
     openAs(null, path);
     const levels = screen.getAllByRole('heading').map((heading) => Number(heading.tagName[1]));
     expect(levels[0]).toBe(1);

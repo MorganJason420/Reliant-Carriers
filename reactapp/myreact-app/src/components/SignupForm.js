@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { checkInvite, getCountries, signUp } from '../api';
 import { roleNames } from '../homePath';
+import { TRIAL_DAYS } from '../siteContent';
 import PasswordInput from './PasswordInput';
 import AuthLayout from './AuthLayout';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -88,6 +89,7 @@ function SignupForm() {
                     <p>You are joining <strong>{invite.company}</strong> as: {roleNames[invite.role]}</p>
                 ) : (
                     <>
+                        <p>{TRIAL_DAYS} days free. No bank card and no devices to buy.</p>
                         <p>Start here if you run a trucking company. Drivers and staff join with a link from their company.</p>
                         <label>Company Name
                             <input type="text" required maxLength={100} placeholder="Company name" onChange={(e) => setFormData({...formData, company_name: e.target.value})} />

@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import '../components.css';
 import { sendMessage } from '../api';
 import { contactInfo, emailLink, phoneLink } from '../contactInfo';
 import AccountForm from './AccountForm';
+import { PageHero } from './SiteParts';
 
 const fields = [
     { name: 'name', label: 'Your name', autoComplete: 'name', maxLength: 100 },
@@ -14,12 +16,10 @@ const fields = [
 function ContactPage() {
     const [sent, setSent] = useState('');
     return (
-        <div className="info-page">
-            <header>
-                <p className="eyebrow">Talk to us</p>
-                <h1 className="info-title">CONTACT</h1>
-                <p className="lead">Ask us how Reliant Carriers can help your trucking company, or tell us what you need from trucking software.</p>
-            </header>
+        <div className="landing">
+            <PageHero eyebrow="Talk to us" title="CONTACT">
+                <p>Ask us how Reliant Carriers can help your trucking company, or tell us what you need from trucking software. We answer from Nairobi, Kenya.</p>
+            </PageHero>
             <div className="contact-grid">
                 <dl className="contact-list">
                     <div>
@@ -33,6 +33,12 @@ function ContactPage() {
                     <div>
                         <dt>Office</dt>
                         <dd>{contactInfo.location}</dd>
+                    </div>
+                    <div>
+                        <dt>Quick answers</dt>
+                        <dd><Link to="/faq">Questions people ask</Link></dd>
+                        <dd><Link to="/countries">What is included for your country</Link></dd>
+                        <dd><Link to="/free-trial">How the free trial works</Link></dd>
                     </div>
                 </dl>
                 <section>

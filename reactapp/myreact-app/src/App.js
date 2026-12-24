@@ -14,6 +14,8 @@ import LoginForm from './components/LoginForm';
 import SignupForm from './components/SignupForm';
 import LandingPage from './components/LandingPage';
 import AboutPage from './components/AboutPage';
+import { FeaturePage, FeaturesPage } from './components/FeaturePages';
+import { CountriesPage, FaqPage, FreeTrialPage, HowItWorksPage, SecurityPage, WhoItsForPage } from './components/GuidePages';
 import ContactPage from './components/ContactPage';
 import ProfilePage from './components/ProfilePage';
 import { ConfirmEmailPage, EmailBanner, EmailPage } from './components/EmailPages';
@@ -35,20 +37,11 @@ import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
 
 // ... imports ...
 
-// React Router keeps the old scroll position when the page changes. This starts
-// each page at the top, or at a section when the link has one (like /#features).
+// React Router keeps the old scroll position when the page changes. This starts each page at the top.
 function ScrollManager() {
   const location = useLocation();
 
-  useEffect(() => {
-    const section = location.hash && document.getElementById(location.hash.slice(1));
-    if (section) {
-      section.scrollIntoView();
-    } else {
-      window.scrollTo(0, 0);
-    }
-  }, [location]);
-
+  useEffect(() => { window.scrollTo(0, 0); }, [location]);
   useEffect(() => { showPageInfo(location.pathname); }, [location.pathname]);
 
   return null;
@@ -134,6 +127,14 @@ function App() {
               {/* Open to everyone, logged in or not */}
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
+              <Route path="/features" element={<FeaturesPage />} />
+              <Route path="/features/:slug" element={<FeaturePage />} />
+              <Route path="/how-it-works" element={<HowItWorksPage />} />
+              <Route path="/who-its-for" element={<WhoItsForPage />} />
+              <Route path="/countries" element={<CountriesPage />} />
+              <Route path="/free-trial" element={<FreeTrialPage />} />
+              <Route path="/security" element={<SecurityPage />} />
+              <Route path="/faq" element={<FaqPage />} />
               <Route path="/forgot-password" element={user ? goHome : <ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage onConfirmed={loadEmail} />} />
               <Route path="/reset-password" element={<ResetPasswordPage onLogout={handleLogout} />} />
