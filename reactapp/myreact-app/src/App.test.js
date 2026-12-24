@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
 import App from './App';
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   localStorage.clear();
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
-  axios.get.mockResolvedValue({ data: { username: 'asha', trips: [] } });
+  axios.get.mockImplementation((url) => Promise.resolve({ data: url.includes('/trips/') ? [] : { username: 'asha' } }));
 });
 
 describe('everyone lands on the right page', () => {
@@ -64,6 +64,8 @@ describe('everyone lands on the right page', () => {
     [null, '/trips', '/login'],
     ['user', '/trips', '/trips'],
     ['admin', '/trips', ADMIN_HOME],
+    [null, '/trips/3', '/login'],
+    ['admin', '/trips/3', ADMIN_HOME],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     openAs(role, path);
     await expectPath(expected);
@@ -177,7 +179,7 @@ describe('sidebar', () => {
 describe('driver profile', () => {
   const profile = {
     username: 'asha', firstname: 'Asha', lastname: 'Test', email: 'asha@example.com',
-    phone: null, city: null, state: null, trips: [], role: 'user',
+    phone: null, city: null, state: null, role: 'user',
   };
   beforeEach(() => axios.get.mockResolvedValue({ data: profile }));
 
@@ -229,17 +231,37 @@ describe('driver profile', () => {
 });
 
 describe('my trips', () => {
-  const older = {
-    id: 1, pickup_time: '2026-01-05T06:00:00Z', drop_off_time: '2026-01-05T14:00:00Z',
-    current_location: { lat: -1.5, lng: 37 }, pickup_location: { lat: -1.29, lng: 36.82 },
-    drop_off_location: { lat: -4.04, lng: 39.66 },
-    estimated_distance_miles: 300, estimated_duration_hours: 8, fuel_stops_required: 0,
+  const listed = {
+    id: 3, status: 'in_progress', vehicle: 'KDA 123A',
+    pickup_time: '2026-02-05T06:00:00Z', drop_off_time: '2026-02-05T14:00:00Z',
+    pickup_location: { lat: -1.1, lng: 37.02, place: 'Juja' },
+    drop_off_location: { lat: -0.57, lng: 37.5, place: 'Embu' },
   };
-  const newer = {
-    ...older, id: 2, pickup_time: '2026-02-05T06:00:00Z', drop_off_location: { lat: 0.35, lng: 32.58 },
-    estimated_distance_miles: 410, estimated_duration_hours: null, fuel_stops_required: null,
+  const unnamed = {
+    ...listed, id: 2, status: '', vehicle: null, drop_off_location: { lat: 0, lng: 0, place: null },
   };
-  const giveTrips = (trips) => axios.get.mockResolvedValue({ data: { username: 'asha', trips } });
+  const person = {
+    name: 'Asha Test', phone: '0700', licence_number: 'DL-1', licence_country: 'Kenya',
+    licence_expiry: { date: '2027-06-01', status: 'valid' },
+  };
+  const full = {
+    ...listed,
+    current_location: { lat: -0.8, lng: 37.2, place: null },
+    estimated_distance_miles: 1200, estimated_duration_hours: null, fuel_stops_required: 0,
+    vehicle: {
+      registration_number: 'KDA 123A', registration_country: 'Kenya', make: 'Scania', model: 'R450', year: 2020,
+      vehicle_type: 'Tractor unit', capacity_kg: 28000, registration_expiry: { date: '2026-01-10', status: 'expired' },
+      insurance_expiry: { date: '2026-02-20', status: 'expires_soon' }, inspection_expiry: null,
+    },
+    driver: person,
+    co_driver: { ...person, name: 'Brian Mate' },
+    client: { company_name: 'Tea Exports', contact_person: '', phone: '0711', email: 'tea@example.com' },
+    cargo: [{ id: 1, description: 'Tea chests', quantity: 40, weight_kg: 2000, notes: 'Keep dry' }],
+  };
+  // The value shown under a label in one section, e.g. fact('TRUCK', 'Insurance')
+  const fact = (section, label) =>
+    within(within(screen.getByRole('heading', { name: section }).closest('section')).getByText(label).closest('div'))
+      .getByRole('definition').textContent;
 
   test.each(['View my trips', 'My Trips'])('"%s" on the home page opens it', async (link) => {
     openAs('user', DRIVER_HOME);
@@ -248,33 +270,71 @@ describe('my trips', () => {
     expect(await screen.findByText(/You have no trips yet/)).toBeInTheDocument();
   });
 
-  test('shows the newest trip first, then the one that is chosen', async () => {
-    giveTrips([older, newer]);
+  test('lists trips by place name, and clicking one asks for its details', async () => {
+    axios.get.mockResolvedValue({ data: [listed, unnamed] });
     openAs('user', '/trips');
-    const cards = await screen.findAllByRole('button', { name: /^Trip/ });
-    expect(cards.map((card) => card.querySelector('strong').textContent)).toEqual(['Trip 2', 'Trip 1']);
-    expect(screen.getByText('410 miles')).toBeInTheDocument();
-    expect(screen.getAllByText('Not set')).toHaveLength(2);
-    expect(screen.getByText('Drop-off at 0.35, 32.58')).toBeInTheDocument();
+    const card = await screen.findByRole('link', { name: /Juja to Embu/ });
+    expect(card).toHaveTextContent('In progress');
+    expect(card).toHaveTextContent('Truck: KDA 123A');
+    expect(screen.getByRole('link', { name: /Trip 2/ })).toHaveTextContent('Status not set');
 
-    fireEvent.click(cards[1]);
-    expect(cards[1]).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('300 miles')).toBeInTheDocument();
-    expect(screen.getByText('0')).toBeInTheDocument(); // no fuel stops, not "Not set"
-    expect(screen.getByText('Pickup at -1.29, 36.82')).toBeInTheDocument();
-    expect(screen.getByText('Drop-off at -4.04, 39.66')).toBeInTheDocument();
-    expect(screen.getByText('Current location at -1.5, 37')).toBeInTheDocument();
+    axios.get.mockResolvedValue({ data: full });
+    fireEvent.click(card);
+    await expectPath('/trips/3');
+    expect(await screen.findByRole('heading', { name: 'Juja to Embu' })).toBeInTheDocument();
+    expect(axios.get).toHaveBeenLastCalledWith('http://localhost:8000/api/trips/3/', expect.anything());
+    clickLink('Back to my trips');
+    await expectPath('/trips');
   });
 
-  test('says so when the trips cannot be loaded', async () => {
-    axios.get.mockRejectedValue(new Error('Network Error'));
-    openAs('user', '/trips');
-    expect(await screen.findByText(/could not load your trips/)).toBeInTheDocument();
+  test('details show the journey, truck, people, client, cargo and map', async () => {
+    axios.get.mockResolvedValue({ data: full });
+    openAs('user', '/trips/3');
+    await screen.findByRole('heading', { name: 'Juja to Embu' });
+    expect(fact('JOURNEY', 'From')).toBe('Juja');
+    expect(fact('JOURNEY', 'To')).toBe('Embu');
+    expect(fact('JOURNEY', 'Current location')).toBe('Not set');
+    expect(fact('JOURNEY', 'Distance')).toBe('1,200 miles');
+    expect(fact('JOURNEY', 'Estimated time')).toBe('Not set');
+    expect(fact('JOURNEY', 'Fuel stops')).toBe('0'); // no stops needed, not "Not set"
+    expect(fact('TRUCK', 'Registration number')).toBe('KDA 123A');
+    expect(fact('TRUCK', 'Registration')).toBe('Expired Jan 10, 2026');
+    expect(fact('TRUCK', 'Insurance')).toBe('Expires soon Feb 20, 2026');
+    expect(fact('TRUCK', 'Inspection')).toBe('Not set');
+    expect(fact('DRIVER', 'Name')).toBe('Asha Test');
+    expect(fact('DRIVER', 'Licence')).toBe('Valid Jun 1, 2027');
+    expect(fact('CO-DRIVER', 'Name')).toBe('Brian Mate');
+    expect(fact('CLIENT', 'Company')).toBe('Tea Exports');
+    expect(fact('CLIENT', 'Contact person')).toBe('Not set');
+    expect(screen.getByText('40 x Tea chests')).toBeInTheDocument();
+    expect(screen.getByText('Weight: 2,000 kg')).toBeInTheDocument();
+    expect(screen.getByText('Keep dry')).toBeInTheDocument();
+    expect(screen.getByText('Pickup at -1.1, 37.02')).toBeInTheDocument();
+    expect(screen.getByText('Current location at -0.8, 37.2')).toBeInTheDocument();
   });
 
-  test('a rejected token goes to login', async () => {
+  test('details of a trip with nothing filled in say so', async () => {
+    axios.get.mockResolvedValue({ data: { ...full, vehicle: null, co_driver: null, client: null, cargo: [] } });
+    openAs('user', '/trips/3');
+    expect(await screen.findByText(/No truck has been set/)).toBeInTheDocument();
+    expect(screen.getByText(/no co-driver/)).toBeInTheDocument();
+    expect(screen.getByText(/No client/)).toBeInTheDocument();
+    expect(screen.getByText(/No cargo/)).toBeInTheDocument();
+  });
+
+  test.each([
+    ['/trips', { response: { status: 500 } }, /could not load your trips/],
+    ['/trips/3', { response: { status: 500 } }, /could not load this trip/],
+    ['/trips/3', { response: { status: 404 } }, /could not find this trip/],
+  ])('%s explains a problem', async (path, error, message) => {
+    axios.get.mockRejectedValue(error);
+    openAs('user', path);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  test.each(['/trips', '/trips/3'])('%s sends a rejected token to login', async (path) => {
     axios.get.mockRejectedValue({ response: { status: 401 } });
-    openAs('user', '/trips');
+    openAs('user', path);
     await expectPath('/login');
   });
 });

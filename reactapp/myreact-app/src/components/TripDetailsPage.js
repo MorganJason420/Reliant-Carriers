@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import '../components.css';
+import { getTrip } from '../api';
+import { formatDate, formatTime, statusLabel, tripTitle } from '../tripText';
+import TripMap from './TripMap';
+
+// Django decides the status, so every page (and later the AI agent) agrees on it
+const expiryLabels = { valid: 'Valid', expires_soon: 'Expires soon', expired: 'Expired' };
+
+function Expiry({ expiry }) {
+    if (!expiry) return 'Not set';
+    return (
+        <>
+            <span className={`expiry-label ${expiry.status}`}>{expiryLabels[expiry.status]}</span>{' '}
+            {formatDate(expiry.date)}
+        </>
+    );
+}
+
+const withUnit = (value, unit) => (value == null ? null : `${value.toLocaleString()} ${unit}`);
+
+// A titled group of facts. rows is a list of [label, value]; empty values say "Not set".
+function Section({ title, rows, empty }) {
+    return (
+        <section className="trip-section">
+            <h2>{title}</h2>
+            {empty ? <p>{empty}</p> : (
+                <dl className="trip-facts">
+                    {rows.map(([label, value]) => (
+                        <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value == null || value === '' ? 'Not set' : value}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+        </section>
+    );
+}
+
+const driverRows = (driver) => [
+    ['Name', driver.name],
+    ['Phone', driver.phone],
+    ['Licence number', driver.licence_number],
+    ['Licence country', driver.licence_country],
+    ['Licence', <Expiry expiry={driver.licence_expiry} />],
+];
+
+function TripDetails({ trip }) {
+    const { vehicle, driver, co_driver: coDriver, client, cargo } = trip;
+
+    return (
+        <>
+            <h1 className="info-title">{tripTitle(trip)}</h1>
+            <p>Trip {trip.id} | {statusLabel(trip)}</p>
+
+            <TripMap trip={trip} />
+            <p className="trip-note">
+                The dashed line joins pickup and drop-off. It is not the road route. Place names are the nearest town.
+            </p>
+
+            <Section title="JOURNEY" rows={[
+                ['From', trip.pickup_location.place],
+                ['To', trip.drop_off_location.place],
+                ['Current location', trip.current_location.place],
+                ['Pickup', formatTime(trip.pickup_time)],
+                ['Drop-off', formatTime(trip.drop_off_time)],
+                ['Distance', withUnit(trip.estimated_distance_miles, 'miles')],
+                ['Estimated time', withUnit(trip.estimated_duration_hours, 'hours')],
+                ['Fuel stops', trip.fuel_stops_required],
+            ]} />
+
+            <Section title="TRUCK" empty={!vehicle && 'No truck has been set for this trip.'} rows={vehicle && [
+                ['Registration number', vehicle.registration_number],
+                ['Registered in', vehicle.registration_country],
+                ['Truck', `${vehicle.make} ${vehicle.model}`],
+                ['Year', vehicle.year],
+                ['Type', vehicle.vehicle_type],
+                ['Capacity', withUnit(vehicle.capacity_kg, 'kg')],
+                ['Registration', <Expiry expiry={vehicle.registration_expiry} />],
+                ['Insurance', <Expiry expiry={vehicle.insurance_expiry} />],
+                ['Inspection', <Expiry expiry={vehicle.inspection_expiry} />],
+            ]} />
+
+            <Section title="DRIVER" rows={driverRows(driver)} />
+            <Section title="CO-DRIVER" empty={!coDriver && 'There was no co-driver on this trip.'} rows={coDriver && driverRows(coDriver)} />
+
+            <Section title="CLIENT" empty={!client && 'No client has been set for this trip.'} rows={client && [
+                ['Company', client.company_name],
+                ['Contact person', client.contact_person],
+                ['Phone', client.phone],
+                ['Email', client.email],
+            ]} />
+
+            <section className="trip-section">
+                <h2>CARGO</h2>
+                {cargo.length === 0 ? <p>No cargo has been added to this trip.</p> : (
+                    <ul className="cargo-list">
+                        {cargo.map((item) => (
+                            <li key={item.id}>
+                                <strong>{item.quantity.toLocaleString()} x {item.description}</strong>
+                                <span>Weight: {withUnit(item.weight_kg, 'kg') || 'Not set'}</span>
+                                {item.notes && <span>{item.notes}</span>}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+        </>
+    );
+}
+
+function TripDetailsPage({ onLogout }) {
+    const { tripId } = useParams(); // the 3 in /trips/3
+    const [trip, setTrip] = useState(null);
+    const [message, setMessage] = useState('Loading this trip...');
+
+    useEffect(() => {
+        getTrip(tripId)
+            .then((response) => {
+                setTrip(response.data);
+                setMessage('');
+            })
+            .catch((error) => {
+                if (error.response?.status === 401) onLogout();
+                else if (error.response?.status === 404) setMessage('We could not find this trip in your trips.');
+                else setMessage('We could not load this trip. Please refresh the page to try again.');
+            });
+    }, [tripId, onLogout]);
+
+    return (
+        <div className="trips-page">
+            <Link className="back-link" to="/trips">Back to my trips</Link>
+            <p role="status">{message}</p>
+            {trip && <TripDetails trip={trip} />}
+        </div>
+    );
+}
+
+export default TripDetailsPage;

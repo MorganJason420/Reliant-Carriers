@@ -18,6 +18,7 @@ import AboutPage from './components/AboutPage';
 import ContactPage from './components/ContactPage';
 import ProfilePage from './components/ProfilePage';
 import TripsPage from './components/TripsPage';
+import TripDetailsPage from './components/TripDetailsPage';
 import Footer from './components/Footer';
 import { homePathFor } from './homePath';
 
@@ -103,6 +104,7 @@ function App() {
               {/* Protected pages: the wrong role goes to its own home, visitors go to login */}
               <Route path="/UserHomePage" element={user && user.role !== 'admin' ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/trips" element={user && user.role !== 'admin' ? <TripsPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/trips/:tripId" element={user && user.role !== 'admin' ? <TripDetailsPage onLogout={handleLogout} /> : goHome} />
               <Route path="/profile" element={user && user.role !== 'admin' ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/AdminHomePage" element={user?.role === 'admin' ? <AdminHomePage onLogout={handleLogout} /> : goHome} />
 

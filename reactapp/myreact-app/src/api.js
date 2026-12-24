@@ -13,3 +13,5 @@ export const logIn = (credentials) => axios.post(`${API_URL}/api/Login/`, creden
 export const signUp = (details) => axios.post(`${API_URL}/api/SignupForm/`, details);
 export const getProfile = () => axios.get(`${API_URL}/api/profile/`, withToken());
 export const saveProfile = (details) => axios.put(`${API_URL}/api/profile/`, details, withToken());
+export const getTrips = () => axios.get(`${API_URL}/api/trips/`, withToken());
+export const getTrip = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/`, withToken());
