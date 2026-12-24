@@ -1,0 +1,105 @@
+"""
+The bell: new trips for drivers, late trips, and papers running out.
+
+Nothing runs in the background. Each time the bell asks, the things that need attention now are worked out.
+The Notification table only remembers which of them each person has read, so a renewed paper or a finished
+trip leaves the bell by itself.
+"""
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+
+from .dashboard import papers_running_out
+from .models import Driver, Notification, Trips
+from .permissions import InCompany
+from .places import nearest_place
+from .serializers import ExpiryField
+from .views import trips_for
+
+SHOWN = 30
+
+
+def late_trips(user, now):
+    planned, on_road = Trips.Status.PLANNED, Trips.Status.IN_PROGRESS
+    trips = trips_for(user).filter(
+        Q(status=planned, pickup_time__lt=now) | Q(status=on_road, drop_off_time__lt=now),
+    )
+    for trip in trips.order_by('-pickup_time', '-id'):
+        kind, due = ('late_start', trip.pickup_time) if trip.status == planned else ('late_finish', trip.drop_off_time)
+        # The time is part of the key, so a trip that is moved and then late again counts as new
+        yield f'{kind}:{trip.id}:{due.isoformat()}', {'kind': kind, 'trip': trip, 'time': due}
+
+
+def new_trips(user, now):
+    trips = trips_for(user).filter(status=Trips.Status.PLANNED, pickup_time__gte=now)
+    for trip in trips.order_by('pickup_time', 'id'):
+        yield f'new_trip:{trip.id}', {'kind': 'new_trip', 'trip': trip, 'time': trip.pickup_time}
+
+
+def paper(page, record_id, name, document, expiry):
+    # The status is part of the key, so people hear once before a paper expires and once after
+    key = f"paper:{page}:{record_id}:{document}:{expiry['date']}:{expiry['status']}"
+    return key, {'kind': 'paper', 'name': name, 'document': document, 'expiry': expiry, 'link': f'/{page}'}
+
+
+def needs_attention(user):
+    """Everything this person should know now, as {key: details}, the most urgent first."""
+    now = timezone.now()
+    found = dict(late_trips(user, now))
+    if user.membership.is_office:
+        found.update(
+            paper(line['page'], line['id'], line['name'], line['document'], line['expiry'])
+            for line in papers_running_out(user.membership.company)
+        )
+        return found
+    me = Driver.objects.filter(user=user).first()
+    if me and me.licence_expiry:
+        expiry = ExpiryField().to_representation(me.licence_expiry)
+        if expiry['status'] != 'valid':
+            found.update([paper('profile', me.id, '', 'licence', expiry)])
+    found.update(new_trips(user, now))
+    return found
+
+
+def show(notification, details):
+    details = dict(details)
+    trip = details.pop('trip', None)
+    if trip:
+        details.update(
+            link=f'/trips/{trip.id}',
+            pickup=nearest_place(trip.pickup_location), drop_off=nearest_place(trip.drop_off_location),
+        )
+    return {'id': notification.id, 'is_read': notification.read_at is not None, **details}
+
+
+class ReadSerializer(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1), max_length=SHOWN)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([InCompany])
+def api_notifications(request):
+    """GET gives the bell. POST {ids} marks those as read, and gives the bell again."""
+    mine = Notification.objects.filter(user=request.user)
+    if request.method == 'POST':
+        serializer = ReadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        mine.filter(id__in=serializer.validated_data['ids'], read_at=None).update(read_at=timezone.now())
+
+    found = needs_attention(request.user)
+    mine.exclude(key__in=found).delete()
+    known = set(mine.values_list('key', flat=True))
+    # ignore_conflicts: two open tabs may ask at the same moment
+    Notification.objects.bulk_create(
+        (Notification(user=request.user, key=key) for key in found if key not in known), ignore_conflicts=True,
+    )
+    saved = {notification.key: notification for notification in mine}
+    lines = [(saved[key], details) for key, details in found.items() if key in saved]
+    lines.sort(key=lambda line: line[0].read_at is not None)  # unread first, otherwise the most urgent first
+    return Response({
+        'unread': sum(notification.read_at is None for notification, _ in lines),
+        'total': len(lines),
+        'items': [show(*line) for line in lines[:SHOWN]],
+    })

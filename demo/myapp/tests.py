@@ -27,7 +27,8 @@ from rest_framework.test import APITestCase
 
 from .hours import europe, kenya, make_periods, rules_for, usa
 from .models import (
-    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
+    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, FillUp, Invite, Membership, Notification, Trips,
+    Vehicle,
 )
 from .serializers import ExpiryField
 
@@ -678,6 +679,136 @@ class CabTests(LoggedInTestCase):
         self.assertEqual([line['id'] for line in data['upcoming']], [forgotten.id])
 
 
+class NotificationTests(LoggedInTestCase):
+    url = '/api/notifications/'
+
+    def bell(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def kinds(self):
+        return [item['kind'] for item in self.bell()['items']]
+
+    def read(self, *ids):
+        return self.client.post(self.url, {'ids': ids}, format='json')
+
+    def test_visitors_and_people_without_a_company_have_none(self):
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.log_in(User.objects.create_user('nobody'))
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_both_drivers_hear_about_a_new_trip_until_it_starts(self):
+        me, partner, other = make_driver('me'), make_driver('partner'), make_driver('other')
+        soon = timezone.now() + timedelta(days=1)
+        make_town(make_country(), 'Nairobi', -1.29, 36.82)
+        trip = make_trip(me, co_driver=partner, pickup_time=soon, drop_off_time=soon + timedelta(hours=5))
+        for driver in (me, partner):
+            self.log_in(driver.user)
+            data = self.bell()
+            self.assertEqual((data['unread'], data['total']), (1, 1))
+            item = data['items'][0]
+            self.assertEqual((item['kind'], item['link'], item['is_read']), ('new_trip', f'/trips/{trip.id}', False))
+            self.assertEqual((item['pickup'], item['drop_off'], item['time']), ('Nairobi', None, soon))
+        for user in (other.user, make_member('boss')):
+            self.log_in(user)
+            self.assertEqual(self.bell(), {'unread': 0, 'total': 0, 'items': []})
+        Trips.objects.update(status='in_progress')
+        self.log_in(me.user)
+        self.assertEqual(self.kinds(), [])
+        self.assertEqual(Notification.objects.filter(user=me.user).count(), 0)
+
+    def test_a_trip_given_to_someone_else_leaves_the_bell(self):
+        me = make_driver('me')
+        make_trip(me, pickup_time=timezone.now() + timedelta(hours=1))
+        self.log_in(me.user)
+        self.assertEqual(self.kinds(), ['new_trip'])
+        Trips.objects.update(driver=make_driver('other'))
+        self.assertEqual(self.kinds(), [])
+
+    def test_reading_is_remembered_and_only_for_that_person(self):
+        me, partner = make_driver('me'), make_driver('partner')
+        tomorrow = timezone.now() + timedelta(days=1)
+        make_trip(me, co_driver=partner, pickup_time=tomorrow)
+        make_trip(me, co_driver=partner, pickup_time=tomorrow + timedelta(hours=1))
+        self.log_in(partner.user)
+        theirs = [item['id'] for item in self.bell()['items']]
+        self.log_in(me.user)
+        first, second = [item['id'] for item in self.bell()['items']]
+        data = self.read(first, *theirs).data
+        self.assertEqual(data['unread'], 1)
+        self.assertEqual([(item['id'], item['is_read']) for item in data['items']], [(second, False), (first, True)])
+        self.assertEqual(self.bell()['unread'], 1)
+        self.log_in(partner.user)
+        self.assertEqual(self.bell()['unread'], 2)
+
+    def test_refuses_bad_ids(self):
+        self.log_in(make_member('boss'))
+        for ids in (None, 'x', ['x'], [0], [2**64], list(range(1, 40))):
+            with self.subTest(ids=ids):
+                response = self.client.post(self.url, {'ids': ids}, format='json')
+                self.assertEqual(response.status_code, 400)
+
+    def test_late_trips_tell_the_office_and_the_driver(self):
+        me, now = make_driver('me'), timezone.now()
+        make_trip(me, pickup_time=now - timedelta(hours=1))
+        on_road = make_trip(
+            me, status='in_progress', pickup_time=now - timedelta(hours=9), drop_off_time=now - timedelta(hours=2),
+        )
+        make_trip(me, status='in_progress')
+        for status in ('completed', 'cancelled'):
+            make_trip(me, status=status, pickup_time=now - timedelta(days=3), drop_off_time=now - timedelta(days=2))
+        for user in (me.user, make_member('boss'), make_member('office', 'dispatcher')):
+            self.log_in(user)
+            self.assertEqual(self.kinds(), ['late_start', 'late_finish'])
+        data = self.bell()
+        self.assertEqual(self.read(*[item['id'] for item in data['items']]).data['unread'], 0)
+        # Moved to a new time, and then late again
+        Trips.objects.filter(id=on_road.id).update(drop_off_time=now + timedelta(hours=1))
+        self.assertEqual(self.kinds(), ['late_start'])
+        Trips.objects.filter(id=on_road.id).update(drop_off_time=now - timedelta(minutes=1))
+        self.assertEqual(self.bell()['unread'], 1)
+
+    def test_papers_are_told_before_and_again_after_they_expire(self):
+        today = timezone.localdate()
+        truck = make_vehicle(make_country(), insurance_expiry=today + timedelta(days=5))
+        make_vehicle(truck.registration_country, registration_number='FINE', insurance_expiry=today + timedelta(days=90))
+        self.log_in(make_member('boss'))
+        item = self.bell()['items'][0]
+        self.assertEqual(
+            (item['name'], item['document'], item['link'], item['expiry']['status']),
+            ('KDA 123A', 'insurance', '/fleet', 'expires_soon'),
+        )
+        self.assertEqual(self.read(item['id']).data['unread'], 0)
+        Vehicle.objects.filter(id=truck.id).update(insurance_expiry=today - timedelta(days=1))
+        data = self.bell()
+        self.assertEqual((data['unread'], data['total'], data['items'][0]['expiry']['status']), (1, 1, 'expired'))
+        Vehicle.objects.filter(id=truck.id).update(insurance_expiry=today + timedelta(days=365))
+        self.assertEqual(self.bell()['total'], 0)
+
+    def test_drivers_hear_about_their_own_licence_only(self):
+        today = timezone.localdate()
+        me, other = make_driver('me'), make_driver('other')
+        make_vehicle(make_country(), insurance_expiry=today)
+        Driver.objects.update(licence_expiry=today + timedelta(days=5))
+        self.log_in(me.user)
+        items = self.bell()['items']
+        self.assertEqual([(item['document'], item['link']) for item in items], [('licence', '/profile')])
+        Driver.objects.filter(id=me.id).update(licence_expiry=today + timedelta(days=200))
+        self.assertEqual(self.bell()['total'], 0)
+
+    def test_a_long_list_is_cut_short_but_counted_in_full(self):
+        me = make_driver('me')
+        for hours in range(1, 33):
+            make_trip(me, pickup_time=timezone.now() + timedelta(hours=hours))
+        self.log_in(me.user)
+        data = self.bell()
+        self.assertEqual((data['unread'], data['total'], len(data['items'])), (32, 32, 30))
+        # Reading those brings up the ones that did not fit
+        data = self.read(*[item['id'] for item in data['items']]).data
+        self.assertEqual((data['unread'], [item['is_read'] for item in data['items'][:3]]), (2, [False, False, True]))
+
+
 class DutyLogTests(LoggedInTestCase):
     def setUp(self):
         self.me, self.mate = make_driver('me'), make_driver('mate')
@@ -1032,6 +1163,7 @@ class CompanySeparationTests(LoggedInTestCase):
         for user in self.people:
             self.log_in(user)
             self.assertEqual(self.client.get('/api/trips/').data, [])
+            self.assertEqual(self.client.get('/api/notifications/').data['total'], 0)
             for name in ('vehicles', 'clients', 'drivers', 'trips', 'overview'):
                 data = self.client.get(f'/api/office/{name}/').data
                 self.assertNotRegex(str(data), 'rival|KDA|Theirs')

@@ -38,12 +38,12 @@ def papers_running_out(company):
     papers = []
     for name, label in DOCUMENTS.items():
         trucks = company.vehicles.filter(**{f'{name}__lte': last_day})
-        papers += [(getattr(truck, name), truck.registration_number, label, 'fleet') for truck in trucks]
+        papers += [(getattr(truck, name), truck.registration_number, label, 'fleet', truck.id) for truck in trucks]
     drivers = company.drivers.filter(licence_expiry__lte=last_day).exclude(user__is_active=False)
-    papers += [(driver.licence_expiry, person_name(driver), 'licence', 'drivers') for driver in drivers]
+    papers += [(driver.licence_expiry, person_name(driver), 'licence', 'drivers', driver.id) for driver in drivers]
     return [
-        {'name': name, 'document': label, 'page': page, 'expiry': ExpiryField().to_representation(expiry)}
-        for expiry, name, label, page in sorted(papers)
+        {'id': record_id, 'name': name, 'document': label, 'page': page, 'expiry': ExpiryField().to_representation(expiry)}
+        for expiry, name, label, page, record_id in sorted(papers)
     ]
 
 

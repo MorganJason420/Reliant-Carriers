@@ -342,3 +342,22 @@ class FillUp(PlacedRecord):
 
     def __str__(self):
         return f"{self.litres} litres at {self.odometer_km} km"
+
+
+class Notification(models.Model):
+    """
+    Remembers that one person was told about one thing, and whether they have read it.
+    What it says is worked out fresh each time (see notifications.py), so it can never be out of date.
+    """
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
+    key = models.CharField(max_length=150, help_text="What it is about, like late:12:2026-02-05T08:00")
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'key'], name='notify_once'),
+        ]
+
+    def __str__(self):
+        return f"{self.key} for {self.user}"
