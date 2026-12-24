@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import '../components.css';
-import { addRecord, getOfficeTrip, getRecords, saveRecord } from '../api';
+import { addRecord, getOfficeTrip, getRecords, getUnits, saveRecord } from '../api';
 import { statuses } from '../tripText';
 import FormBox from './FormBox';
 import TownPicker from './TownPicker';
@@ -48,12 +48,13 @@ function CargoRows({ cargo, errors, onChange }) {
     );
 }
 
-function TripForm({ trip, choices, onLogout }) {
+function TripForm({ trip, choices, units, onLogout }) {
     const navigate = useNavigate();
     const [form, setForm] = useState({
         status: trip?.status ?? 'planned',
         pickup_time: toBox(trip?.pickup_time),
         drop_off_time: toBox(trip?.drop_off_time),
+        distance: trip?.distance ?? '',
         ...Object.fromEntries(people.map((name) => [name, trip?.[name] ?? ''])),
     });
     const [towns, setTowns] = useState({}); // only towns chosen now: { pickup_town: { id, name } }
@@ -76,6 +77,7 @@ function TripForm({ trip, choices, onLogout }) {
         const details = {
             pickup_time: toUtc(form.pickup_time),
             drop_off_time: toUtc(form.drop_off_time),
+            distance: form.distance === '' ? null : form.distance,
             ...Object.fromEntries(people.map((name) => [name, form[name] === '' ? null : Number(form[name])])),
             ...Object.fromEntries(Object.entries(towns).map(([name, town]) => [name, town?.id])),
             cargo: cargo.map(({ key, ...item }) => ({ ...item, weight_kg: item.weight_kg === '' ? null : item.weight_kg })),
@@ -117,6 +119,7 @@ function TripForm({ trip, choices, onLogout }) {
                     <TownPicker label="Drop-off town" current={trip && (trip.drop_off_location.place || 'a place with no town nearby')} {...town('drop_off_town')} />
                     <FormBox label="Pickup time" type="datetime-local" required {...box('pickup_time')} />
                     <FormBox label="Drop-off time" type="datetime-local" required {...box('drop_off_time')} />
+                    <FormBox label={`Distance (${units.distance})`} type="number" min="0.1" step="0.1" {...box('distance')} />
                     {trip && <FormBox label="Status" type="select" options={Object.entries(statuses)} required {...box('status')} />}
                 </div>
                 <p className="trip-note">Times are in your own time zone.</p>
@@ -146,15 +149,16 @@ function TripForm({ trip, choices, onLogout }) {
 // /trips/new and /trips/3/edit
 function TripFormPage({ onLogout }) {
     const { tripId } = useParams();
-    const [loaded, setLoaded] = useState(null); // { trip, choices }
+    const [loaded, setLoaded] = useState(null); // { trip, choices, units }
     const [message, setMessage] = useState('Loading...');
 
     useEffect(() => {
         const kinds = ['vehicles', 'clients', 'drivers'];
-        Promise.all([tripId ? getOfficeTrip(tripId) : null, ...kinds.map(getRecords)])
-            .then(([trip, vehicles, clients, drivers]) => {
+        Promise.all([tripId ? getOfficeTrip(tripId) : null, getUnits(), ...kinds.map(getRecords)])
+            .then(([trip, units, vehicles, clients, drivers]) => {
                 setLoaded({
                     trip: trip && trip.data,
+                    units: units.data,
                     choices: { vehicles: vehicles.data, clients: clients.data, drivers: drivers.data.drivers },
                 });
                 setMessage('');

@@ -66,7 +66,7 @@ function TripDetails({ trip, isOffice, onLogout }) {
                 ['Current location', trip.current_location.place],
                 ['Pickup', formatTime(trip.pickup_time)],
                 ['Drop-off', formatTime(trip.drop_off_time)],
-                ['Distance', withUnit(trip.estimated_distance_miles, 'miles')],
+                ['Distance', trip.distance && withUnit(trip.distance.value, trip.distance.unit)],
                 ['Estimated time', withUnit(trip.estimated_duration_hours, 'hours')],
                 ['Fuel stops', trip.fuel_stops_required],
             ]} />

@@ -305,7 +305,7 @@ describe('my trips', () => {
   const full = {
     ...listed,
     current_location: { lat: -0.8, lng: 37.2, place: null },
-    estimated_distance_miles: 1200, estimated_duration_hours: null, fuel_stops_required: 0,
+    distance: { value: 772.5, unit: 'km' }, estimated_duration_hours: null, fuel_stops_required: 0,
     vehicle: {
       registration_number: 'KDA 123A', registration_country: 'Kenya', make: 'Scania', model: 'R450', year: 2020,
       vehicle_type: 'Tractor unit', capacity_kg: 28000, registration_expiry: { date: '2026-01-10', status: 'expired' },
@@ -360,7 +360,7 @@ describe('my trips', () => {
     expect(fact('JOURNEY', 'From')).toBe('Juja');
     expect(fact('JOURNEY', 'To')).toBe('Embu');
     expect(fact('JOURNEY', 'Current location')).toBe('Not set');
-    expect(fact('JOURNEY', 'Distance')).toBe('1,200 miles');
+    expect(fact('JOURNEY', 'Distance')).toBe('772.5 km');
     expect(fact('JOURNEY', 'Estimated time')).toBe('Not set');
     expect(fact('JOURNEY', 'Fuel stops')).toBe('0'); // no stops needed, not "Not set"
     expect(fact('TRUCK', 'Registration number')).toBe('KDA 123A');
@@ -817,11 +817,11 @@ describe('office pages', () => {
   const saved = {
     id: 3, status: 'planned', pickup_location: place('Juja'), drop_off_location: place('Embu'),
     pickup_time: '2030-01-01T06:00:00Z', drop_off_time: '2030-01-01T14:00:00Z',
-    driver: 1, co_driver: null, vehicle: 5, client: null,
+    driver: 1, co_driver: null, vehicle: 5, client: null, distance: 772.5,
     cargo: [{ description: 'Tea chests', quantity: 40, weight_kg: null, notes: '' }],
   };
   const answers = {
-    'vehicles/': [truck], 'clients/': [client], 'trips/3/': saved,
+    'vehicles/': [truck], 'clients/': [client], 'trips/3/': saved, 'units/': { distance: 'km' },
     'drivers/': { drivers: [driver(1, 'Asha Test'), driver(2, 'Brian Mate'), driver(4, 'Old Hand', { can_drive: false })], without_profile: ['newbie'] },
     'trips/?show=open&page=1': { trips: [{ ...saved, driver: 'Asha Test', vehicle: 'KDA 123A' }], more: true },
     'trips/?show=open&page=2': { trips: [], more: false },
@@ -969,6 +969,7 @@ describe('office pages', () => {
     type('Drop-off time', '2030-01-01T17:00');
     type('Driver', '1');
     type('Truck', '5');
+    type('Distance (km)', '350.5');
     clickButton('Add cargo');
     type('What is it?', 'Tea chests');
     clickButton('Save trip');
@@ -979,7 +980,7 @@ describe('office pages', () => {
     expect(sent('post')).toEqual([`${API}/trips/`, {
       status: 'planned', pickup_town: 12, drop_off_town: 11, driver: 1, co_driver: null, vehicle: 5, client: null,
       pickup_time: new Date('2030-01-01T09:00').toISOString(), drop_off_time: new Date('2030-01-01T17:00').toISOString(),
-      cargo: [{ description: 'Tea chests', quantity: 1, weight_kg: null, notes: '' }],
+      distance: '350.5', cargo: [{ description: 'Tea chests', quantity: 1, weight_kg: null, notes: '' }],
     }]);
   });
 
@@ -995,7 +996,7 @@ describe('office pages', () => {
     await expectPath('/trips/3');
     const [url, details] = sent('patch');
     expect(url).toBe(`${API}/trips/3/`);
-    expect(details).toMatchObject({ status: 'in_progress', driver: 1, vehicle: 5, cargo: [] });
+    expect(details).toMatchObject({ status: 'in_progress', driver: 1, vehicle: 5, distance: 772.5, cargo: [] });
     expect(details.pickup_town).toBeUndefined();
     expect(new Date(details.pickup_time)).toEqual(new Date(saved.pickup_time));
   });
