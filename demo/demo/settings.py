@@ -206,6 +206,7 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Reliant Carriers <noreply@localhost>')
+CONTACT_EMAIL = os.environ.get('CONTACT_EMAIL', 'info@reliantcarriers.com')  # gets messages from the Contact page
 
 # World locations from GeoNames, loaded with: python manage.py cities --import=...
 # cities500 has places of about 500 people or more (the default stops at 5,000).

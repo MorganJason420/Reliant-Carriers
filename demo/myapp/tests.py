@@ -1357,6 +1357,38 @@ class AdminTests(TestCase):
                 self.assertEqual(self.client.get(page).status_code, 200)
 
 
+class ContactTests(LoggedInTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def send(self, **changes):
+        details = {'name': 'Asha', 'email': 'asha@example.com', 'message': 'Do you\nserve Kisumu?', **changes}
+        return self.client.post('/api/contact/', details, format='json')
+
+    def test_emails_the_office_which_can_reply_to_the_visitor(self):
+        self.assertEqual(self.send(company='Tea Exports').status_code, 200)
+        email = mail.outbox[0]
+        self.assertEqual((email.to, email.reply_to), ([settings.CONTACT_EMAIL], ['asha@example.com']))
+        for text in ('Asha', 'Tea Exports', 'Do you\nserve Kisumu?'):
+            self.assertIn(text, email.body)
+
+    def test_refuses_bad_messages(self):
+        for field, value in (
+            ('name', ''), ('message', ' '), ('message', 'x' * 5001), ('email', 'nope'),
+            ('email', 'a@example.com\nBcc: many@example.com'),
+        ):
+            with self.subTest(field=field, value=value[:20]):
+                self.assertIn(field, self.send(**{field: value}).data)
+        self.assertEqual(mail.outbox, [])
+
+    def test_says_so_when_it_could_not_be_sent(self):
+        with patch('myapp.contact.EmailMessage.send', side_effect=OSError), self.assertLogs('myapp.contact', 'ERROR'):
+            self.assertEqual(self.send().status_code, 503)
+
+    def test_is_limited(self):
+        self.assertEqual([self.send().status_code for _ in range(6)], [200] * 5 + [429])
+
+
 class LaunchSettingsTests(SimpleTestCase):
     """Starts Django the way it runs on the internet, and asks it to check its own safety."""
     online = {
