@@ -607,7 +607,7 @@ class TripTests(LoggedInTestCase):
         me = make_driver('me')
         self.log_in(me.user)
         data = self.client.get(self.details_url(make_trip(me))).json()
-        for field in ('vehicle', 'co_driver', 'client', 'estimated_distance_miles'):
+        for field in ('vehicle', 'co_driver', 'client', 'distance'):
             self.assertIsNone(data[field])
         self.assertEqual(data['cargo'], [])
         self.assertEqual(data['drop_off_location'], {'lat': -4.04, 'lng': 39.66, 'place': None})
@@ -1027,7 +1027,7 @@ class OfficeTests(LoggedInTestCase):
 
     def test_drivers_and_visitors_cannot_use_it(self):
         trip = make_trip(self.driver)
-        attempts = [('get', name) for name in ('vehicles', 'clients', 'drivers', 'trips', 'towns', 'overview')]
+        attempts = [('get', name) for name in ('vehicles', 'clients', 'drivers', 'trips', 'towns', 'overview', 'units')]
         attempts += [('post', name) for name in ('vehicles', 'clients', 'trips')]
         attempts += [('patch', f'drivers/{self.driver.id}'), ('get', f'trips/{trip.id}'), ('patch', f'trips/{trip.id}')]
         for user, code in ((self.driver.user, 403), (None, 401)):
@@ -1171,6 +1171,31 @@ class OfficeTests(LoggedInTestCase):
             drop_off_town=(embu or make_town(self.kenya)).id,
             pickup_time='2030-01-01T06:00:00Z', drop_off_time='2030-01-01T14:00:00Z', driver=self.driver.id,
         ), **changes}
+
+    def test_distance_uses_the_units_of_the_companys_country(self):
+        for code, unit, miles in (('KE', 'km', 217.479), ('US', 'miles', 350), ('GB', 'miles', 350), (None, 'km', 217.479)):
+            with self.subTest(code=code):
+                self.company.country = self.kenya if code == 'KE' else code and make_country(code, code)
+                self.company.save()
+                self.assertEqual(self.send('get', 'units').data, {'distance': unit})
+                response = self.send('post', 'trips', **self.trip_details(distance='350'))
+                self.assertEqual(response.data['distance'], 350)
+                trip = Trips.objects.get(id=response.data['id'])
+                self.assertAlmostEqual(trip.estimated_distance_miles, miles, places=2)
+                shown = self.client.get(f'/api/trips/{trip.id}/').data['distance']
+                self.assertEqual(shown, {'value': 350, 'unit': unit})
+
+    def test_saving_a_trip_again_keeps_its_exact_distance(self):
+        trip = make_trip(self.driver, estimated_distance_miles=480)
+        page = f'trips/{trip.id}'
+        self.assertEqual(self.send('get', page).data['distance'], 772.5)
+        for changes, miles in (({'distance': 772.5}, 480), ({'status': 'planned'}, 480), ({'distance': None}, None)):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.send('patch', page, **changes).status_code, 200)
+                trip.refresh_from_db()
+                self.assertEqual(trip.estimated_distance_miles, miles)
+        for bad in (0, -5, 'far', 'NaN', 1_000_000):
+            self.assertIn('distance', self.send('patch', page, distance=bad).data)
 
     def test_creates_a_trip_the_driver_can_open(self):
         truck, client = make_vehicle(self.kenya), Client.objects.create(company=self.company, company_name='Tea')

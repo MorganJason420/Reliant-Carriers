@@ -13,6 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.validators import UniqueValidator
 from cities.models import Country
+from .fuel import distance_unit, show_distance
 from .models import (
     Cargo, Client, Company, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
 )
@@ -107,13 +108,18 @@ class TripDetailsSerializer(TripSerializer):
     co_driver = TripDriverSerializer()
     client = ClientSerializer()
     cargo = CargoSerializer(many=True)
+    distance = serializers.SerializerMethodField()
 
     class Meta(TripSerializer.Meta):
         fields = TripSerializer.Meta.fields + [
-            'current_location', 'estimated_distance_miles', 'estimated_duration_hours',
+            'current_location', 'distance', 'estimated_duration_hours',
             'fuel_stops_required', 'driver', 'co_driver', 'client', 'cargo',
         ]
         read_only_fields = fields
+
+    def get_distance(self, trip):
+        value = show_distance(trip)
+        return None if value is None else {'value': value, 'unit': distance_unit(trip.company)}
 
 class WithLocationSerializer(serializers.Serializer):
     """Turns an optional lat and lng from the driver's phone into a point for the database."""

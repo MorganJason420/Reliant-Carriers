@@ -2,6 +2,7 @@
 import math
 from dataclasses import asdict
 from datetime import timedelta
+from decimal import Decimal
 
 from cities.models import City, Country
 from django.db import IntegrityError, transaction
@@ -15,6 +16,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from .compliance import RegisterUnavailable, can_check, look_up
+from .fuel import distance_unit, show_distance, to_miles
 from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
 from .permissions import IsOffice
 from .serializers import EXPIRES_SOON_DAYS, ExpiryField, MapPointField, TripSerializer
@@ -160,13 +162,21 @@ class OfficeTripSerializer(serializers.ModelSerializer):
     vehicle = OwnCompanyField(queryset=Vehicle.objects.all(), required=False, allow_null=True)
     client = OwnCompanyField(queryset=Client.objects.all(), required=False, allow_null=True)
     cargo = OfficeCargoSerializer(many=True, required=False, max_length=50)
+    # In km or miles, depending on the company's country (see fuel.py)
+    distance = serializers.DecimalField(
+        max_digits=6, decimal_places=1, min_value=Decimal('0.1'), required=False, allow_null=True, write_only=True,
+    )
 
     class Meta:
         model = Trips
         fields = [
             'id', 'status', 'pickup_town', 'drop_off_town', 'pickup_location', 'drop_off_location',
             'pickup_time', 'drop_off_time', 'driver', 'co_driver', 'vehicle', 'client', 'cargo',
+            'distance',
         ]
+
+    def to_representation(self, trip):
+        return {**super().to_representation(trip), 'distance': show_distance(trip)}
 
     def validate(self, data):
         def value(name):
@@ -200,8 +210,14 @@ class OfficeTripSerializer(serializers.ModelSerializer):
             trip.current_location = trip.current_location or pickup.location
         if drop_off:
             trip.drop_off_location = drop_off.location
+        has_distance, distance = 'distance' in data, data.pop('distance', None)
         for name, value in data.items():
             setattr(trip, name, value)
+        if has_distance and distance is None:
+            trip.estimated_distance_miles = None
+        # The form sends back the rounded number it was shown. Saving that would slightly change the exact one.
+        elif has_distance and float(distance) != show_distance(trip):
+            trip.estimated_distance_miles = to_miles(distance, trip.company)
         trip.save()
         if cargo is not None:  # the form always sends the whole list
             trip.cargo.all().delete()
@@ -351,6 +367,13 @@ def api_drivers(request):
 def api_driver(request, record_id):
     drivers = company_of(request).drivers.select_related('user', 'licence_country')
     return change(request, drivers, OfficeDriverSerializer, record_id)
+
+
+@api_view(['GET'])
+@permission_classes([IsOffice])
+def api_units(request):
+    """What the trip form should ask for, before there is a trip."""
+    return Response({'distance': distance_unit(company_of(request))})
 
 
 @api_view(['GET', 'POST'])

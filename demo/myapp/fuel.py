@@ -1,6 +1,7 @@
 """
-Fuel sums. The database always holds litres and kilometres, so trucks from different
+Units and fuel sums. The database always holds litres and kilometres, so trucks from different
 countries can be compared. Drivers see and type the units used where the truck is registered.
+Trip distances are the exception: they are stored in miles, and shown in the units of the company's country.
 """
 from collections import namedtuple
 from decimal import Decimal
@@ -22,6 +23,22 @@ UNITS = {
 
 def units_for(vehicle):
     return UNITS.get(vehicle.registration_country.code, METRIC) if vehicle else METRIC
+
+
+def distance_unit(company):
+    return UNITS.get(company.country.code, METRIC).distance if company.country else METRIC.distance
+
+
+def show_distance(trip):
+    """The trip's distance in its company's unit, or None when nobody has filled it in."""
+    miles = trip.estimated_distance_miles
+    if miles is None:
+        return None
+    return round(miles if distance_unit(trip.company) == 'miles' else miles * float(KM_PER_MILE), 1)
+
+
+def to_miles(distance, company):
+    return float(distance if distance_unit(company) == 'miles' else distance / KM_PER_MILE)
 
 
 def consumption(trip, units):
