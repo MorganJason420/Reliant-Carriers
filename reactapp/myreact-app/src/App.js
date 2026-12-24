@@ -28,6 +28,9 @@ import OfficeTripsPage from './components/OfficeTripsPage';
 import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
+import InvoicePage from './components/InvoicePage';
+import InvoicesPage from './components/InvoicesPage';
+import MoneyPage from './components/MoneyPage';
 import TripReportPage from './components/TripReportPage';
 import NotificationsPage, { Bell } from './components/NotificationsPage';
 import { DemoPage, PlanBanner } from './components/DemoPages';
@@ -164,15 +167,19 @@ function App() {
               <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 
+              <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/invoices" element={user?.role === 'owner' ? <InvoicesPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />
+
               <Route path="/fleet" element={isOffice(user) ? <FleetPage onLogout={handleLogout} /> : goHome} />
-              <Route path="/clients" element={isOffice(user) ? <ClientsPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/clients" element={isOffice(user) ? <ClientsPage isOwner={user.role === 'owner'} onLogout={handleLogout} /> : goHome} />
               <Route path="/drivers" element={isOffice(user) ? <DriversPage onLogout={handleLogout} /> : goHome} />
               <Route path="/trips/new" element={isOffice(user) ? <TripFormPage key="new" onLogout={handleLogout} /> : goHome} />
               <Route path="/trips/:tripId/edit" element={isOffice(user) ? <TripFormPage key="edit" onLogout={handleLogout} /> : goHome} />
 
               {/* Everyone has trips: drivers see their own, the office sees the whole company's */}
               <Route path="/trips" element={!user ? goHome : isOffice(user) ? <OfficeTripsPage onLogout={handleLogout} /> : <TripsPage onLogout={handleLogout} />} />
-              <Route path="/trips/:tripId" element={user ? <TripDetailsPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
+              <Route path="/trips/:tripId" element={user ? <TripDetailsPage isOffice={isOffice(user)} isOwner={user.role === 'owner'} onLogout={handleLogout} /> : goHome} />
 
               <Route path="/trips/:tripId/report" element={isOffice(user) ? <TripReportPage onLogout={handleLogout} /> : goHome} />
 

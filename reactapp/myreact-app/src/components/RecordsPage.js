@@ -12,7 +12,7 @@ const toDjango = (fields, form) =>
     Object.fromEntries(fields.map(({ name, type }) =>
         [name, form[name] === '' && ['date', 'number', 'select', 'country'].includes(type) ? null : form[name]]));
 
-function RecordForm({ kind, fields, record, countries, onSaved, onCancel, onLogout }) {
+function RecordForm({ kind, fields, record, countries, currencies, onSaved, onCancel, onLogout }) {
     const [form, setForm] = useState(() => toForm(fields, record));
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
@@ -43,8 +43,8 @@ function RecordForm({ kind, fields, record, countries, onSaved, onCancel, onLogo
                 <FormBox
                     key={name}
                     id={`${kind}-${name}`}
-                    type={type === 'country' ? 'select' : type}
-                    options={type === 'country' ? countries : options}
+                    type={type === 'country' || type === 'currency' ? 'select' : type}
+                    options={type === 'country' ? countries : type === 'currency' ? currencies : options}
                     value={form[name]}
                     error={errors[name]}
                     onChange={(value) => setForm({ ...form, [name]: value })}
@@ -66,6 +66,7 @@ function RecordForm({ kind, fields, record, countries, onSaved, onCancel, onLogo
 function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, emptyText, renderNote, renderExtra, onLogout }) {
     const [data, setData] = useState(null);
     const [countries, setCountries] = useState([]);
+    const [currencies, setCurrencies] = useState([]);
     const [message, setMessage] = useState('Loading...');
     const [editing, setEditing] = useState(null); // a record's id, or 'new'
     const [search, setSearch] = useState('');
@@ -75,6 +76,7 @@ function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, empty
             const [records, countryList] = await Promise.all([getRecords(kind), getCountries()]);
             setData(records.data);
             setCountries(countryList.data.map(({ code, name }) => [code, name]));
+            setCurrencies([...new Set(countryList.data.map(({ currency }) => currency).filter(Boolean))].sort().map((one) => [one, one]));
             setMessage('');
         } catch (error) {
             if (error.response?.status === 401) onLogout();
@@ -99,7 +101,7 @@ function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, empty
     };
     const form = (record) => (
         <RecordForm
-            kind={kind} fields={fields} record={record} countries={countries}
+            kind={kind} fields={fields} record={record} countries={countries} currencies={currencies}
             onSaved={handleSaved} onCancel={() => setEditing(null)} onLogout={onLogout}
         />
     );

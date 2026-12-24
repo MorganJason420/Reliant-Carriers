@@ -105,6 +105,9 @@ describe('everyone lands on the right page', () => {
     ['dispatcher', DRIVER_HOME, ADMIN_HOME],
     ['dispatcher', '/team', ADMIN_HOME],
     ['driver', '/team', DRIVER_HOME],
+    ...['/money', '/invoices', '/invoices/4'].flatMap((page) => [
+      ['owner', page, page], ['dispatcher', page, ADMIN_HOME], ['driver', page, DRIVER_HOME], [null, page, '/login'],
+    ]),
     [null, '/team', '/login'],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     axios.get.mockReturnValue(new Promise(() => {})); // only the address matters here, so pages stay loading
@@ -1093,7 +1096,7 @@ describe('office pages', () => {
     type('Company', 'Tea Exports');
     clickButton('Save');
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '', free_waiting_minutes: 120 }]);
+    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '', free_waiting_minutes: 120, waiting_rate: null, waiting_currency: '' }]);
   });
 
   test('drivers can be edited but not added, and accounts without a profile are named', async () => {
@@ -1231,6 +1234,117 @@ describe('trip steps', () => {
   test('a missed step says so', async () => {
     open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
     expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
+  });
+});
+
+describe('money', () => {
+  const TRIP = 'http://localhost:8000/api/trips/3';
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const expenses = {
+    can_change: true, kinds: [['toll', 'Toll'], ['border', 'Border fee']], currencies: ['KES', 'USD'], currency: 'KES',
+    totals: [{ currency: 'KES', amount: '500.00' }],
+    expenses: [{ id: 9, kind: 'Toll', amount: '500.00', currency: 'KES', spent_at: '2026-02-05T09:00:00Z', place: 'Voi', note: '', added_by: 'Asha' }],
+  };
+  const invoice = {
+    id: 4, name: 'INV-0004', status: 'unpaid', trip: 3, issued_on: '2026-02-05', due_on: '2026-03-07', paid_on: null, client_name: 'Tea Exports',
+    client_contact: '', client_email: '', description: 'Transport from Juja to Embu', currency: 'KES', price: '50000.00', waiting_minutes: 90,
+    waiting_rate: '1000.00', waiting_fee: '1500.00', subtotal: '51500.00', tax_percent: '16.00', tax: '8240.00', total: '59740.00',
+    notes: 'Pay by bank', company: 'Asha Haulage',
+  };
+  const tripMoney = {
+    price: '50000.00', price_currency: 'KES', usual_currency: 'KES', currencies: ['KES', 'USD'], income: '50000.00', currency: 'KES',
+    costs: [{ currency: 'KES', amount: '20500.00' }], profit: '29500.00', problem: null, is_finished: true, has_client: true, can_invoice: true, invoice: null,
+    cost_lines: [{ name: 'Fuel', currency: 'KES', amount: '20000.00' }, { name: 'Toll', currency: 'KES', amount: '500.00' }],
+    waiting: { over_minutes: 90, rate: '1000.00', currency: 'KES', fee: '1500.00', problem: null, is_running: false, is_missing: false },
+    new_invoice: { due_on: '2026-03-07', tax_percent: '16.00', notes: 'Pay by bank' },
+  };
+  const answer = (pages) => {
+    giveTrip(bareTrip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      const page = Object.keys(pages).find((end) => url.includes(end));
+      return page ? Promise.resolve({ data: pages[page] }) : others(url);
+    });
+  };
+  beforeEach(() => { axios.post.mockReset(); axios.patch.mockReset(); axios.delete.mockReset(); });
+
+  test('a driver adds an expense, and never sees the money', async () => {
+    answer({ '/expenses/': expenses, '/money/': tripMoney });
+    openAs('driver', '/trips/3');
+    fireEvent.change(await screen.findByLabelText('What was it for?'), { target: { value: 'border' } });
+    type('Amount', '20.50');
+    type('Expense currency', 'USD');
+    axios.post.mockResolvedValue({ data: {} });
+    clickButton('Add expense');
+    expect(await screen.findByText('The expense has been saved.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/expenses/`, { kind: 'border', amount: '20.50', note: '', currency: 'USD' }]);
+    expect(screen.getByLabelText('Amount')).toHaveValue(null);
+    expect(screen.queryByText('Only owners see this')).toBeNull();
+    expect(axios.get.mock.calls.some(([url]) => url.includes('/money/'))).toBe(false);
+  });
+
+  test('removing an expense asks first', async () => {
+    answer({ '/expenses/': expenses });
+    openAs('dispatcher', '/trips/3');
+    axios.delete.mockResolvedValue({ data: {} });
+    window.confirm = jest.fn(() => false);
+    const button = await screen.findByRole('button', { name: /Remove Toll/ });
+    fireEvent.click(button);
+    expect(axios.delete).not.toHaveBeenCalled();
+    window.confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    expect(await screen.findByText('The expense has been removed.')).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toBe(`${TRIP}/expenses/9/`);
+  });
+
+  test('an owner sees the profit and makes an invoice with the waiting fee', async () => {
+    answer({ '/expenses/': expenses, '/money/': tripMoney, '/invoices/4/': invoice });
+    openAs('owner', '/trips/3');
+    expect(await screen.findByText(/^KES\s29,500\.00$/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting to charge: 1h 30m, KES\s1,500\.00/)).toBeInTheDocument();
+    clickButton('Make an invoice');
+    expect(screen.getByLabelText(/Add the waiting fee/)).toBeChecked();
+    axios.post.mockResolvedValue({ data: { id: 4 } });
+    clickButton('Create invoice');
+    await expectPath('/invoices/4');
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/invoice/`, { due_on: '2026-03-07', tax_percent: '16.00', notes: 'Pay by bank', include_waiting: true }]);
+    expect(await screen.findByRole('row', { name: /Total to pay KES\s59,740\.00/ })).toBeInTheDocument();
+    expect(screen.getByText(/1h 30m at KES\s1,000\.00 an hour/)).toBeInTheDocument();
+  });
+
+  test('a refused price shows why', async () => {
+    answer({ '/money/': { ...tripMoney, price: null, price_currency: '', income: null, profit: null, problem: 'no_price', can_invoice: false } });
+    openAs('owner', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Set the price' }));
+    type('Price the client pays, without tax', '-5');
+    axios.patch.mockRejectedValueOnce({ response: { status: 400, data: { price: ['Too low.'] } } });
+    clickButton('Save price');
+    expect(await screen.findByText('Too low.')).toBeInTheDocument();
+    expect(axios.patch.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/money/`, { price: '-5', currency: 'KES' }]);
+  });
+
+  test('an invoice is marked as paid', async () => {
+    answer({ '/invoices/4/': invoice });
+    openAs('owner', '/invoices/4');
+    axios.patch.mockResolvedValue({ data: { ...invoice, status: 'paid', paid_on: '2026-02-06' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as paid' }));
+    expect(await screen.findByText('Paid on Feb 6, 2026')).toBeInTheDocument();
+    expect(axios.patch.mock.calls[0][1]).toEqual({ action: 'paid' });
+    expect(screen.queryByRole('button', { name: 'Cancel this invoice' })).toBeNull();
+  });
+
+  test('the money page puts losses first and says what is not counted', async () => {
+    const line = { name: 'KDA 123A', currency: 'KES', trips: 2, income: '100', costs: '150', profit: '-50' };
+    answer({ '/api/money/': {
+      days: 30, totals: [line], losing: 1, counted: 2, no_price: 1, other_currency: 0, no_costs: 0, trucks: [line], clients: [line],
+      trips: [{ id: 3, truck: 'KDA 123A', client: 'Tea', driver: 'Asha', currency: 'KES', income: '100', profit: '-50', has_costs: true, finished: '2026-02-05T09:00:00Z', pickup: 'Juja', drop_off: 'Embu' }],
+      owed: [{ currency: 'KES', unpaid: '900', overdue: '400' }],
+    } });
+    openAs('owner', '/money');
+    expect(await screen.findByText('TRIPS, LOSSES FIRST (1 LOST MONEY)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Juja to Embu' }).closest('li')).toHaveTextContent('Loss');
+    expect(screen.getByText(/1 trip has no price/)).toBeInTheDocument();
+    expect(screen.getByText(/Overdue: KES\s400\.00/)).toBeInTheDocument();
   });
 });
 

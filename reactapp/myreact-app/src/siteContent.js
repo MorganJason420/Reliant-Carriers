@@ -88,6 +88,23 @@ export const features = [
     note: 'No sensor is needed. Fuel sensors are planned as an optional extra for later.',
   },
   {
+    slug: 'profit', icon: 'money', name: 'Profit and invoices',
+    title: 'Know which trips make money, and which ones lose it',
+    summary: 'Prices, expenses, waiting fees and invoices on each trip, with the losses shown first.',
+    description: 'See trucking profit for each trip, truck and client. Record tolls, border fees and repairs, charge waiting time and make invoices.',
+    problem: 'The trucks were busy all month, but the bank balance did not grow. Without the cost of each trip, nobody can say which one was the problem.',
+    points: [
+      ['Costs from the road', 'Drivers add tolls, border fees, parking, repairs and allowances as they happen.'],
+      ['Profit for each trip', 'The price, minus the fuel and expenses recorded on that trip.'],
+      ['Losses first', 'Compare trips, trucks and clients over a month, three months or a year.'],
+      ['Charge for waiting', 'Set an hourly fee for each client. The clock works out the amount.'],
+      ['Invoices in a minute', 'Numbered, with your own tax rate, ready to print or save as a PDF.'],
+      ['For owners only', 'Drivers and dispatchers never see prices, invoices or profit.'],
+    ],
+    steps: ['The owner sets the price.', 'Costs are added on the road.', 'The trip is delivered and invoiced.', 'You see what is left.'],
+    note: 'Currencies are never mixed or converted. Invoices are not sent to a tax authority.',
+  },
+  {
     slug: 'fleet', icon: 'truck', name: 'Fleet yard',
     title: 'Every truck in its bay, with its status in plain sight',
     summary: 'See which trucks are ready, which are on the road, and which are held back by expired papers.',
@@ -207,7 +224,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Dashboards and notifications']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'An assistant that suggests, while people decide']],
 ];

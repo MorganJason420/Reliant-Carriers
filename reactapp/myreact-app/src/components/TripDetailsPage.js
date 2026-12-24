@@ -4,9 +4,11 @@ import '../components.css';
 import { getTrip } from '../api';
 import { formatTime, statusLabel, tripTitle } from '../tripText';
 import DutyLog from './DutyLog';
+import ExpenseLog from './ExpenseLog';
 import Expiry from './Expiry';
 import FuelLog from './FuelLog';
 import TripMap from './TripMap';
+import TripMoney from './TripMoney';
 import TripSteps from './TripSteps';
 
 const withUnit = (value, unit) => (value == null ? null : `${value.toLocaleString()} ${unit}`);
@@ -38,7 +40,8 @@ const driverRows = (driver) => [
     ['Licence', <Expiry expiry={driver.licence_expiry} />],
 ];
 
-function TripDetails({ trip, isOffice, onChanged, onLogout }) {
+function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
+    const [changes, setChanges] = useState(0); // works out the money again after an expense
     const { vehicle, driver, co_driver: coDriver, client, cargo } = trip;
 
     return (
@@ -68,6 +71,8 @@ function TripDetails({ trip, isOffice, onChanged, onLogout }) {
             />
             <DutyLog key={`duty-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
             <FuelLog key={`fuel-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
+            <ExpenseLog key={`expenses-${trip.id}`} tripId={trip.id} onChanged={() => setChanges((number) => number + 1)} onLogout={onLogout} />
+            {isOwner && <TripMoney key={`money-${trip.id}-${trip.status}-${changes}`} tripId={trip.id} onLogout={onLogout} />}
 
             <Section title="JOURNEY" rows={[
                 ['From', trip.pickup_location.place],
@@ -120,7 +125,7 @@ function TripDetails({ trip, isOffice, onChanged, onLogout }) {
     );
 }
 
-function TripDetailsPage({ isOffice, onLogout }) {
+function TripDetailsPage({ isOffice, isOwner, onLogout }) {
     const { tripId } = useParams(); // the 3 in /trips/3
     const [trip, setTrip] = useState(null);
     const [message, setMessage] = useState('Loading this trip...');
@@ -143,7 +148,7 @@ function TripDetailsPage({ isOffice, onLogout }) {
         <div className="trips-page">
             <Link className="back-link" to="/trips">{isOffice ? 'Back to trips' : 'Back to my trips'}</Link>
             <p role="status">{message}</p>
-            {trip && <TripDetails trip={trip} isOffice={isOffice} onChanged={load} onLogout={onLogout} />}
+            {trip && <TripDetails trip={trip} isOffice={isOffice} isOwner={isOwner} onChanged={load} onLogout={onLogout} />}
         </div>
     );
 }

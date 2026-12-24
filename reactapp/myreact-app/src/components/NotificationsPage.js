@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '../components.css';
 import { readNotifications } from '../api';
-import { formatTime } from '../tripText';
+import { formatDate, formatTime } from '../tripText';
 import Expiry from './Expiry';
 import Icon from './Icon';
 import { Lamp } from './TruckParts';
@@ -25,6 +25,7 @@ function Details({ item }) {
             </>
         );
     }
+    if (item.kind === 'overdue') return <><strong>{item.name}, {item.client}: payment is overdue</strong><span>Was due {formatDate(item.date)}</span></>;
     return (
         <>
             <strong>{item.name ? `${item.name}: ${item.document}` : `Your ${item.document}`}</strong>
@@ -78,7 +79,7 @@ function NotificationsPage({ notifications, onLogout }) {
                     {items.map((item) => (
                         <li key={item.id}>
                             <Link className={item.is_read ? 'read' : undefined} to={item.link} onClick={() => !item.is_read && markRead([item.id])}>
-                                <Lamp status={tripKinds[item.kind]?.lamp || item.expiry.status} />
+                                <Lamp status={tripKinds[item.kind]?.lamp || item.expiry?.status || 'expired'} />
                                 <span className="notice-text"><Details item={item} /></span>
                                 {!item.is_read && <span className="chip in_progress">Unread</span>}
                             </Link>

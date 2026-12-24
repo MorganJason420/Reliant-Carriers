@@ -926,6 +926,29 @@ p[role="status"]:empty {
 .profile-form .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; }
 .profile-form .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
 
+/* MONEY */
+.money-list { margin: 16px 0 0; padding: 0; list-style: none; }
+.money-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 11px 0; border-top: 1px solid var(--line); }
+.money-list li > span:first-child { flex: 1 1 190px; min-width: 0; }
+.money-list li > strong { font-variant-numeric: tabular-nums; }
+.money-list small { display: block; color: var(--muted); font-size: 13px; }
+.money-list .chip { margin-left: 8px; }
+.loss, .big-facts .fact-note.loss { color: var(--red); }
+.trip-section > .money-list:first-child { margin-top: 0; }
+.trip-section > .money-list:first-child li:first-child { border-top: 0; }
+.trip-money h2 .chip { margin-left: 6px; letter-spacing: 0; }
+.trip-section .waiting-money { margin-top: 16px; padding: 12px 16px; border-left: 4px solid var(--orange); background-color: var(--paper); }
+.money-buttons { margin-top: 18px; }
+.after-form:not(:empty) { margin-top: 14px !important; }
+.cluster.money-total { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 18px; margin-top: 20px; }
+.money-total span { display: block; color: #ccc; font-size: 14px; }
+.money-total strong { font-family: var(--heading); font-size: 24px; font-variant-numeric: tabular-nums; }
+.money-total .main strong { color: var(--orange); }
+.report .amount { padding-right: 0; text-align: right; white-space: nowrap; }
+.report .invoice-total th, .report .invoice-total td { border-bottom: 3px solid var(--orange); font-size: 18px; font-weight: 700; }
+.invoice table { margin-top: 24px; }
+.invoice-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* REPORT */
 .report h1 { margin: 4px 0; font-size: 26px; }
 .trip-section.report h2 { margin: 30px 0 12px; font-size: 18px; letter-spacing: 0; }

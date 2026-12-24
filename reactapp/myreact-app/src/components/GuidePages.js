@@ -78,7 +78,7 @@ export function FreeTrialPage() {
             </PageHero>
             <Section eyebrow="What is included" title="The whole app, not a demo">
                 <div className="panel-pair">
-                    <div className="panel"><h3>In your trial</h3><Checks items={['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and driving hours left', 'Truck papers, licences and warnings', 'Fuel, consumption and costs', 'Control room and notifications', 'Your owners, dispatchers and drivers']} /></div>
+                    <div className="panel"><h3>In your trial</h3><Checks items={['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and driving hours left', 'Truck papers, licences and warnings', 'Fuel, consumption and expenses', 'Profit and invoices', 'Control room and notifications', 'Your owners, dispatchers and drivers']} /></div>
                     <div className="panel dark">
                         <h3>No hardware needed</h3>
                         <p>Everything here works on the phones and computers you already have.</p>

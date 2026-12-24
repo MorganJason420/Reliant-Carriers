@@ -1,4 +1,5 @@
 import { formatMinutes } from '../dutyTime';
+import { formatMoney } from '../tripText';
 import RecordsPage from './RecordsPage';
 
 // Same limits as the Client model in Django
@@ -11,17 +12,26 @@ const fields = [
     { name: 'free_waiting_minutes', label: 'Free waiting time at each stop (minutes)', type: 'number', min: 0, max: 10080, required: true, initial: 120 },
 ];
 
+// What clients pay is for owners only
+const moneyFields = [
+    { name: 'waiting_rate', label: 'Waiting fee per hour, after the free time', type: 'number', min: 0, step: '0.01' },
+    { name: 'waiting_currency', label: 'Waiting fee currency', type: 'currency' },
+];
+
 const facts = (client) => [
     ['Contact person', client.contact_person],
     ['Phone', client.phone],
     ['Email', client.email],
     ['Free waiting time', formatMinutes(client.free_waiting_minutes)],
+    ...(client.waiting_rate == null ? [] : [['Waiting fee per hour', formatMoney(client.waiting_rate, client.waiting_currency)]]),
 ];
 
-function ClientsPage({ onLogout }) {
+const ownerFields = [...fields, ...moneyFields];
+
+function ClientsPage({ isOwner, onLogout }) {
     return (
         <RecordsPage
-            title="CLIENTS" kind="clients" fields={fields} nameOf={(client) => client.company_name}
+            title="CLIENTS" kind="clients" fields={isOwner ? ownerFields : fields} nameOf={(client) => client.company_name}
             renderFacts={facts} addLabel="Add a client" onLogout={onLogout}
             emptyText="You have no clients yet. Add the companies you carry goods for."
         />

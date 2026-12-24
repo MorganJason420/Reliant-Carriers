@@ -32,6 +32,10 @@ export const getDuty = (id) => axios.get(`${API_URL}/api/trips/${encodeURICompon
 export const changeDuty = (id, change) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, change, withToken());
 export const getSteps = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, withToken());
 export const saveStep = (id, step) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, step, withToken());
+const trip = (id, path) => `${API_URL}/api/trips/${encodeURIComponent(id)}/${path}`;
+export const getExpenses = (id) => axios.get(trip(id, 'expenses/'), withToken());
+export const addExpense = (id, expense) => axios.post(trip(id, 'expenses/'), expense, withToken());
+export const removeExpense = (id, expenseId) => axios.delete(trip(id, `expenses/${expenseId}/`), withToken());
 export const getFuel = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, withToken());
 export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, withToken());
 
@@ -41,6 +45,13 @@ export const checkInvite = (invite) => axios.post(`${API_URL}/api/invite/`, { in
 // For owners
 export const getTeam = () => axios.get(`${API_URL}/api/team/`, withToken());
 export const setAccess = (id, isActive) => axios.patch(`${API_URL}/api/team/${id}/`, { is_active: isActive }, withToken());
+export const getTripMoney = (id) => axios.get(trip(id, 'money/'), withToken());
+export const setPrice = (id, price) => axios.patch(trip(id, 'money/'), price, withToken());
+export const makeInvoice = (id, details) => axios.post(trip(id, 'invoice/'), details, withToken());
+export const getMoney = (days) => axios.get(`${API_URL}/api/money/?days=${days}`, withToken());
+export const getInvoices = (show, page) => axios.get(`${API_URL}/api/invoices/?show=${show}&page=${page}`, withToken());
+export const getInvoice = (id) => axios.get(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, withToken());
+export const changeInvoice = (id, action) => axios.patch(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, { action }, withToken());
 export const inviteToTeam = (invite) => axios.post(`${API_URL}/api/team/invites/`, invite, withToken());
 export const cancelInvite = (id) => axios.delete(`${API_URL}/api/team/invites/${id}/`, withToken());
 

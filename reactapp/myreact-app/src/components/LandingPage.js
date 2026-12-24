@@ -18,6 +18,7 @@ const changes = [
     ['Waiting for hours with nothing to show for it', 'A waiting clock and a signed report'],
     ['Expired papers found at a roadblock', 'A warning 30 days before'],
     ['A box of fuel receipts', 'Real consumption and cost for each trip'],
+    ['A busy month with nothing left over', 'Profit for each trip, truck and client'],
 ];
 
 // Headings go h1, h2, h3 in order, so search engines and screen readers can follow the page
@@ -50,7 +51,7 @@ function LandingPage() {
                 </div>
             </Section>
 
-            <Section eyebrow="What it does" title="Seven tools that work as one">
+            <Section eyebrow="What it does" title="Eight tools that work as one">
                 <FeatureCards />
             </Section>
 

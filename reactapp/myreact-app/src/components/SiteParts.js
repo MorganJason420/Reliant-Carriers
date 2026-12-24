@@ -117,6 +117,16 @@ const example = {
             <Columns items={[['Trip 1', 34.2], ['Trip 2', 33.1], ['Trip 3', 35.6], ['Trip 4', 32], ['Trip 5', 31.4]].map(([label, value]) => ({ label, value, text: String(value) }))} />
         </>
     ),
+    profit: (
+        <>
+            <p className="big-number">KES 41,300 <small>profit on this trip</small></p>
+            <ul className="money-list">
+                {[['Price', 'KES 95,000'], ['Waiting fee, 2h 0m', 'KES 5,000'], ['Fuel', '- KES 48,200'], ['Tolls and parking', '- KES 7,500'], ['Driver allowance', '- KES 3,000']].map(([name, amount]) => (
+                    <li key={name}><span>{name}</span><strong>{amount}</strong></li>
+                ))}
+            </ul>
+        </>
+    ),
     fleet: (
         <div className="yard">
             {[['ready', 'KDA 123A', 'Ready'], ['away', 'KDB 456B', 'On the road'], ['expired', 'KDC 789C', 'Papers expired'],
