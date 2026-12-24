@@ -127,6 +127,44 @@ class ProfileTests(APITestCase):
         driver.refresh_from_db()
         self.assertEqual(driver.city, 'Mombasa')
 
+    def test_saving_also_updates_the_login_account(self):
+        driver = make_driver('me')
+        self.log_in(driver.user)
+        self.client.put(self.url, {'firstname': 'Amina', 'email': 'new@example.com'}, format='json')
+        driver.user.refresh_from_db()
+        self.assertEqual(driver.user.first_name, 'Amina')
+        self.assertEqual(driver.user.email, 'new@example.com')
+
+    def test_rejects_a_bad_email_without_changing_anything(self):
+        driver = make_driver('me')
+        self.log_in(driver.user)
+        response = self.client.put(self.url, {'city': 'Mombasa', 'email': 'not-an-email'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('email', response.data)
+        driver.refresh_from_db()
+        self.assertIsNone(driver.city)
+
+    def test_user_without_a_driver_profile_can_view_then_create_one(self):
+        user = User.objects.create_user('newbie', email='newbie@example.com', password=PASSWORD)
+        self.log_in(user)
+        response = self.client.get(self.url)
+        self.assertEqual(response.data['email'], 'newbie@example.com')
+        self.assertFalse(Driver.objects.exists())
+
+        # A new profile needs a name and email
+        self.assertEqual(self.client.put(self.url, {'city': 'Nakuru'}, format='json').status_code, 400)
+
+        details = {'firstname': 'New', 'lastname': 'Driver', 'email': 'newbie@example.com', 'city': 'Nakuru'}
+        self.assertEqual(self.client.put(self.url, details, format='json').status_code, 200)
+        self.assertEqual(Driver.objects.get(user=user).city, 'Nakuru')
+
+    def test_cannot_change_another_driver(self):
+        me, other = make_driver('me'), make_driver('other')
+        self.log_in(me.user)
+        self.client.put(self.url, {'id': other.id, 'username': 'other', 'city': 'Kisumu'}, format='json')
+        other.refresh_from_db()
+        self.assertIsNone(other.city)
+
     def test_driver_cannot_make_themselves_admin(self):
         driver = make_driver('me')
         self.log_in(driver.user)

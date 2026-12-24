@@ -5,6 +5,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import View 
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 
 # DRF Imports
 from rest_framework.decorators import api_view, permission_classes
@@ -93,25 +94,33 @@ class ProtectedView(LoginRequiredMixin, View):
 @api_view(['GET', 'PUT'])
 @permission_classes([IsAuthenticated])
 def api_driver_profile(request):
-    try:
-        driver = request.user.driver
-    except ObjectDoesNotExist:
-        return Response({
-            "firstname": request.user.username, 
-            "username": request.user.username,
-            "is_staff": request.user.is_staff
-        })
-    if request.method == 'GET':
-        serializer = DriverSerializer(driver)
-        return Response(serializer.data)
+    user = request.user
+    driver = Driver.objects.filter(user=user).first()
 
-    elif request.method == 'PUT':
-        serializer = DriverSerializer(driver, data=request.data, partial=True)
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data)
-        return Response(serializer.errors, status=400)
-    
+    if request.method == 'PUT':
+        # Someone without a driver profile gets one the first time they save.
+        # partial=True lets people change one field without resending the rest.
+        serializer = DriverSerializer(driver, data=request.data, partial=driver is not None)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            driver = serializer.save(user=user)
+            # The account keeps its own copy of these (password resets use its email)
+            user.first_name = driver.firstname
+            user.last_name = driver.lastname
+            user.email = driver.email
+            user.save(update_fields=['first_name', 'last_name', 'email'])
+
+    if driver is None:
+        return Response({
+            'username': user.username,
+            'firstname': user.first_name,
+            'lastname': user.last_name,
+            'email': user.email,
+            'trips': [],
+            'role': 'admin' if user.is_staff else 'user',
+        })
+    return Response(DriverSerializer(driver).data)
+
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
