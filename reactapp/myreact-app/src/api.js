@@ -39,6 +39,7 @@ export const cancelInvite = (id) => axios.delete(`${API_URL}/api/team/invites/${
 
 // For owners and dispatchers. kind is vehicles, clients, drivers or trips.
 const office = (path) => `${API_URL}/api/office/${path}`;
+export const getCab = () => axios.get(`${API_URL}/api/cab/`, withToken());
 export const getOverview = () => axios.get(office('overview/'), withToken());
 export const getRecords = (kind) => axios.get(office(`${kind}/`), withToken());
 export const addRecord = (kind, details) => axios.post(office(`${kind}/`), details, withToken());

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
 import App from './App';
 
@@ -17,7 +17,15 @@ jest.mock('react-leaflet', () => {
 const DRIVER_HOME = '/UserHomePage';
 const ADMIN_HOME = '/AdminHomePage';
 
-const quietDay = { on_road: [], starting_soon: [], papers: [], counts: { on_road: 0, starting_soon: 0, papers: 0 } };
+const quietDay = {
+  on_road: [], starting_soon: [], papers: [], yard: [], business: null,
+  counts: { on_road: 0, starting_soon: 0, papers: 0, late: 0, ready: 0, trucks: 0 },
+  setup: { truck: false, driver: true, client: false, trip: false },
+};
+const quietCab = {
+  now: '2026-02-05T12:00:00Z', has_profile: true, trip: null, upcoming: [], duty: null, hours: null, country: null,
+  recent_duty: [], lights: [{ label: 'Your licence', expiry: null }],
+};
 
 function openAs(role, path) {
   if (role) {
@@ -37,7 +45,7 @@ beforeEach(() => {
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
   axios.get.mockImplementation((url) => Promise.resolve({
-    data: url.endsWith('/overview/') ? quietDay : /trips|countries/.test(url) ? [] : { username: 'asha' },
+    data: url.endsWith('/overview/') ? quietDay : url.endsWith('/cab/') ? quietCab : /trips|countries/.test(url) ? [] : { username: 'asha' },
   }));
 });
 
@@ -154,10 +162,9 @@ describe('logging in and out', () => {
   });
 
   test('a server problem does not log people out', async () => {
-    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
     axios.get.mockRejectedValue(new Error('Network Error'));
     openAs('driver', DRIVER_HOME);
-    await waitFor(() => expect(logged).toHaveBeenCalled());
+    expect(await screen.findByText(/could not load your latest details/)).toBeInTheDocument();
     expect(window.location.pathname).toBe(DRIVER_HOME);
     expect(localStorage.getItem('token')).toBe('test-token');
   });
@@ -226,7 +233,7 @@ describe('driver profile', () => {
   beforeEach(() => axios.get.mockResolvedValue({ data: profile }));
 
   test('opens from the menu and shows the saved details', async () => {
-    openAs('driver', DRIVER_HOME);
+    openAs('driver', '/about');
     clickLink('Profile');
     await expectPath('/profile');
     expect(await screen.findByLabelText('First name')).toHaveValue('Asha');
@@ -641,6 +648,58 @@ describe('signing up', () => {
   });
 });
 
+describe('the cab', () => {
+  const place = (name, lat, lng) => ({ place: name, lat, lng });
+  const trip = {
+    id: 3, status: 'in_progress', pickup_location: place('Juja', 0, 0), drop_off_location: place('Embu', 0, 10),
+    last_seen: { ...place('Thika', 0, 4), at: '2026-02-05T09:00:00Z' }, pickup_time: '2026-02-05T06:00:00Z',
+    drop_off_time: '2026-02-05T18:00:00Z', vehicle: 'KDA 123A', client: 'Tea Exports', is_late: false,
+    distance: { value: 120, unit: 'km' },
+  };
+  const cab = {
+    ...quietCab, trip, country: 'Kenya', duty: { status: 'driving', since: '2026-02-05T10:00:00Z', is_this_trip: true },
+    hours: { rules: 'Kenya', driving_left_minutes: 120, limits: [
+      { label: 'Driving in 24 hours', limit_minutes: 480, left_minutes: 360 },
+      { label: 'Driving before a 1-hour rest', limit_minutes: 240, left_minutes: 120 },
+    ] },
+    recent_duty: [{ id: 1, status: 'driving', started_at: '2026-02-05T10:00:00Z', ended_at: null }],
+    lights: [{ label: 'Truck insurance', expiry: { date: '2026-01-10', status: 'expired' } }],
+  };
+  const openCab = (data) => {
+    axios.get.mockResolvedValue({ data });
+    openAs('driver', DRIVER_HOME);
+  };
+
+  test('shows hours left, the trip as a road, and warning lights', async () => {
+    openCab(cab);
+    expect(await screen.findByRole('img', { name: 'Driving time left: 2h 0m' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Road from Juja to Embu, about 40% done' })).toBeInTheDocument();
+    expect(screen.getByText('120 km')).toBeInTheDocument();
+    expect(screen.getByText('Truck insurance').closest('li')).toHaveTextContent('Expired');
+    expect(screen.getAllByText('2h 0m').length).toBeGreaterThan(1); // also driven today
+    expect(screen.getByRole('link', { name: 'Open this trip' })).toHaveAttribute('href', '/trips/3');
+  });
+
+  test('a duty button saves and loads the dashboard again', async () => {
+    openCab(cab);
+    expect(await screen.findByRole('button', { name: 'Driving' })).toHaveAttribute('aria-pressed', 'true');
+    axios.post.mockResolvedValue({ data: {} });
+    axios.get.mockResolvedValue({ data: { ...cab, duty: { ...cab.duty, status: 'off_duty' } } });
+    clickButton('Off duty');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Off duty' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual(['http://localhost:8000/api/trips/3/duty/', { status: 'off_duty' }]);
+  });
+
+  test('says what to do without a trip or a profile', async () => {
+    openCab(quietCab);
+    expect(await screen.findByText(/No trips are waiting for you/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Driving time left: not known' })).toBeInTheDocument();
+    cleanup();
+    openCab({ ...quietCab, has_profile: false });
+    expect(await screen.findByRole('link', { name: 'Open my profile' })).toHaveAttribute('href', '/profile');
+  });
+});
+
 describe('passwords', () => {
   const API = 'http://localhost:8000/api/password';
   const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -846,20 +905,41 @@ describe('office pages', () => {
     axios.get.mockResolvedValue({ data: quietDay });
     openAs('dispatcher', ADMIN_HOME);
     expect(await screen.findByText('No trips are in progress.')).toBeInTheDocument();
+    expect(screen.getByText('PRE-TRIP CHECK (1 OF 4 DONE)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add your first truck' })).toHaveAttribute('href', '/fleet');
     expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveAttribute('href', '/trips/new');
   });
 
   test('home shows trips on the road, late trips and papers to renew', async () => {
-    const line = { ...saved, driver: 'Asha Test', vehicle: 'KDA 123A', is_late: false };
+    const line = { ...saved, status: 'in_progress', driver: 'Asha Test', vehicle: 'KDA 123A', is_late: false };
     axios.get.mockResolvedValue({ data: {
-      on_road: [{ ...line, last_seen: { lat: -0.54, lng: 37.45, place: 'Embu', at: '2026-02-05T09:00:00Z' } }],
+      ...quietDay,
+      on_road: [{ ...line, duty: { status: 'driving', since: '2026-02-05T09:00:00Z', driving_left_minutes: 150 }, last_seen: { lat: -0.54, lng: 37.45, place: 'Embu', at: '2026-02-05T09:00:00Z' } }],
       starting_soon: [{ ...line, id: 4, is_late: true }],
       papers: [{ name: 'KDA 123A', document: 'insurance', page: 'fleet', expiry: { date: '2026-01-10', status: 'expired' } }],
-      counts: { on_road: 1, starting_soon: 60, papers: 1 },
+      yard: [
+        { id: 5, registration_number: 'KDA 123A', name: 'Scania R450', trip_id: 3, expired: [] },
+        { id: 6, registration_number: 'KDB 1', name: 'Volvo FH', trip_id: null, expired: ['insurance'] },
+        { id: 7, registration_number: 'KDC 1', name: 'Volvo FH', trip_id: null, expired: [] },
+      ],
+      counts: { on_road: 1, starting_soon: 60, papers: 1, late: 4, ready: 1, trucks: 3 },
+      setup: { truck: true, driver: true, client: true, trip: true },
+      business: {
+        weeks: [{ start: '2026-01-26', trips: 3 }, { start: '2026-02-02', trips: 5 }],
+        distance: { value: 1610, unit: 'km' }, fuel: { value: 300, unit: 'litres' },
+        fuel_costs: [{ currency: 'KES', this_month: '150.00', before: '70.00' }],
+      },
     } });
     openAs('owner', ADMIN_HOME);
     expect(await screen.findByText(/at -0.54, 37.45/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'KDA 123A' })).toHaveAttribute('href', '/fleet');
+    expect(screen.getByText(/Driving since .* 2h 30m of driving left/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /KDA 123A.*On the road/ })).toHaveAttribute('href', '/trips/3');
+    expect(screen.getByRole('link', { name: /KDB 1.*Expired: insurance/ })).toHaveAttribute('href', '/fleet');
+    expect(screen.getByRole('link', { name: /KDC 1.*Ready/ })).toBeInTheDocument();
+    expect(screen.getByText('1,610 km')).toBeInTheDocument();
+    expect(screen.getByText(/30 days before: KES\s70/)).toBeInTheDocument();
+    expect(screen.queryByText(/PRE-TRIP CHECK/)).toBeNull(); // nothing left to set up
     expect(screen.getByRole('link', { name: /Not started yet/ })).toHaveAttribute('href', '/trips/4');
     expect(screen.getByText('Showing the first 1 of 60.')).toBeInTheDocument();
   });
@@ -1045,7 +1125,7 @@ describe('public pages', () => {
 
   test('landing page links work', async () => {
     openAs(null, '/');
-    clickLink('About Reliant Carriers');
+    clickLink('About Us');
     await expectPath('/about');
     clickLink('Home');
     await expectPath('/');

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import '../components.css';
 import { sendMessage } from '../api';
-import contactImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 import { contactInfo, emailLink, phoneLink } from '../contactInfo';
 import AccountForm from './AccountForm';
 
@@ -15,38 +14,35 @@ const fields = [
 function ContactPage() {
     const [sent, setSent] = useState('');
     return (
-        <>
-            <div className="info-page">
-                <div className="info-text">
-                    <h1 className="info-title">CONTACT</h1>
-                    <p>
-                        Ask us how Reliant Carriers can help your trucking company, or tell
-                        us what you need from trucking software.
-                    </p>
-                    <dl className="contact-list">
-                        <div>
-                            <dt>Phone</dt>
-                            <dd><a href={phoneLink}>{contactInfo.phone}</a></dd>
-                        </div>
-                        <div>
-                            <dt>Email</dt>
-                            <dd><a href={emailLink}>{contactInfo.email}</a></dd>
-                        </div>
-                        <div>
-                            <dt>Office</dt>
-                            <dd>{contactInfo.location}</dd>
-                        </div>
-                    </dl>
-                </div>
-                <img src={contactImage} alt="Truck driver using a phone for navigation" className="info-image" />
+        <div className="info-page">
+            <header>
+                <p className="eyebrow">Talk to us</p>
+                <h1 className="info-title">CONTACT</h1>
+                <p className="lead">Ask us how Reliant Carriers can help your trucking company, or tell us what you need from trucking software.</p>
+            </header>
+            <div className="contact-grid">
+                <dl className="contact-list">
+                    <div>
+                        <dt>Phone</dt>
+                        <dd><a href={phoneLink}>{contactInfo.phone}</a></dd>
+                    </div>
+                    <div>
+                        <dt>Email</dt>
+                        <dd><a href={emailLink}>{contactInfo.email}</a></dd>
+                    </div>
+                    <div>
+                        <dt>Office</dt>
+                        <dd>{contactInfo.location}</dd>
+                    </div>
+                </dl>
+                <section>
+                    <h2>SEND US A MESSAGE</h2>
+                    {sent ? <p role="status">{sent}</p> : (
+                        <AccountForm fields={fields} buttonText="Send message" send={sendMessage} onDone={({ message }) => setSent(message)} />
+                    )}
+                </section>
             </div>
-            <section className="contact-message">
-                <h2>SEND US A MESSAGE</h2>
-                {sent ? <p role="status">{sent}</p> : (
-                    <AccountForm fields={fields} buttonText="Send message" send={sendMessage} onDone={({ message }) => setSent(message)} />
-                )}
-            </section>
-        </>
+        </div>
     );
 }
 

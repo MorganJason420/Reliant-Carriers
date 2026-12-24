@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import '../components.css';
 import { getTrips } from '../api';
-import { formatTime, statusLabel, tripTitle } from '../tripText';
+import { TripCards } from './TripCard';
 
 function TripsPage({ onLogout }) {
     const [trips, setTrips] = useState(null); // null until they have loaded
@@ -27,19 +26,7 @@ function TripsPage({ onLogout }) {
             <h1 className="info-title">MY TRIPS</h1>
             <p role="status">{message}</p>
 
-            <ul className="trip-list">
-                {trips?.map((trip) => (
-                    <li key={trip.id}>
-                        <Link className="trip-card" to={`/trips/${trip.id}`}>
-                            <strong>{tripTitle(trip)}</strong>
-                            <span>{statusLabel(trip)}</span>
-                            <span>Pickup: {formatTime(trip.pickup_time)}</span>
-                            <span>Drop-off: {formatTime(trip.drop_off_time)}</span>
-                            <span>Truck: {trip.vehicle || 'Not set'}</span>
-                        </Link>
-                    </li>
-                ))}
-            </ul>
+            {trips && <TripCards trips={trips} />}
         </div>
     );
 }

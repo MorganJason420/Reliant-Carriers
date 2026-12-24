@@ -1,38 +1,167 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getProfile } from '../api';
-import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
+import { changeDuty, getCab } from '../api';
+import { addDays, duties, dutyLabel, formatMinutes, partsOfDay, startOfDay } from '../dutyTime';
+import { formatTime, greeting, placeName, roadProgress } from '../tripText';
+import { useLive } from '../useLive';
+import { whereAmI } from '../whereAmI';
+import Expiry from './Expiry';
+import { TripCards } from './TripCard';
+import { Columns, Gauge, Lamp, Meter, Road } from './TruckParts';
 
-function UserHomePage({ user, onLogout }) {
-  const [profileData, setProfileData] = useState(null);
+// Hours left and duty buttons, laid out like the instruments behind a steering wheel
+function Cluster({ cab, onChanged, onLogout }) {
+    const { trip, hours, duty, country } = cab;
+    const [message, setMessage] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    // The limit that will stop them first is the one the big gauge shows
+    const tightest = hours?.limits.find((limit) => limit.left_minutes === hours.driving_left_minutes);
+    const current = duty?.is_this_trip ? duty.status : null;
 
-  useEffect(() => {
-    getProfile()
-    .then(response => {
-      setProfileData(response.data);
-    })
-    .catch(error => {
-      console.error("Profile Fetch Error:", error);
-      // 401 = Django no longer accepts this token, so make them log in again
-      if (error.response?.status === 401) onLogout();
+    const handleDuty = async (status) => {
+        setIsSaving(true);
+        setMessage('Saving...');
+        try {
+            await changeDuty(trip.id, { status, ...await whereAmI() });
+            await onChanged();
+            setMessage('Your status has been saved.');
+        } catch (error) {
+            if (error.response?.status === 401) onLogout();
+            else setMessage(error.response?.data?.detail || 'We could not save your status. Please try again.');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    return (
+        <section className="cluster" aria-label="Your hours and duty">
+            <Gauge minutes={hours?.driving_left_minutes} max={tightest?.limit_minutes || 1} label="Driving time left" />
+            <div className="cluster-meters">
+                <h2>HOURS LEFT</h2>
+                {hours ? (
+                    <>
+                        {hours.limits.map(({ label, left_minutes: left, limit_minutes: max }) => <Meter key={label} label={label} left={left} max={max} />)}
+                        <p className="trip-note">Standard {hours.rules} limits, from what you record here. Always follow your official log.</p>
+                    </>
+                ) : (
+                    <p>{country ? `Hours left are not worked out for trucks registered in ${country} yet.` : 'Your hours show here once your trip has a truck.'}</p>
+                )}
+            </div>
+            <div className="cluster-duty">
+                <h2 id="duty-now">WHAT ARE YOU DOING NOW?</h2>
+                {trip ? (
+                    <div className="duty-buttons" role="group" aria-labelledby="duty-now">
+                        {duties.map(([status, label]) => (
+                            <button
+                                key={status} type="button" aria-pressed={current === status}
+                                disabled={isSaving || current === status} onClick={() => handleDuty(status)}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                ) : <p>You can record your duty once you have a trip.</p>}
+                {duty && <p className="trip-note">{dutyLabel[duty.status]} since {formatTime(duty.since)}</p>}
+                <p role="status">{message}</p>
+            </div>
+        </section>
+    );
+}
+
+function CurrentTrip({ trip }) {
+    const isMoving = trip.status === 'in_progress';
+    return (
+        <section className="trip-section trip-now">
+            <div className="record-title">
+                <h2>{isMoving ? 'CURRENT TRIP' : 'NEXT TRIP'}</h2>
+                {trip.is_late && <span className="chip late">{isMoving ? 'Past its drop-off time' : 'Not started yet'}</span>}
+            </div>
+            {/* Like the signs above a highway */}
+            <div className="road-sign">
+                <strong>{placeName(trip.drop_off_location)}</strong>
+                {trip.distance && <span>{trip.distance.value.toLocaleString()} {trip.distance.unit}</span>}
+            </div>
+            <Road from={placeName(trip.pickup_location)} to={placeName(trip.drop_off_location)} progress={roadProgress(trip)} isMoving={isMoving} />
+            <dl className="trip-facts">
+                <div><dt>Pickup</dt><dd>{formatTime(trip.pickup_time)}</dd></div>
+                <div><dt>Drop-off</dt><dd>{formatTime(trip.drop_off_time)}</dd></div>
+                <div><dt>Truck</dt><dd>{trip.vehicle || 'Not set'}</dd></div>
+                <div><dt>Client</dt><dd>{trip.client || 'Not set'}</dd></div>
+            </dl>
+            {isMoving && <p className="trip-note">The truck shows where you last recorded your duty, in a straight line. It is not live tracking.</p>}
+            <Link className="profile-save button-link" to={`/trips/${trip.id}`}>Open this trip</Link>
+        </section>
+    );
+}
+
+function Week({ cab }) {
+    const today = startOfDay(cab.now);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((day) => {
+        const minutes = partsOfDay(cab.recent_duty, day, cab.now)
+            .filter(({ status }) => status === 'driving').reduce((total, part) => total + part.minutes, 0);
+        return { label: day.toLocaleDateString(undefined, { weekday: 'short' }), value: minutes, text: minutes ? formatMinutes(minutes) : '0' };
     });
-  }, [onLogout]);
+    const total = days.reduce((sum, { value }) => sum + value, 0);
+    return (
+        <section className="trip-section">
+            <h2>DRIVING IN THE LAST 7 DAYS</h2>
+            <p className="big-number">{formatMinutes(total)}</p>
+            <Columns items={days} />
+        </section>
+    );
+}
 
-  return (
-    <div className='reliant-container'>
-      <h1 className="main-header">RELIANT CARRIERS</h1>
-      <div className="text-button">
-        <h2 className="main-text">
-          {/* Fallback to user prop if profileData hasn't loaded yet */}
-          Welcome {profileData?.username || user?.username || 'User'}, to Reliant Carriers.
-        </h2>
-        <Link className="button1 button-link" to="/trips">View my trips</Link>
-      </div>
-      <div className="home-image">
-        <img src={localImage} alt="GPS-image" className="gps-image" />
-      </div>
-    </div>
-  );
+// The driver's home page
+function UserHomePage({ user, onLogout }) {
+    const { data: cab, message, reload } = useLive(getCab, onLogout, 'We could not load your latest details. Please check your connection.');
+
+    return (
+        <div className="trips-page">
+            <header className="page-head">
+                <div>
+                    <h1 className="info-title">IN THE CAB</h1>
+                    <p>{greeting()}, {user.username}. Drive safe.</p>
+                </div>
+                <Link className="plain-button button-link" to="/trips">View my trips</Link>
+            </header>
+            <p role="status">{message}</p>
+            {cab && !cab.has_profile && (
+                <section className="trip-section trip-warnings">
+                    <h2>FINISH YOUR PROFILE</h2>
+                    <p>Your office can give you trips once your profile is saved. <Link className="back-link" to="/profile">Open my profile</Link></p>
+                </section>
+            )}
+            {cab?.has_profile && (
+                <>
+                    <Cluster cab={cab} onChanged={reload} onLogout={onLogout} />
+                    {cab.trip ? <CurrentTrip trip={cab.trip} /> : (
+                        <section className="trip-section">
+                            <h2>NEXT TRIP</h2>
+                            <p>No trips are waiting for you. New ones show here as soon as your office plans them.</p>
+                        </section>
+                    )}
+                    <div className="dash-pair">
+                        <section className="trip-section">
+                            <h2>WARNING LIGHTS</h2>
+                            <ul className="lamp-list">
+                                {cab.lights.map(({ label, expiry }) => (
+                                    <li key={label}><Lamp status={expiry?.status} /><span>{label}</span><span><Expiry expiry={expiry} /></span></li>
+                                ))}
+                            </ul>
+                            <p className="trip-note">Something wrong here? Tell your office, who can correct it.</p>
+                        </section>
+                        <Week cab={cab} />
+                    </div>
+                    {cab.upcoming.length > 0 && (
+                        <section className="dash-group">
+                            <h2>AFTER THAT</h2>
+                            <TripCards trips={cab.upcoming} />
+                        </section>
+                    )}
+                </>
+            )}
+        </div>
+    );
 }
 
 export default UserHomePage;

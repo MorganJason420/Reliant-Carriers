@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addFuel, getFuel } from '../api';
-import { formatTime } from '../tripText';
+import { formatMoney, formatTime } from '../tripText';
 import { whereAmI } from '../whereAmI';
-
-const formatMoney = (cost, currency) =>
-    new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(cost);
 
 const emptyForm = { volume: '', odometer: '', cost: '', full_tank: true };
 

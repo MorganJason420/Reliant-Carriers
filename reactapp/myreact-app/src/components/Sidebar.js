@@ -2,9 +2,14 @@ import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import '../components.css';
 import { homePathFor } from '../homePath';
+import Icon from './Icon';
 
 // Same width as the phone rules in components.css
 const isSmallScreen = () => window.innerWidth <= 900;
+
+export const MenuLink = ({ to, icon, children }) => (
+    <NavLink to={to}><Icon name={icon} /><span>{children}</span></NavLink>
+);
 
 // The menu frame shared by drivers and admins: logo, general links and logout.
 // Each role passes its own extra items as children.
@@ -39,7 +44,7 @@ function Sidebar({ user, badge, onLogout, children }) {
             <div className={`sidebar ${isOpen ? 'open' : 'closed'}`}>
                 <div className="sidebar-header">
                     <img src={`${process.env.PUBLIC_URL}/logo.svg`} alt="" className="sidebar-logo" />
-                    <div>
+                    <div className="menu-text">
                         <div className="brand-name">RELIANT CARRIERS</div>
                         <div className="sidebar-company">{user.company}</div>
                         <span className="user-badge">{badge}</span>
@@ -48,18 +53,20 @@ function Sidebar({ user, badge, onLogout, children }) {
 
                 <nav className="sidebar-content" onClick={handleMenuClick}>
                     <div className="nav-section">
-                        <small className="section-title">GENERAL</small>
-                        <NavLink to={homePathFor(user)}>Home</NavLink>
-                        <NavLink to="/about">About</NavLink>
-                        <NavLink to="/contact">Contact Us</NavLink>
-                        <NavLink to="/email">My Email</NavLink>
-                        <NavLink to="/password">Change Password</NavLink>
+                        <MenuLink to={homePathFor(user)} icon="home">Home</MenuLink>
                     </div>
                     {children}
+                    <div className="nav-section">
+                        <small className="section-title">ACCOUNT AND HELP</small>
+                        <MenuLink to="/email" icon="mail">My Email</MenuLink>
+                        <MenuLink to="/password" icon="key">Change Password</MenuLink>
+                        <MenuLink to="/about" icon="info">About</MenuLink>
+                        <MenuLink to="/contact" icon="chat">Contact Us</MenuLink>
+                    </div>
                 </nav>
 
                 <div className="sidebar-footer">
-                    <button className="logout-btn" onClick={handleLogout}>Logout</button>
+                    <button className="logout-btn" onClick={handleLogout}><Icon name="exit" /><span>Logout</span></button>
                 </div>
             </div>
 

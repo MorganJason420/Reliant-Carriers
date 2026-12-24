@@ -2,13 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { checkInvite, getCountries, signUp } from '../api';
 import { roleNames } from '../homePath';
 import PasswordInput from './PasswordInput';
-import '../components.css'; 
-import { useLocation, useNavigate } from 'react-router-dom';
+import AuthLayout from './AuthLayout';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 // These errors make sense without naming the box they came from
 const plainErrors = ['invite', 'non_field_errors'];
 
-function SignupForm({ switchToLogin }) {
+function SignupForm() {
     const navigate = useNavigate();
     const [formData, setFormData] = useState({
         firstname: '', lastname: '', username: '',
@@ -62,7 +62,6 @@ function SignupForm({ switchToLogin }) {
             const response = await signUp(payload);
             if (response.status === 201) {
                 alert("Signup successful! Please login.");
-                if (switchToLogin) switchToLogin();
                 navigate('/login'); 
             }
         } catch (err) {
@@ -80,10 +79,9 @@ function SignupForm({ switchToLogin }) {
     };
 
     return (
-        <div className="auth-container">
-            <h1 className="login-header">CREATE AN ACCOUNT</h1>
+        <AuthLayout title="CREATE AN ACCOUNT">
             {inviteToken && !invite ? (
-                <p className="signup-note" role="status">{error || 'Checking your invite...'}</p>
+                <p role="status">{error || 'Checking your invite...'}</p>
             ) : (
             <form onSubmit={handleSubmit}>
                 {invite ? (
@@ -91,48 +89,43 @@ function SignupForm({ switchToLogin }) {
                 ) : (
                     <>
                         <p>Start here if you run a trucking company. Drivers and staff join with a link from their company.</p>
-                        <label className='label-input'>Company Name<br/>
+                        <label>Company Name
                             <input type="text" required maxLength={100} placeholder="Company name" onChange={(e) => setFormData({...formData, company_name: e.target.value})} />
                         </label>
-                        <label className='label-input'>Company Country<br/>
-                            <select className="signup-select" required value={formData.company_country} onChange={(e) => setFormData({...formData, company_country: e.target.value})}>
+                        <label>Company Country
+                            <select required value={formData.company_country} onChange={(e) => setFormData({...formData, company_country: e.target.value})}>
                                 <option value="" disabled>Choose a country</option>
                                 {countries.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
                             </select>
                         </label>
                     </>
                 )}
-                <label className='label-input'>First Name<br/>
+                <label>First Name
                     <input type="text" required placeholder="First name" onChange={(e) => setFormData({...formData, firstname: e.target.value})} />
                 </label>
-                <label className='label-input'>Last Name<br/>
+                <label>Last Name
                     <input type="text" required placeholder="Last name" onChange={(e) => setFormData({...formData, lastname: e.target.value})} />
                 </label>
-                <label className='label-input'>Username<br/>
+                <label>Username
                     <input type="text" required placeholder="Username" onChange={(e) => setFormData({...formData, username: e.target.value})} />
                 </label>
-                <label className='label-input'>Email<br/>
+                <label>Email
                     <input type="email" required placeholder="Email" onChange={(e) => setFormData({...formData, email: e.target.value})} />
                 </label>
-                <label className='label-input'>Password<br/>
+                <label>Password
                     <PasswordInput required autoComplete="new-password" placeholder="Password" onChange={(e) => setFormData({...formData, password: e.target.value})} />
                 </label>
-                <label className='label-input'>Confirm Password<br/>
+                <label>Confirm Password
                     <PasswordInput required autoComplete="new-password" placeholder="Confirm Password" onChange={(e) => setFormData({...formData, password_confirm: e.target.value})} />
                 </label>
 
-                {error && <p className="error" style={{ color: 'red', marginTop: '10px' }}>{error}</p>}
-                <button className="login-button1" type="submit">Sign Up</button>
-                <p className="login-text1">
-                    Already have an account? 
-                    <span onClick={() => { if(switchToLogin) switchToLogin(); navigate('/login'); }} 
-                          style={{cursor:'pointer', textDecoration:'underline', color: 'blue', marginLeft: '5px'}}>
-                        Login here
-                    </span>
-                </p>
+                {error && <p className="error" role="alert">{error}</p>}
+                <button className="profile-save" type="submit">Sign Up</button>
+                <p>Already have an account? <Link to="/login">Login here</Link></p>
             </form>
             )}
-        </div>
+        </AuthLayout>
     );
 }
+
 export default SignupForm;

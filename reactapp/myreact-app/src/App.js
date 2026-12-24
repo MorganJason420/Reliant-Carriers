@@ -1,5 +1,4 @@
 import 'leaflet/dist/leaflet.css';
-import './App.css';
 import './index.css';
 import './components.css';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -59,8 +58,6 @@ function App() {
     return isKnownUser(savedUser) ? savedUser : null;
   });
 
-  const [authView, setAuthView] = useState('login'); 
-
   useEffect(() => {
     if (user) {
       localStorage.setItem('user', JSON.stringify(user));
@@ -99,7 +96,7 @@ function App() {
     <Router>
       <ScrollManager />
       <div className="App">
-        {!user && <Navbar setAuthView={setAuthView} />}
+        {!user && <Navbar />}
 
         <div className={user ? "main-layout-with-sidebar" : "main-layout"}>
           {user && (
@@ -118,11 +115,10 @@ function App() {
                 element={user ? goHome : (
                   <LoginForm
                     onLoginSuccess={(data) => setUser(data)}
-                    switchToSignup={() => setAuthView('signup')}
                   />
                 )}
               />
-              <Route path="/signup" element={user ? goHome : <SignupForm switchToLogin={() => setAuthView('login')} />} />
+              <Route path="/signup" element={user ? goHome : <SignupForm />} />
 
               {/* Open to everyone, logged in or not */}
               <Route path="/about" element={<AboutPage />} />

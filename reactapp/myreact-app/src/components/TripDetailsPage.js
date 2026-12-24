@@ -42,9 +42,13 @@ function TripDetails({ trip, isOffice, onLogout }) {
 
     return (
         <>
-            <h1 className="info-title">{tripTitle(trip)}</h1>
-            <p>Trip {trip.id} | {statusLabel(trip)}</p>
-            {isOffice && <Link className="profile-save button-link" to={`/trips/${trip.id}/edit`}>Edit this trip</Link>}
+            <header className="page-head">
+                <div>
+                    <h1 className="info-title">{tripTitle(trip)}</h1>
+                    <p>Trip {trip.id} <span className={`chip ${trip.status || ''}`}>{statusLabel(trip)}</span></p>
+                </div>
+                {isOffice && <Link className="profile-save button-link" to={`/trips/${trip.id}/edit`}>Edit this trip</Link>}
+            </header>
             {trip.warnings?.length > 0 && (
                 <section className="trip-section trip-warnings">
                     <h2>PLEASE CHECK</h2>

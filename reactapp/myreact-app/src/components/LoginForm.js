@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { logIn } from '../api';
-import '../components.css';
 import { Link, useNavigate } from 'react-router-dom';
 import { homePathFor } from '../homePath';
+import AuthLayout from './AuthLayout';
 import PasswordInput from './PasswordInput';
 
-function Login({ onLoginSuccess, switchToSignup }) {
+function Login({ onLoginSuccess }) {
     // 1. Initialize state hooks
     const [credentials, setCredentials] = useState({ username: '', password: '' });
     const [error, setError] = useState('');
@@ -61,50 +61,26 @@ function Login({ onLoginSuccess, switchToSignup }) {
     };
 
     return (
-        <div className="auth-container">
-            <h1 className="login-header">LOGIN TO YOUR ACCOUNT</h1>
-            <div className="form-groups">
-                <form onSubmit={handleLogin} style={{ boxShadow: 'none', height: 'auto', border: 'none' }}>
-                    <div className="form-group">
-                        <label>Username:</label><br/>
-                        <input 
-                            type="text" 
-                            required 
-                            placeholder="Enter username"
-                            onChange={(e) => setCredentials({...credentials, username: e.target.value})} 
-                        />
-                    </div>
-                    <div className="form-group">
-                        <label>Password:</label><br/>
-                        <PasswordInput
-                            autoComplete="current-password"
-                            required 
-                            placeholder="Enter password"
-                            onChange={(e) => setCredentials({...credentials, password: e.target.value})} 
-                        />
-                    </div>
-                    
-                    {/* Error Message Display */}
-                    {error && <p className="error" style={{ color: 'red', fontSize: '14px', marginTop: '10px' }}>{error}</p>}
-                    
-                    <button className="login-button btn" type="submit">Login</button>
-                </form>           
-                
-                <p className="login-text"><Link to="/forgot-password">Forgot your password?</Link></p>
-                <p className="login-text">
-                    Don't have an account? 
-                    <span 
-                        onClick={() => {
-                            if (switchToSignup) switchToSignup();
-                            navigate('/signup');
-                        }} 
-                        style={{ cursor: 'pointer', textDecoration: 'underline', color: 'blue', marginLeft: '5px' }}
-                    >
-                        Register here
-                    </span>
-                </p>
-            </div>
-        </div>
+        <AuthLayout title="LOGIN TO YOUR ACCOUNT">
+            <form onSubmit={handleLogin}>
+                <label>Username
+                    <input
+                        type="text" required autoComplete="username" autoCapitalize="none" placeholder="Enter username"
+                        onChange={(e) => setCredentials({ ...credentials, username: e.target.value })}
+                    />
+                </label>
+                <label>Password
+                    <PasswordInput
+                        autoComplete="current-password" required placeholder="Enter password"
+                        onChange={(e) => setCredentials({ ...credentials, password: e.target.value })}
+                    />
+                </label>
+                {error && <p className="error" role="alert">{error}</p>}
+                <button className="profile-save" type="submit">Login</button>
+            </form>
+            <p><Link to="/forgot-password">Forgot your password?</Link></p>
+            <p>Don't have an account? <Link to="/signup">Register here</Link></p>
+        </AuthLayout>
     );
 }
 
