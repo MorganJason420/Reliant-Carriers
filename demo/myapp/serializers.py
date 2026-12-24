@@ -2,6 +2,11 @@ from rest_framework import serializers
 from django.core.exceptions import ObjectDoesNotExist
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.validators import UnicodeUsernameValidator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from rest_framework.validators import UniqueValidator
 from .models import Driver, Trips, Countries
 
 
@@ -16,7 +21,7 @@ class TripSerializer(serializers.ModelSerializer):
 class DriverSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
     role = serializers.SerializerMethodField()
-    trips = TripSerializer(many=True, read_only=True, source='trips_set')
+    trips = TripSerializer(many=True, read_only=True)
 
     class Meta:
         model = Driver
@@ -41,7 +46,17 @@ class DriverSerializer(serializers.ModelSerializer):
 
 class SignUpSerializer(serializers.ModelSerializer):
     # Fields from your form that aren't in the Driver model directly
-    username = serializers.CharField(write_only=True)
+    username = serializers.CharField(
+        write_only=True,
+        max_length=150,
+        validators=[
+            UnicodeUsernameValidator(),
+            UniqueValidator(
+                queryset=User.objects.all(),
+                message="A user with that username already exists.",
+            ),
+        ],
+    )
     password = serializers.CharField(write_only=True, style={'input_type': 'password'})
     confirm_password = serializers.CharField(write_only=True, style={'input_type': 'password'})
 
@@ -52,8 +67,17 @@ class SignUpSerializer(serializers.ModelSerializer):
     def validate(self, data):
         if data['password'] != data['confirm_password']:
             raise serializers.ValidationError("Passwords do not match.")
+        user = User(
+            username=data['username'], email=data['email'],
+            first_name=data['firstname'], last_name=data['lastname'],
+        )
+        try:
+            validate_password(data['password'], user=user)
+        except DjangoValidationError as e:
+            raise serializers.ValidationError({'password': e.messages})
         return data
 
+    @transaction.atomic
     def create(self, validated_data):
         # 1. Create the Auth User
         user = User.objects.create_user(
