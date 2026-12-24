@@ -52,6 +52,16 @@ class Membership(models.Model):
         return f"{self.user}: {self.get_role_display()} at {self.company}"
 
 
+class ConfirmedEmail(models.Model):
+    """The address someone proved they can read. It only counts while it is still their address."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='confirmed_email')
+    email = models.EmailField(max_length=254)
+    confirmed_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.email
+
+
 class Invite(models.Model):
     """A link that lets one person join a company. It works once, for a week."""
     BAD = 'This invite has expired or was already used. Please ask for a new one.'

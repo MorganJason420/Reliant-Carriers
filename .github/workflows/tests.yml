@@ -27,6 +27,7 @@ jobs:
       # Throwaway values for this run only, not real secrets
       DJANGO_SECRET_KEY: ci-only-secret-key
       DB_PASSWORD: ci-only-password
+      DJANGO_DEBUG: 'True'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

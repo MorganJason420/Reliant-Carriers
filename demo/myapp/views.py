@@ -14,10 +14,11 @@ from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
-from rest_framework.authtoken.models import Token 
 from rest_framework.response import Response
 from rest_framework import status
 
+from .authentication import TOO_MANY, is_blocked, token_for
+from .emails import send_confirmation
 from .fuel import consumption, units_for
 from .hours import hours_left
 from .models import Driver, DutyChange, FillUp, Membership, Trips, Vehicle
@@ -117,12 +118,11 @@ def api_driver_profile(request):
         serializer = DriverSerializer(driver, data=request.data, partial=driver is not None)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            driver = serializer.save(user=user, company=user.membership.company)
-            # The account keeps its own copy of these (password resets use its email)
+            driver = serializer.save(user=user, company=user.membership.company, email=user.email)
+            # The account keeps its own copy of these
             user.first_name = driver.firstname
             user.last_name = driver.lastname
-            user.email = driver.email
-            user.save(update_fields=['first_name', 'last_name', 'email'])
+            user.save(update_fields=['first_name', 'last_name'])
 
     if driver is None:
         return Response({
@@ -280,7 +280,7 @@ def api_trip_fuel(request, trip_id):
 def api_signup(request):
     serializer = SignUpSerializer(data=request.data)
     if serializer.is_valid():
-        serializer.save()
+        send_confirmation(serializer.save())
         return Response({"message": "User created successfully"}, status=status.HTTP_201_CREATED)
     
     # Return the specific errors (e.g., {'username': ['A user with that username already exists.']})
@@ -290,10 +290,12 @@ def api_signup(request):
 @permission_classes([AllowAny])
 def api_login(request):
     # We use the serializer to validate incoming data
-    username = request.data.get('username')
-    password = request.data.get('password')
-    
-    user = authenticate(username=username, password=password)
+    username = str(request.data.get('username') or '')
+    password = str(request.data.get('password') or '')
+
+    user = authenticate(request, username=username, password=password)
+    if not user and is_blocked(request, username):
+        return Response({"non_field_errors": [TOO_MANY]}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     
     if user and not hasattr(user, 'membership'):
         return Response({
@@ -301,7 +303,7 @@ def api_login(request):
         }, status=status.HTTP_400_BAD_REQUEST)
 
     if user:
-        token, _ = Token.objects.get_or_create(user=user)
+        token = token_for(user)
         return Response({
             'token': token.key,
             'username': user.username,

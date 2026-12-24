@@ -203,6 +203,7 @@ class DriverSerializer(serializers.ModelSerializer):
             'id', 'username', 'firstname', 'lastname', 'email', 
             'phone', 'city', 'state', 'role'
         ]
+        read_only_fields = ['email']  # changed on its own page, which asks for the password (see emails.py)
     def get_driver_profile(self, obj):
         try:
             return {

@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 from pathlib import Path
 import os
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -26,10 +27,44 @@ load_dotenv(BASE_DIR / '.env')
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# --- Launch settings: everything that differs between your computer and the internet ---
+# Without DJANGO_DEBUG=True in .env, the safe choices for the internet are used. See .env.example.
+DEBUG = os.environ.get('DJANGO_DEBUG') == 'True'
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+
+def needed_online(name, on_this_computer):
+    """Stops the app from starting on the internet with an important setting forgotten."""
+    value = os.environ.get(name, '')
+    if not value and not DEBUG:
+        raise ImproperlyConfigured(f'Set {name} in .env, or DJANGO_DEBUG=True on your own computer. See .env.example.')
+    return value or on_this_computer
+
+
+# Where Django lives, like api.example.com (more than one: separate them with commas)
+ALLOWED_HOSTS = [host.strip() for host in needed_online('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')]
+# Where the React app lives, like https://app.example.com. Only it may use the API from a browser.
+FRONTEND_URL = needed_online('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
+CORS_ALLOWED_ORIGINS = [FRONTEND_URL] + (['http://127.0.0.1:3000'] if DEBUG and FRONTEND_URL != 'http://127.0.0.1:3000' else [])
+
+# How many proxies (like nginx or a hosting service) stand in front of Django. If this is wrong online,
+# pages redirect forever, or every visitor shares one login limit.
+PROXIES = int(os.environ.get('DJANGO_PROXIES', 0))
+if PROXIES:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Online, only https is used, and cookies are never sent without it
+SECURE_SSL_REDIRECT = SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
+# Browsers remember "only https" for this long. Raise it once the site works well: it can't be taken back early.
+SECURE_HSTS_SECONDS = 0 if DEBUG else int(os.environ.get('DJANGO_HSTS_SECONDS', 60 * 60))
+
+if not DEBUG:
+    # Django hides errors from visitors when DEBUG is off, so write them where the server keeps its logs
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+        'handlers': {'console': {'class': 'logging.StreamHandler'}},
+        'root': {'handlers': ['console'], 'level': 'WARNING'},
+    }
 
 INSTALLED_APPS = [
     'corsheaders',
@@ -58,35 +93,7 @@ MIDDLEWARE = [
 ]
 
 
-CORS_ALLOW_CREDENTIALS = True
-
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
-
-
-CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
 LOGIN_URL = '/login/'
-
-CSRF_COOKIE_NAME = "csrftoken"
-CSRF_HEADER_NAME = "HTTP_X_CSRFTOKEN"
-CSRF_COOKIE_HTTPONLY = False
-
-SESSION_COOKIE_SAMESITE = "None"
-CSRF_COOKIE_SAMESITE = False
-
-SESSION_COOKIE_SECURE = "None"
-CSRF_COOKIE_SECURE = False
-
-
-CSRF_COOKIE_HTTPONLY = False  # If this is True, React cannot read the token!
-
-# Where the React app lives. Override in .env when deploying.
-FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000')
 
 ROOT_URLCONF = 'demo.urls'
 
@@ -115,11 +122,11 @@ WSGI_APPLICATION = 'demo.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.contrib.gis.db.backends.postgis',
-        'NAME': 'reliant-carriers',
-        'USER': 'postgres',
-        'HOST': 'localhost',
+        'NAME': os.environ.get('DB_NAME', 'reliant-carriers'),
+        'USER': os.environ.get('DB_USER', 'postgres'),
+        'HOST': os.environ.get('DB_HOST', 'localhost'),
         'PASSWORD': os.environ['DB_PASSWORD'],
-        'PORT': '5432',
+        'PORT': os.environ.get('DB_PORT', '5432'),
     }
 }
 
@@ -166,9 +173,9 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
-        # 'rest_framework.authentication.SessionAuthentication',
+        'myapp.authentication.ExpiringTokenAuthentication',
     ],
+    'NUM_PROXIES': PROXIES,  # finds the visitor's real address, which can't be faked with a header
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
         'rest_framework.permissions.IsAuthenticated',
@@ -184,6 +191,21 @@ REST_FRAMEWORK = {
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 LOGIN_REDIRECT_URL = 'home'
+
+# Limits wrong passwords, in the app and in Django admin (see authentication.py). The counts are kept in
+# memory: when deploying with more than one server process, set CACHES to one they share, such as Redis.
+AUTHENTICATION_BACKENDS = ['myapp.authentication.LimitedLoginBackend']
+PASSWORD_RESET_TIMEOUT = 60 * 60  # seconds a "forgot password" link works
+
+# Without EMAIL_HOST in .env, emails are printed in the window running Django instead of being sent
+EMAIL_HOST = needed_online('EMAIL_HOST', '')
+EMAIL_BACKEND = f"django.core.mail.backends.{'smtp' if EMAIL_HOST else 'console'}.EmailBackend"
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 587))
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Reliant Carriers <noreply@localhost>')
 
 # World locations from GeoNames, loaded with: python manage.py cities --import=...
 # cities500 has places of about 500 people or more (the default stops at 5,000).

@@ -1,24 +1,33 @@
 import io
 import json
+import os
+import re
+import subprocess
+import sys
+import time
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qsl
 
 from cities.models import City, Country
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import Point
+from django.core import mail, signing
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
+from django.utils.http import urlsafe_base64_encode
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .hours import europe, kenya, make_periods, rules_for, usa
 from .models import (
-    Cargo, Client, Company, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
+    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
 )
 from .serializers import ExpiryField
 
@@ -216,6 +225,249 @@ class LoggedInTestCase(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
 
 
+class RunNow:
+    """Stands in for Thread, so emails are sent before the test looks for them."""
+    def __init__(self, target, args):
+        self.start = lambda: target(*args)
+
+
+# These tests check hundreds of passwords, so they use a fast check instead of the deliberately slow real one
+@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+@patch('myapp.emails.Thread', RunNow)
+class AccountSafetyTests(LoggedInTestCase):
+    new = 'Tanker-Bridge-41'
+
+    def setUp(self):
+        cache.clear()
+        self.user = make_member('boss')
+        self.user.email = 'boss@example.com'
+        self.user.save()
+        ConfirmedEmail.objects.create(user=self.user, email='boss@example.com')
+
+    def post(self, page, address='127.0.0.1', **data):
+        return self.client.post(f'/api/{page}/', data, format='json', REMOTE_ADDR=address)
+
+    def login(self, password=PASSWORD, username='boss', address='127.0.0.1', **extra):
+        return self.post('Login', address, username=username, password=password)
+
+    # Limit on guesses
+
+    def test_too_many_wrong_passwords_are_stopped_but_only_there(self):
+        for _ in range(5):
+            self.assertEqual(self.login('wrong').status_code, 400)
+        response = self.login()  # even the right one now
+        self.assertEqual(response.status_code, 429)
+        self.assertIn('15 minutes', response.data['non_field_errors'][0])
+        self.assertEqual(self.login(username='BOSS').status_code, 429)
+        self.assertEqual(self.login(address='10.0.0.9').status_code, 200)  # the real person elsewhere
+
+    def test_right_passwords_never_count(self):
+        for _ in range(3):
+            for _ in range(4):
+                self.login('wrong')
+            self.assertEqual(self.login().status_code, 200)
+
+    def test_one_address_cannot_try_many_accounts(self):
+        for number in range(30):
+            self.login('wrong', username=f'person{number}')
+        self.assertEqual(self.login().status_code, 429)
+
+    def test_many_addresses_cannot_try_one_account(self):
+        for number in range(50):
+            self.login('wrong', address=f'10.0.0.{number}')
+        self.assertEqual(self.login(address='10.0.1.1').status_code, 429)
+
+    def test_a_faked_address_header_does_not_help(self):
+        for number in range(6):
+            response = self.client.post(
+                '/api/Login/', {'username': 'boss', 'password': 'wrong'}, HTTP_X_FORWARDED_FOR=f'10.0.0.{number}',
+            )
+        self.assertEqual(response.status_code, 429)
+
+    def test_django_admin_is_limited_too(self):
+        User.objects.create_superuser('platform', password=PASSWORD)
+        details = {'username': 'platform', 'password': PASSWORD}
+        self.assertEqual(self.client.post('/admin/login/?next=/admin/', details).status_code, 302)
+        self.client.logout()
+        for _ in range(5):
+            self.client.post('/admin/login/', {**details, 'password': 'wrong'})
+        self.assertEqual(self.client.post('/admin/login/', details).status_code, 200)  # still the login page
+
+    # Logins that expire
+
+    def test_a_login_ends_after_two_weeks_without_use(self):
+        for days, code in ((13, 200), (15, 401)):
+            with self.subTest(days=days):
+                self.log_in(self.user)
+                Token.objects.update(created=timezone.now() - timedelta(days=days))
+                self.assertEqual(self.client.get('/api/profile/').status_code, code)
+        self.assertFalse(Token.objects.exists())
+
+    def test_using_the_app_keeps_the_login_going(self):
+        self.log_in(self.user)
+        Token.objects.update(created=timezone.now() - timedelta(days=13))
+        self.client.get('/api/profile/')
+        self.assertLess(timezone.now() - Token.objects.get().created, timedelta(minutes=1))
+
+    def test_logging_in_never_brings_back_an_expired_token(self):
+        old = Token.objects.create(user=self.user)
+        Token.objects.update(created=timezone.now() - timedelta(days=15))
+        self.assertNotEqual(self.login().data['token'], old.key)
+
+    # Changing the password
+
+    def change(self, **changes):
+        return self.post('password/change', **{
+            'current_password': PASSWORD, 'new_password': self.new, 'confirm_password': self.new, **changes,
+        })
+
+    def test_changing_it_logs_out_every_other_device(self):
+        self.assertEqual(self.change().status_code, 401)
+        self.log_in(self.user)
+        response = self.change()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get('/api/profile/').status_code, 401)  # the old token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
+        self.assertEqual(self.client.get('/api/profile/').status_code, 200)
+        self.assertEqual(self.login().status_code, 400)
+        self.assertEqual(self.login(self.new).status_code, 200)
+
+    def test_refuses_bad_changes(self):
+        self.log_in(self.user)
+        for field, changes in (
+            ('current_password', {'current_password': 'wrong'}), ('confirm_password', {'confirm_password': 'other'}),
+            ('new_password', {'new_password': '123', 'confirm_password': '123'}),
+        ):
+            with self.subTest(field=field):
+                response = self.change(**changes)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.data)
+        for _ in range(5):
+            response = self.change(current_password='wrong')
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(self.client.get('/api/profile/').status_code, 200)
+
+    # Forgetting it
+
+    def forgot(self, account='boss', **extra):
+        return self.post('password/forgot', account=account, **extra)
+
+    def link(self):
+        return dict(parse_qsl(re.search(r'/reset-password#(\S+)', mail.outbox[-1].body).group(1)))
+
+    def reset(self, link, password=None):
+        password = password or self.new
+        return self.post('password/reset', **link, new_password=password, confirm_password=password)
+
+    def test_a_link_sets_a_new_password_once(self):
+        self.log_in(self.user)
+        self.forgot()
+        self.assertEqual(mail.outbox[0].to, ['boss@example.com'])
+        self.client.credentials()
+        link = self.link()
+        self.assertIn('new_password', self.reset(link, '123').data)  # a weak one doesn't use up the link
+        self.assertEqual(self.reset(link).status_code, 200)
+        self.assertFalse(Token.objects.exists())
+        self.assertEqual(self.login(self.new).status_code, 200)
+        self.assertEqual(self.reset(link).status_code, 400)
+
+    def test_works_with_the_email_address_too(self):
+        self.forgot('BOSS@example.com')
+        self.assertIn('Hello boss', mail.outbox[0].body)
+
+    def test_never_says_whether_an_account_exists(self):
+        make_member('no-email')
+        gone = User.objects.create_user('gone', 'gone@example.com', PASSWORD, is_active=False)
+        ConfirmedEmail.objects.create(user=gone, email=gone.email)
+        User.objects.create_user('typo', 'typo@example.com', PASSWORD)  # never confirmed
+        real = self.forgot()
+        for account in ('nobody', 'no-email', 'gone', 'gone@example.com', 'typo', 'typo@example.com'):
+            response = self.forgot(account)
+            self.assertEqual((response.status_code, response.data), (real.status_code, real.data))
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_bad_and_old_links_do_nothing(self):
+        self.forgot()
+        link = self.link()
+        other = urlsafe_base64_encode(str(make_member('other').pk).encode())
+        for bad in ({}, {**link, 'token': 'x-y'}, {**link, 'uid': other}, {**link, 'uid': '!'}, {**link, 'uid': 'OTk5OTk5OTk5OTk5OTk5OTk5OTk'}):
+            with self.subTest(link=bad):
+                self.assertEqual(self.reset(bad).status_code, 400)
+        with patch('django.contrib.auth.tokens.PasswordResetTokenGenerator._now', return_value=datetime.now() + timedelta(hours=2)):
+            self.assertEqual(self.reset(link).status_code, 400)
+        User.objects.filter(id=self.user.id).update(is_active=False)  # removed from the team
+        self.assertEqual(self.reset(link).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    # Confirming the email
+
+    def confirm_link(self, email):
+        return dict(parse_qsl(re.search(r'/confirm-email#(\S+)', email.body).group(1)))
+
+    def test_signing_up_sends_a_link_that_confirms_the_address(self):
+        make_country()
+        self.post(
+            'SignupForm', firstname='A', lastname='B', email='new@example.com', username='newbie', password=PASSWORD,
+            confirm_password=PASSWORD, company_name='New', company_country='KE',
+        )
+        self.assertEqual(mail.outbox[0].to, ['new@example.com'])
+        self.forgot('newbie')
+        self.assertEqual(len(mail.outbox), 1)  # not confirmed, so no reset link
+        for _ in range(2):  # opening it again does no harm
+            self.assertEqual(self.post('email/confirm', **self.confirm_link(mail.outbox[0])).status_code, 200)
+        self.log_in(User.objects.get(username='newbie'))
+        self.assertEqual(self.client.get('/api/email/').data, {'email': 'new@example.com', 'is_confirmed': True})
+        self.forgot('newbie')
+        self.assertIn('reset-password', mail.outbox[1].body)
+
+    def change_email(self, **changes):
+        details = {'email': 'next@example.com', 'current_password': PASSWORD, **changes}
+        return self.client.put('/api/email/', details, format='json')
+
+    def test_changing_the_address_needs_the_password_and_a_new_confirmation(self):
+        driver = make_driver('me')
+        ConfirmedEmail.objects.create(user=driver.user, email='')
+        self.log_in(driver.user)
+        self.assertIn('current_password', self.change_email(current_password='wrong').data)
+        self.assertIn('email', self.change_email(email='nope').data)
+        self.assertEqual(mail.outbox, [])
+        self.assertEqual(self.change_email().data, {'email': 'next@example.com', 'is_confirmed': False})
+        driver.refresh_from_db()
+        self.assertEqual(driver.email, 'next@example.com')
+        first = self.confirm_link(mail.outbox[0])
+        self.change_email(email='later@example.com')
+        self.assertEqual(self.post('email/confirm', **first).status_code, 400)  # for the old address
+        self.assertFalse(self.client.get('/api/email/').data['is_confirmed'])
+
+    def test_bad_confirmation_links_do_nothing(self):
+        user = make_member('other')
+        User.objects.filter(id=user.id).update(email='other@example.com')
+        self.log_in(user)
+        self.client.post('/api/email/send/')
+        link = self.confirm_link(mail.outbox[0])
+        forged = signing.dumps({'user': user.id, 'email': 'other@example.com'}, salt='something-else')
+        for bad in ({}, {'token': 'x'}, {'token': forged}, {'token': link['token'] + 'x'}):
+            self.assertEqual(self.post('email/confirm', **bad).status_code, 400)
+        with patch('django.core.signing.time.time', return_value=time.time() + 4 * 24 * 3600):
+            self.assertEqual(self.post('email/confirm', **link).status_code, 400)
+        self.assertFalse(ConfirmedEmail.objects.filter(user=user).exists())
+
+    def test_asking_for_confirmation_emails_is_limited(self):
+        self.log_in(make_member('no-email'))
+        self.assertEqual(self.client.post('/api/email/send/').status_code, 400)
+        user = make_member('other')
+        User.objects.filter(id=user.id).update(email='other@example.com')
+        self.log_in(user)
+        codes = [self.client.post('/api/email/send/').status_code for _ in range(4)]
+        self.assertEqual((codes, len(mail.outbox)), ([200, 200, 200, 429], 3))
+
+    def test_nobody_can_flood_an_inbox(self):
+        codes = [self.forgot().status_code for _ in range(11)]
+        self.assertEqual(codes, [200] * 10 + [429])
+        self.assertEqual(len(mail.outbox), 3)
+
+
 class ProfileTests(LoggedInTestCase):
     url = '/api/profile/'
 
@@ -235,17 +487,17 @@ class ProfileTests(LoggedInTestCase):
     def test_saving_also_updates_the_login_account(self):
         driver = make_driver('me')
         self.log_in(driver.user)
-        self.client.put(self.url, {'firstname': 'Amina', 'email': 'new@example.com'}, format='json')
+        self.client.put(self.url, {'firstname': 'Amina', 'email': 'thief@example.com'}, format='json')
         driver.user.refresh_from_db()
         self.assertEqual(driver.user.first_name, 'Amina')
-        self.assertEqual(driver.user.email, 'new@example.com')
+        self.assertEqual(driver.user.email, '')  # the email is only changed on its own page
 
-    def test_rejects_a_bad_email_without_changing_anything(self):
+    def test_rejects_a_bad_phone_without_changing_anything(self):
         driver = make_driver('me')
         self.log_in(driver.user)
-        response = self.client.put(self.url, {'city': 'Mombasa', 'email': 'not-an-email'}, format='json')
+        response = self.client.put(self.url, {'city': 'Mombasa', 'phone': '0' * 16}, format='json')
         self.assertEqual(response.status_code, 400)
-        self.assertIn('email', response.data)
+        self.assertIn('phone', response.data)
         driver.refresh_from_db()
         self.assertIsNone(driver.city)
 
@@ -258,12 +510,13 @@ class ProfileTests(LoggedInTestCase):
         self.assertEqual(response.data['email'], 'newbie@example.com')
         self.assertFalse(Driver.objects.exists())
 
-        # A new profile needs a name and email
+        # A new profile needs a name
         self.assertEqual(self.client.put(self.url, {'city': 'Nakuru'}, format='json').status_code, 400)
 
-        details = {'firstname': 'New', 'lastname': 'Driver', 'email': 'newbie@example.com', 'city': 'Nakuru'}
+        details = {'firstname': 'New', 'lastname': 'Driver', 'city': 'Nakuru'}
         self.assertEqual(self.client.put(self.url, details, format='json').status_code, 200)
         self.assertEqual(Driver.objects.get(user=user).city, 'Nakuru')
+        self.assertEqual(Driver.objects.get(user=user).email, 'newbie@example.com')
 
     def test_cannot_change_another_driver(self):
         me, other = make_driver('me'), make_driver('other')
@@ -1077,6 +1330,35 @@ class AdminTests(TestCase):
         for page in pages:
             with self.subTest(page=page):
                 self.assertEqual(self.client.get(page).status_code, 200)
+
+
+class LaunchSettingsTests(SimpleTestCase):
+    """Starts Django the way it runs on the internet, and asks it to check its own safety."""
+    online = {
+        'DJANGO_DEBUG': '', 'DJANGO_SECRET_KEY': 'only-for-this-test-' + 'k3y9x' * 10, 'DB_PASSWORD': 'x',
+        'DJANGO_ALLOWED_HOSTS': 'api.example.com', 'FRONTEND_URL': 'https://app.example.com',
+        'EMAIL_HOST': 'mail.example.com', 'DJANGO_PROXIES': '1',
+    }
+
+    def start(self, **changes):
+        return subprocess.run(
+            [sys.executable, 'manage.py', 'check', '--deploy'], cwd=settings.BASE_DIR, capture_output=True, text=True,
+            env={**os.environ, **self.online, **changes},
+        )
+
+    def test_the_online_settings_are_safe(self):
+        result = self.start()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = set(re.findall(r'security\.\w+', result.stderr))
+        # W005 and W021 are about other sites on the same domain, which we know nothing about
+        self.assertLessEqual(warnings, {'security.W005', 'security.W021'})
+
+    def test_forgetting_an_important_setting_stops_it_from_starting(self):
+        for name in ('DJANGO_ALLOWED_HOSTS', 'FRONTEND_URL', 'EMAIL_HOST'):
+            with self.subTest(name=name):
+                result = self.start(**{name: ''})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'Set {name} in .env', result.stderr)
 
 
 class RedirectTests(TestCase):
