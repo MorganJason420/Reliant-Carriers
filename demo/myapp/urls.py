@@ -22,6 +22,8 @@ urlpatterns = [
 
     # --- API Endpoints (JSON for React) ---
     path('api/profile/', views.api_driver_profile, name='api_profile'),
+    path('api/trips/', views.api_trips, name='api_trips'),
+    path('api/trips/<int:trip_id>/', views.api_trip_details, name='api_trip_details'),
     path('api/SignupForm/', views.api_signup, name='api_signup'),
     path('api/Login/', views.api_login, name='api_login'),
 ]

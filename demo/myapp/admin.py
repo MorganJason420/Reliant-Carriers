@@ -1,14 +1,35 @@
 from django.contrib import admin
-from .models import Driver, Trips, Countries
+from .models import Cargo, Client, Driver, Trips, Countries, Vehicle
 from leaflet.admin import LeafletGeoAdmin
 from cities.models import Country, Region, City, Subregion, District
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 
 
+# Lets you add the cargo on the same page as its trip
+class CargoInline(admin.TabularInline):
+    model = Cargo
+    extra = 1
+
 class TripsAdmin(LeafletGeoAdmin):
-    pass
+    list_display = ('id', 'status', 'driver', 'co_driver', 'vehicle', 'client', 'pickup_time')
+    list_filter = ('status',)
+    list_select_related = ('driver', 'co_driver', 'vehicle', 'client')
+    inlines = (CargoInline,)
 admin.site.register(Trips, TripsAdmin)
+
+class VehicleAdmin(admin.ModelAdmin):
+    list_display = (
+        'registration_number', 'registration_country', 'make', 'model',
+        'registration_expiry', 'insurance_expiry', 'inspection_expiry',
+    )
+    search_fields = ('registration_number', 'make', 'model')
+admin.site.register(Vehicle, VehicleAdmin)
+
+class ClientAdmin(admin.ModelAdmin):
+    list_display = ('company_name', 'contact_person', 'phone', 'email')
+    search_fields = ('company_name', 'contact_person')
+admin.site.register(Client, ClientAdmin)
 
 
 class CityAdmin(admin.ModelAdmin):

@@ -1,14 +1,19 @@
 from unittest.mock import patch
 
+from cities.models import City, Country
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import Point
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.db.models import ProtectedError
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import Driver, Trips
+from .models import Cargo, Client, Driver, Trips, Vehicle
+from .serializers import ExpiryField
 
 PASSWORD = 'Lorry-Route-88'
 
@@ -20,9 +25,8 @@ def make_driver(username, **user_fields):
     )
 
 
-def make_trip(driver):
-    return Trips.objects.create(
-        driver=driver,
+def make_trip(driver, **fields):
+    details = dict(
         current_location=Point(36.82, -1.29),
         pickup_location=Point(36.82, -1.29),
         drop_off_location=Point(39.66, -4.04),
@@ -30,6 +34,16 @@ def make_trip(driver):
         pickup_time=timezone.now(),
         drop_off_time=timezone.now() + timezone.timedelta(hours=8),
     )
+    return Trips.objects.create(driver=driver, **{**details, **fields})
+
+
+def make_country(code='KE', name='Kenya'):
+    return Country.objects.create(code=code, code3=code + 'X', name=name, population=1)
+
+
+def make_vehicle(country, **fields):
+    details = dict(registration_number='KDA 123A', make='Scania', model='R450', vehicle_type='tractor')
+    return Vehicle.objects.create(registration_country=country, **{**details, **fields})
 
 
 class SignupTests(APITestCase):
@@ -98,45 +112,19 @@ class LoginTests(APITestCase):
         self.assertNotIn('token', response.data)
 
 
-class ProfileTests(APITestCase):
-    url = '/api/profile/'
-
+class LoggedInTestCase(APITestCase):
     def log_in(self, user):
-        token = Token.objects.create(user=user)
+        token, _ = Token.objects.get_or_create(user=user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+
+
+class ProfileTests(LoggedInTestCase):
+    url = '/api/profile/'
 
     def test_needs_a_valid_token(self):
         self.assertEqual(self.client.get(self.url).status_code, 401)
         self.client.credentials(HTTP_AUTHORIZATION='Token made-up')
         self.assertEqual(self.client.get(self.url).status_code, 401)
-
-    def test_shows_only_my_own_trips(self):
-        me, someone_else = make_driver('me'), make_driver('other')
-        my_trip = make_trip(me)
-        make_trip(someone_else)
-        self.log_in(me.user)
-        response = self.client.get(self.url)
-        self.assertEqual(response.data['username'], 'me')
-        self.assertEqual([trip['id'] for trip in response.data['trips']], [my_trip.id])
-
-    def test_trip_has_what_the_map_and_trip_list_need(self):
-        driver = make_driver('me')
-        make_trip(driver)
-        self.log_in(driver.user)
-        trip = self.client.get(self.url).json()['trips'][0]
-        self.assertEqual(trip['current_location'], {'lat': -1.29, 'lng': 36.82})
-        self.assertEqual(trip['pickup_location'], {'lat': -1.29, 'lng': 36.82})
-        self.assertEqual(trip['drop_off_location'], {'lat': -4.04, 'lng': 39.66})
-        for field in ('estimated_distance_miles', 'estimated_duration_hours', 'fuel_stops_required'):
-            self.assertIsNone(trip[field])
-
-    def test_driver_cannot_change_their_trips(self):
-        driver = make_driver('me')
-        trip = make_trip(driver)
-        self.log_in(driver.user)
-        self.client.put(self.url, {'trips': [{'id': trip.id, 'estimated_distance_miles': 1}]}, format='json')
-        trip.refresh_from_db()
-        self.assertIsNone(trip.estimated_distance_miles)
 
     def test_driver_can_update_their_city(self):
         driver = make_driver('me')
@@ -190,6 +178,134 @@ class ProfileTests(APITestCase):
         self.client.put(self.url, {'role': 'admin', 'is_staff': True}, format='json')
         driver.user.refresh_from_db()
         self.assertFalse(driver.user.is_staff)
+
+
+class TripTests(LoggedInTestCase):
+    url = '/api/trips/'
+
+    def details_url(self, trip):
+        return f'{self.url}{trip.id}/'
+
+    def test_both_pages_need_a_login(self):
+        trip = make_trip(make_driver('me'))
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.assertEqual(self.client.get(self.details_url(trip)).status_code, 401)
+
+    def test_list_has_trips_i_drive_or_co_drive_newest_first(self):
+        me, other = make_driver('me'), make_driver('other')
+        old = make_trip(me, pickup_time=timezone.now() - timezone.timedelta(days=3))
+        shared = make_trip(other, co_driver=me)
+        make_trip(other)
+        self.log_in(me.user)
+        self.assertEqual([trip['id'] for trip in self.client.get(self.url).data], [shared.id, old.id])
+
+    def test_other_peoples_trips_cannot_be_opened(self):
+        me, other = make_driver('me'), make_driver('other')
+        co_driver, trip = make_driver('codriver'), make_trip(other)
+        self.log_in(me.user)
+        self.assertEqual(self.client.get(self.details_url(trip)).status_code, 404)
+        trip.co_driver = co_driver
+        trip.save()
+        self.log_in(co_driver.user)
+        self.assertEqual(self.client.get(self.details_url(trip)).status_code, 200)
+
+    def test_user_without_a_driver_profile_sees_no_trips(self):
+        make_trip(Driver.objects.create(firstname='No', lastname='Account', email='a@example.com'))
+        self.log_in(User.objects.create_user('newbie', password=PASSWORD))
+        self.assertEqual(self.client.get(self.url).data, [])
+
+    def test_trips_cannot_be_changed_here(self):
+        me = make_driver('me')
+        trip = make_trip(me)
+        self.log_in(me.user)
+        for method in ('put', 'patch', 'post', 'delete'):
+            with self.subTest(method=method):
+                self.assertEqual(getattr(self.client, method)(self.details_url(trip), {}).status_code, 405)
+
+    def test_details_have_everything(self):
+        kenya = make_country()
+        me, mate = make_driver('me'), make_driver('mate')
+        mate.licence_number, mate.licence_country = 'DL-77', kenya
+        mate.licence_expiry = timezone.localdate() - timezone.timedelta(days=1)
+        mate.save()
+        trip = make_trip(
+            me, co_driver=mate, status='in_progress',
+            vehicle=make_vehicle(kenya, registration_expiry=timezone.localdate() + timezone.timedelta(days=200)),
+            client=Client.objects.create(company_name='Tea Exports', phone='123'),
+        )
+        Cargo.objects.create(trip=trip, description='Tea', quantity=40, weight_kg=2000)
+        self.log_in(me.user)
+        data = self.client.get(self.details_url(trip)).json()
+        self.assertEqual(data['status'], 'in_progress')
+        self.assertEqual(data['vehicle']['registration_number'], 'KDA 123A')
+        self.assertEqual(data['vehicle']['registration_country'], 'Kenya')
+        self.assertEqual(data['vehicle']['vehicle_type'], 'Tractor unit')
+        self.assertEqual(data['vehicle']['registration_expiry']['status'], 'valid')
+        self.assertIsNone(data['vehicle']['insurance_expiry'])
+        self.assertEqual(data['driver']['name'], 'Asha Test')
+        self.assertIsNone(data['driver']['licence_country'])
+        self.assertEqual(data['co_driver']['licence_country'], 'Kenya')
+        self.assertEqual(data['co_driver']['licence_expiry']['status'], 'expired')
+        self.assertEqual(data['client']['company_name'], 'Tea Exports')
+        self.assertEqual([(c['description'], c['quantity'], c['weight_kg']) for c in data['cargo']], [('Tea', 40, 2000)])
+
+    def test_details_of_a_trip_with_nothing_filled_in(self):
+        me = make_driver('me')
+        self.log_in(me.user)
+        data = self.client.get(self.details_url(make_trip(me))).json()
+        for field in ('vehicle', 'co_driver', 'client', 'estimated_distance_miles'):
+            self.assertIsNone(data[field])
+        self.assertEqual(data['cargo'], [])
+        self.assertEqual(data['drop_off_location'], {'lat': -4.04, 'lng': 39.66, 'place': None})
+
+    def test_locations_use_the_nearest_town(self):
+        kenya = make_country()
+        for name, lng, lat in (('Mombasa', 39.66, -4.05), ('Likoni', 39.70, -4.30), ('Nairobi', 36.82, -1.28)):
+            City.objects.create(name=name, country=kenya, location=Point(lng, lat), population=1000)
+        me = make_driver('me')
+        make_trip(me)
+        self.log_in(me.user)
+        trip = self.client.get(self.url).data[0]
+        self.assertEqual(trip['pickup_location']['place'], 'Nairobi')
+        self.assertEqual(trip['drop_off_location']['place'], 'Mombasa')
+
+
+class ComplianceTests(TestCase):
+    def test_expiry_status(self):
+        for days, status in ((-1, 'expired'), (0, 'expires_soon'), (30, 'expires_soon'), (31, 'valid')):
+            with self.subTest(days=days):
+                expiry = timezone.localdate() + timezone.timedelta(days=days)
+                self.assertEqual(ExpiryField().to_representation(expiry)['status'], status)
+
+    def test_registration_is_unique_within_a_country_only(self):
+        kenya = make_country()
+        make_vehicle(kenya)
+        make_vehicle(make_country('UG', 'Uganda'))
+        with self.assertRaises(IntegrityError):
+            make_vehicle(kenya, registration_number=' kda  123a')
+
+    def test_a_vehicle_with_trips_cannot_be_deleted(self):
+        vehicle = make_vehicle(make_country())
+        make_trip(make_driver('me'), vehicle=vehicle)
+        with self.assertRaises(ProtectedError):
+            vehicle.delete()
+
+    def test_driver_and_co_driver_must_differ(self):
+        me = make_driver('me')
+        with self.assertRaises(ValidationError):
+            make_trip(me, co_driver=me).full_clean()
+
+
+class AdminTests(TestCase):
+    def test_every_page_for_entering_trip_details_opens(self):
+        self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
+        trip = make_trip(make_driver('me'))
+        pages = [f'/admin/myapp/trips/{trip.id}/change/']
+        for name in ('trips', 'vehicle', 'client', 'driver'):
+            pages += [f'/admin/myapp/{name}/', f'/admin/myapp/{name}/add/']
+        for page in pages:
+            with self.subTest(page=page):
+                self.assertEqual(self.client.get(page).status_code, 200)
 
 
 class RedirectTests(TestCase):

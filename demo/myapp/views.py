@@ -6,6 +6,8 @@ from django.views import View
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 
 # DRF Imports
 from rest_framework.decorators import api_view, permission_classes
@@ -14,9 +16,11 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework import status
 
-from .models import Driver
+from .models import Driver, Trips
 from .forms import SignUpForm
-from .serializers import DriverSerializer, SignUpSerializer, LoginSerializer
+from .serializers import (
+    DriverSerializer, LoginSerializer, SignUpSerializer, TripDetailsSerializer, TripSerializer,
+)
 # --- Basic Website Views ---
 
 def home(request):
@@ -116,10 +120,31 @@ def api_driver_profile(request):
             'firstname': user.first_name,
             'lastname': user.last_name,
             'email': user.email,
-            'trips': [],
             'role': 'admin' if user.is_staff else 'user',
         })
     return Response(DriverSerializer(driver).data)
+
+
+def trips_for(user):
+    """Only the trips this person drives or co-drives. Every trip page must start from here."""
+    return Trips.objects.filter(Q(driver__user=user) | Q(co_driver__user=user))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def api_trips(request):
+    trips = trips_for(request.user).select_related('vehicle').order_by('-pickup_time')
+    return Response(TripSerializer(trips, many=True).data)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def api_trip_details(request, trip_id):
+    # Someone else's trip gives the same "not found" as one that doesn't exist
+    trips = trips_for(request.user).select_related(
+        'vehicle__registration_country', 'driver__licence_country', 'co_driver__licence_country', 'client',
+    )
+    return Response(TripDetailsSerializer(get_object_or_404(trips, id=trip_id)).data)
 
 
 @api_view(['POST'])

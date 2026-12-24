@@ -6,42 +6,117 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.validators import UniqueValidator
-from .models import Driver, Trips, Countries
+from .models import Cargo, Client, Driver, Trips, Vehicle
+from .places import nearest_place
+
+EXPIRES_SOON_DAYS = 30
 
 
 class MapPointField(serializers.Field):
-    """Turns a stored point into the {lat, lng} shape the React map uses."""
+    """Turns a stored point into {lat, lng, place}: the shape the React map uses, plus the nearest town."""
 
     def to_representation(self, point):
         # PostGIS keeps longitude in x and latitude in y
-        return {'lat': point.y, 'lng': point.x}
+        return {'lat': point.y, 'lng': point.x, 'place': nearest_place(point)}
+
+
+class ExpiryField(serializers.Field):
+    """A document's expiry date, plus whether it is valid, expires soon or has expired."""
+
+    def to_representation(self, expiry):
+        days_left = (expiry - timezone.localdate()).days
+        if days_left < 0:
+            status = 'expired'
+        elif days_left <= EXPIRES_SOON_DAYS:
+            status = 'expires_soon'
+        else:
+            status = 'valid'
+        return {'date': expiry.isoformat(), 'status': status}
+
+
+class VehicleSerializer(serializers.ModelSerializer):
+    registration_country = serializers.CharField(source='registration_country.name')
+    vehicle_type = serializers.CharField(source='get_vehicle_type_display')
+    registration_expiry = ExpiryField()
+    insurance_expiry = ExpiryField()
+    inspection_expiry = ExpiryField()
+
+    class Meta:
+        model = Vehicle
+        fields = [
+            'registration_number', 'registration_country', 'make', 'model', 'year', 'vehicle_type',
+            'capacity_kg', 'registration_expiry', 'insurance_expiry', 'inspection_expiry',
+        ]
+
+
+class ClientSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Client
+        fields = ['company_name', 'contact_person', 'phone', 'email']
+
+
+class CargoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Cargo
+        fields = ['id', 'description', 'quantity', 'weight_kg', 'notes']
+
+
+class TripDriverSerializer(serializers.ModelSerializer):
+    """What the people on a trip can see about each other."""
+    name = serializers.SerializerMethodField()
+    licence_country = serializers.CharField(source='licence_country.name', default=None)
+    licence_expiry = ExpiryField()
+
+    class Meta:
+        model = Driver
+        fields = ['name', 'phone', 'licence_number', 'licence_country', 'licence_expiry']
+
+    def get_name(self, driver):
+        return f'{driver.firstname} {driver.lastname}'
 
 
 class TripSerializer(serializers.ModelSerializer):
-    current_location = MapPointField(read_only=True)
-    pickup_location = MapPointField(read_only=True)
-    drop_off_location = MapPointField(read_only=True)
+    """One line in the trip list."""
+    pickup_location = MapPointField()
+    drop_off_location = MapPointField()
+    vehicle = serializers.CharField(source='vehicle.registration_number', default=None)
 
     class Meta:
         model = Trips
         fields = [
-            'id', 'current_location', 'pickup_location', 'drop_off_location',
-            'pickup_time', 'drop_off_time', 'estimated_distance_miles',
-            'estimated_duration_hours', 'fuel_stops_required',
+            'id', 'status', 'pickup_location', 'drop_off_location',
+            'pickup_time', 'drop_off_time', 'vehicle',
         ]
+        read_only_fields = fields
+
+
+class TripDetailsSerializer(TripSerializer):
+    """Everything about one trip."""
+    current_location = MapPointField()
+    vehicle = VehicleSerializer()
+    driver = TripDriverSerializer()
+    co_driver = TripDriverSerializer()
+    client = ClientSerializer()
+    cargo = CargoSerializer(many=True)
+
+    class Meta(TripSerializer.Meta):
+        fields = TripSerializer.Meta.fields + [
+            'current_location', 'estimated_distance_miles', 'estimated_duration_hours',
+            'fuel_stops_required', 'driver', 'co_driver', 'client', 'cargo',
+        ]
+        read_only_fields = fields
 
 class DriverSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
     role = serializers.SerializerMethodField()
-    trips = TripSerializer(many=True, read_only=True)
 
     class Meta:
         model = Driver
         fields = [
             'id', 'username', 'firstname', 'lastname', 'email', 
-            'phone', 'city', 'state', 'trips',
-            'role'
+            'phone', 'city', 'state', 'role'
         ]
     def get_role(self, obj):
        if obj.user.is_staff:
