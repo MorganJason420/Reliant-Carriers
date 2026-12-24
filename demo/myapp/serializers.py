@@ -10,12 +10,25 @@ from rest_framework.validators import UniqueValidator
 from .models import Driver, Trips, Countries
 
 
+class MapPointField(serializers.Field):
+    """Turns a stored point into the {lat, lng} shape the React map uses."""
+
+    def to_representation(self, point):
+        # PostGIS keeps longitude in x and latitude in y
+        return {'lat': point.y, 'lng': point.x}
+
+
 class TripSerializer(serializers.ModelSerializer):
+    current_location = MapPointField(read_only=True)
+    pickup_location = MapPointField(read_only=True)
+    drop_off_location = MapPointField(read_only=True)
+
     class Meta:
         model = Trips
         fields = [
-            'id', 'pickup_location', 'drop_off_location', 
-            'pickup_time', 'drop_off_time', 'estimated_distance_miles'
+            'id', 'current_location', 'pickup_location', 'drop_off_location',
+            'pickup_time', 'drop_off_time', 'estimated_distance_miles',
+            'estimated_duration_hours', 'fuel_stops_required',
         ]
 
 class DriverSerializer(serializers.ModelSerializer):

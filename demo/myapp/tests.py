@@ -119,6 +119,25 @@ class ProfileTests(APITestCase):
         self.assertEqual(response.data['username'], 'me')
         self.assertEqual([trip['id'] for trip in response.data['trips']], [my_trip.id])
 
+    def test_trip_has_what_the_map_and_trip_list_need(self):
+        driver = make_driver('me')
+        make_trip(driver)
+        self.log_in(driver.user)
+        trip = self.client.get(self.url).json()['trips'][0]
+        self.assertEqual(trip['current_location'], {'lat': -1.29, 'lng': 36.82})
+        self.assertEqual(trip['pickup_location'], {'lat': -1.29, 'lng': 36.82})
+        self.assertEqual(trip['drop_off_location'], {'lat': -4.04, 'lng': 39.66})
+        for field in ('estimated_distance_miles', 'estimated_duration_hours', 'fuel_stops_required'):
+            self.assertIsNone(trip[field])
+
+    def test_driver_cannot_change_their_trips(self):
+        driver = make_driver('me')
+        trip = make_trip(driver)
+        self.log_in(driver.user)
+        self.client.put(self.url, {'trips': [{'id': trip.id, 'estimated_distance_miles': 1}]}, format='json')
+        trip.refresh_from_db()
+        self.assertIsNone(trip.estimated_distance_miles)
+
     def test_driver_can_update_their_city(self):
         driver = make_driver('me')
         self.log_in(driver.user)
