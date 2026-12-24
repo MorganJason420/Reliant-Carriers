@@ -174,6 +174,30 @@ class Vehicle(models.Model):
         return f"{self.registration_number} ({self.make} {self.model})"
 
 
+class VehicleCheck(models.Model):
+    """What an official register said about a truck at one moment (see compliance.py). Never edited later."""
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='checks')
+    # Copied from the truck, so a check stops counting if its number or country is corrected
+    registration_number = models.CharField(max_length=20)
+    registration_country = models.ForeignKey(Country, on_delete=models.PROTECT, related_name='+')
+    register = models.CharField(max_length=100)
+    checked_at = models.DateTimeField(default=now)
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    found = models.BooleanField()
+    truck = models.CharField(max_length=100, blank=True, help_text="Make and model in the register")
+    # Empty when the register doesn't say
+    inspection_expiry = models.DateField(null=True, blank=True)
+    tachograph_expiry = models.DateField(null=True, blank=True)
+    insured = models.BooleanField(null=True, blank=True)
+    exported = models.BooleanField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['checked_at', 'id']
+
+    def __str__(self):
+        return f"{self.registration_number} checked with {self.register} on {self.checked_at:%d %b %Y}"
+
+
 class Client(models.Model):
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='clients')
     company_name = models.CharField(max_length=100, help_text="The client's own name")

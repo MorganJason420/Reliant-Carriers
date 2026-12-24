@@ -33,6 +33,7 @@ urlpatterns = [
     path('api/office/overview/', office.api_overview, name='api_overview'),
     path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),
     path('api/office/vehicles/<int:record_id>/', office.api_vehicle, name='api_vehicle'),
+    path('api/office/vehicles/<int:record_id>/check/', office.api_vehicle_check, name='api_vehicle_check'),
     path('api/office/clients/', office.api_clients, name='api_clients'),
     path('api/office/clients/<int:record_id>/', office.api_client, name='api_client'),
     path('api/office/drivers/', office.api_drivers, name='api_drivers'),

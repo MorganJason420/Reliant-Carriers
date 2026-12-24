@@ -1,18 +1,21 @@
 """Pages for owners and dispatchers: trucks, clients, drivers and trips, for their own company only."""
 import math
+from dataclasses import asdict
 from datetime import timedelta
 
 from cities.models import City, Country
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import F, Prefetch, Q
 from django.db.models.functions import Least
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
-from .models import Cargo, Client, Driver, Membership, Trips, Vehicle
+from .compliance import RegisterUnavailable, can_check, look_up
+from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
 from .permissions import IsOffice
 from .serializers import EXPIRES_SOON_DAYS, ExpiryField, MapPointField, TripSerializer
 
@@ -54,17 +57,37 @@ class WithExpiries(serializers.ModelSerializer):
         }
 
 
+class VehicleCheckSerializer(WithExpiries):
+    class Meta:
+        model = VehicleCheck
+        expiry_fields = ['inspection_expiry', 'tachograph_expiry']
+        fields = ['register', 'checked_at', 'found', 'truck', 'insured', 'exported', *expiry_fields]
+
+
 class FleetSerializer(WithExpiries):
     registration_country = CountryCodeField()
     country_name = serializers.CharField(source='registration_country.name', read_only=True)
+    can_check = serializers.SerializerMethodField()
+    last_check = serializers.SerializerMethodField()
 
     class Meta:
         model = Vehicle
         expiry_fields = ['registration_expiry', 'insurance_expiry', 'inspection_expiry']
         fields = [
             'id', 'registration_number', 'registration_country', 'country_name', 'make', 'model', 'year',
-            'vehicle_type', 'capacity_kg', *expiry_fields,
+            'vehicle_type', 'capacity_kg', 'can_check', 'last_check', *expiry_fields,
         ]
+
+    def get_can_check(self, truck):
+        return can_check(truck.registration_country.code)
+
+    def get_last_check(self, truck):
+        # The list page loads these for every truck at once
+        checks = truck.latest_checks if hasattr(truck, 'latest_checks') else truck.checks.order_by('-checked_at', '-id')[:1]
+        for check in checks:
+            if (check.registration_number, check.registration_country_id) == (truck.registration_number, truck.registration_country_id):
+                return VehicleCheckSerializer(check).data
+        return None
 
     def validate_year(self, year):
         if year and not 1950 <= year <= timezone.localdate().year + 1:
@@ -259,9 +282,10 @@ def change(request, records, serializer_class, record_id):
 def api_vehicles(request):
     # The truck whose paperwork runs out first is at the top. Least() skips empty dates.
     first_expiry = Least('registration_expiry', 'insurance_expiry', 'inspection_expiry')
-    trucks = company_of(request).vehicles.select_related('registration_country').order_by(
-        first_expiry.asc(nulls_last=True), 'registration_number',
-    )
+    latest = VehicleCheck.objects.order_by('vehicle', '-checked_at', '-id').distinct('vehicle')
+    trucks = company_of(request).vehicles.select_related('registration_country').prefetch_related(
+        Prefetch('checks', queryset=latest, to_attr='latest_checks'),
+    ).order_by(first_expiry.asc(nulls_last=True), 'registration_number')
     return list_or_add(request, trucks, FleetSerializer)
 
 
@@ -269,6 +293,29 @@ def api_vehicles(request):
 @permission_classes([IsOffice])
 def api_vehicle(request, record_id):
     return change(request, company_of(request).vehicles.all(), FleetSerializer, record_id)
+
+
+class RegisterProblem(APIException):
+    status_code = 503
+
+
+@api_view(['POST'])
+@permission_classes([IsOffice])
+def api_vehicle_check(request, record_id):
+    """Asks the official register about a truck and saves the answer. The truck itself is not changed."""
+    truck = get_object_or_404(company_of(request).vehicles.select_related('registration_country'), id=record_id)
+    country = truck.registration_country
+    if not can_check(country.code):
+        raise serializers.ValidationError({'detail': f'Trucks registered in {country.name} cannot be checked yet.'})
+    try:
+        register, record = look_up(country.code, truck.registration_number)
+    except RegisterUnavailable as problem:
+        raise RegisterProblem(str(problem))
+    truck.checks.create(
+        register=register, checked_by=request.user, found=record is not None, **(asdict(record) if record else {}),
+        registration_number=truck.registration_number, registration_country=country,
+    )
+    return Response(FleetSerializer(truck).data, status=201)
 
 
 @api_view(['GET', 'POST'])

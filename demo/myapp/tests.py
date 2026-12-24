@@ -1,5 +1,8 @@
+import io
+import json
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from cities.models import City, Country
 from django.conf import settings
@@ -714,6 +717,7 @@ class CompanySeparationTests(LoggedInTestCase):
             ('post', f'/api/trips/{trip}/duty/'), ('post', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/office/trips/{trip}/'), ('patch', f'/api/office/trips/{trip}/'),
             ('patch', f'/api/office/vehicles/{self.their_truck.id}/'),
+            ('post', f'/api/office/vehicles/{self.their_truck.id}/check/'),
             ('patch', f'/api/office/drivers/{self.their_driver.id}/'),
             ('patch', f'/api/office/clients/{their_client.id}/'),
             ('patch', f'/api/team/{member}/'), ('delete', f'/api/team/invites/{invite}/'),
@@ -814,6 +818,71 @@ class OfficeTests(LoggedInTestCase):
         )
         numbers = [truck['registration_number'] for truck in self.send('get', 'vehicles').data]
         self.assertEqual(numbers, ['EXPIRED', 'LATER', 'NONE'])
+
+    # Official register checks. The register is always pretend here, so tests need no internet.
+
+    def dutch_truck(self, **fields):
+        return make_vehicle(make_country('NL', 'Netherlands', 'EUR'), registration_number='12-abc-3', **fields)
+
+    def check(self, truck, answer=None, error=None):
+        with patch('myapp.compliance.urlopen', side_effect=error) as opened:
+            opened.return_value.__enter__.return_value = io.StringIO(answer or '')
+            response = self.send('post', f'vehicles/{truck.id}/check')
+        self.asked = opened.call_args and opened.call_args.args[0]
+        return response
+
+    rdw = json.dumps([{
+        'kenteken': '12ABC3', 'merk': 'SCANIA', 'handelsbenaming': 'S650', 'vervaldatum_apk': '20200517',
+        'vervaldatum_tachograaf': '20990820', 'wam_verzekerd': 'Nee', 'export_indicator': 'Nee',
+    }])
+
+    def test_a_check_saves_the_answer_without_changing_the_truck(self):
+        truck = self.dutch_truck(inspection_expiry='2030-01-01')
+        response = self.check(truck, self.rdw)
+        self.assertEqual(response.status_code, 201)
+        # Only the registration number leaves the app
+        self.assertEqual(self.asked, 'https://opendata.rdw.nl/resource/m9d7-ebf2.json?kenteken=12ABC3')
+        check = response.data['last_check']
+        self.assertEqual((check['found'], check['truck'], check['insured'], check['exported']), (True, 'SCANIA S650', False, False))
+        self.assertEqual(check['expiries']['inspection_expiry'], {'date': '2020-05-17', 'status': 'expired'})
+        self.assertEqual(check['expiries']['tachograph_expiry']['status'], 'valid')
+        self.assertEqual(response.data['inspection_expiry'], '2030-01-01')
+        self.assertEqual(truck.checks.get().checked_by.username, 'office')
+
+    def test_the_list_shows_the_latest_check_until_the_number_changes(self):
+        truck = self.dutch_truck()
+        self.check(truck, self.rdw)
+        self.check(truck, '[]')
+        for number in ('A', 'B', 'C'):
+            make_vehicle(truck.registration_country, registration_number=number, inspection_expiry='2030-01-01')
+        # The login, role, company, trucks, and one for all their checks: never one for each truck
+        with self.assertNumQueries(5):
+            listed = self.send('get', 'vehicles').data[-1]
+        self.assertEqual((listed['can_check'], listed['last_check']['found']), (True, False))
+        self.assertEqual(truck.checks.count(), 2)
+        self.assertIsNone(self.send('patch', f'vehicles/{truck.id}', registration_number='99-ZZZ-9').data['last_check'])
+
+    def test_missing_details_stay_unknown(self):
+        check = self.check(self.dutch_truck(), '[{"kenteken": "12ABC3", "wam_verzekerd": "N.v.t."}]').data['last_check']
+        self.assertEqual((check['insured'], check['exported'], check['inspection_expiry']), (None, None, None))
+
+    def test_a_register_problem_saves_nothing(self):
+        truck = self.dutch_truck()
+        busy = HTTPError('https://opendata.rdw.nl', 429, 'Too many', None, None)
+        for answer, error in (
+            (None, busy), (None, TimeoutError()), ('<html>', None), ('{"message": "x"}', None),
+            ('[{"vervaldatum_apk": "soon"}]', None),
+        ):
+            with self.subTest(answer=answer, error=error):
+                response = self.check(truck, answer, error)
+                self.assertEqual(response.status_code, 503)
+                self.assertIn('register', response.data['detail'])
+        self.assertFalse(truck.checks.exists())
+
+    def test_other_countries_cannot_be_checked_yet(self):
+        response = self.check(make_vehicle(self.kenya))
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(self.asked)
 
     # Clients and drivers
 
