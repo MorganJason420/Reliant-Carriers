@@ -1,5 +1,4 @@
 html{
-    height: 150%;
     font-family: Arial, Helvetica, sans-serif;
     min-height: 100%;
     background-color: #f4f4f4;
@@ -51,7 +50,7 @@ html{
 .nav-links {
     display: flex;
     position: relative;
-    left: 500px;
+    margin-left: auto; /* pushes the links to the right edge at any screen width */
     top: 45px;
 }
 
@@ -983,4 +982,125 @@ label {
     width: 88%;
     object-fit: cover;
     height: 500px;
+}
+
+/* Browsers don't pass the page font to form boxes unless told to */
+input {
+    font-family: "Space Grotesk", sans-serif;
+}
+
+/* NAVBAR ON PHONES AND SMALL TABLETS: links go on their own row */
+@media (max-width: 900px) {
+    .navbar {
+        flex-wrap: wrap;
+    }
+    .navbar .logo {
+        width: 65px;
+        left: 0;
+    }
+    .navbar .nav-links {
+        flex-wrap: wrap;
+        width: 100%;
+        margin-left: 0;
+    }
+    .navbar .nav-links a {
+        padding: 10px 20px 10px 0;
+    }
+}
+
+/* ABOUT AND CONTACT PAGES */
+.info-page {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 50px;
+    margin: 90px 10px 0;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 18px;
+    font-weight: 400;
+    line-height: 1.5;
+}
+.info-image {
+    flex: 1 1 380px;
+    min-width: 0;
+    height: 540px;
+    object-fit: cover;
+}
+.info-text {
+    flex: 1 1 380px;
+    min-width: 0;
+}
+.info-title {
+    margin: 0 0 20px;
+    font-family: "Sora", sans-serif;
+    font-size: clamp(40px, 5vw, 64px);
+    font-weight: 700;
+    line-height: 1.15;
+}
+.info-subtitle {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 400;
+}
+.contact-list {
+    margin: 40px 0 0;
+}
+.contact-list > div {
+    display: flex;
+    gap: 20px;
+    padding: 18px 0;
+    border-top: 1px solid #333;
+}
+.contact-list dt {
+    width: 90px;
+}
+.contact-list dd {
+    margin: 0;
+}
+.contact-list a {
+    color: inherit;
+}
+
+/* FOOTER */
+.footer-container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 40px;
+    margin-top: 120px;
+    padding: 50px 60px;
+    background-color: black;
+    color: #f4f4f4;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 16px;
+    font-weight: 300;
+}
+.footer-container > div {
+    flex: 1 1 220px;
+}
+.footer-container h2,
+.footer-container h3 {
+    margin: 0 0 15px;
+    font-family: "Sora", sans-serif;
+    font-weight: 700;
+}
+.footer-container h2 {
+    font-size: 24px;
+}
+.footer-container h3 {
+    font-size: 18px;
+}
+.footer-container a {
+    color: inherit;
+}
+.footer-container .footer-button {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 13px 28px;
+    background-color: #f4f4f4;
+    color: black;
+    font-family: "Sora", sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    text-decoration: none;
 }

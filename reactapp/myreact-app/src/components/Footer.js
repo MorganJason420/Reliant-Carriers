@@ -1,22 +1,26 @@
+import { Link } from 'react-router-dom';
+import '../components.css';
+import { contactInfo, emailLink, phoneLink } from '../contactInfo';
+
 function Footer() {
     return(
-        <div className="footer-container">
+        <footer className="footer-container">
             <div className="footer-header">
-                <h1>Reliant Carriers</h1>
-                <p>Reliant Carriers is a trucking logistics.</p>
-                <button>About Us</button>
+                <h2>RELIANT CARRIERS</h2>
+                <p>Reliant Carriers is a trucking logistics company.</p>
+                <Link to="/about" className="footer-button">About Us</Link>
             </div>
             <div className="footer-body">
-                <h2>Office Info</h2>
-                <p>+254 116026060</p>
-                <p>info@reliantcarriers.com</p>
-                <p>Nairobi, Kenya</p>
+                <h3>Office Info</h3>
+                <p><a href={phoneLink}>{contactInfo.phone}</a></p>
+                <p><a href={emailLink}>{contactInfo.email}</a></p>
+                <p>{contactInfo.location}</p>
             </div>
             <div className="footer-bottom">
                 <h3>Newsletter</h3>
-                <p>Subscribe to our newsletter to get to our latest updates and news</p>
+                <p>Subscribe to our newsletter to get our latest updates and news</p>
             </div>
-        </div>
+        </footer>
     )
 }
 export default Footer;
