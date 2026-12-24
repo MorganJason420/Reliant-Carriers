@@ -1,5 +1,7 @@
 from django.contrib import admin
-from .models import Cargo, Client, Driver, DutyChange, Trips, Countries, Vehicle
+from .models import (
+    Cargo, Client, Company, Countries, Driver, DutyChange, FillUp, Membership, Trips, Vehicle,
+)
 from leaflet.admin import LeafletGeoAdmin
 from cities.models import Country, Region, City, Subregion, District
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -12,9 +14,9 @@ class CargoInline(admin.TabularInline):
     extra = 1
 
 class TripsAdmin(LeafletGeoAdmin):
-    list_display = ('id', 'status', 'driver', 'co_driver', 'vehicle', 'client', 'pickup_time')
-    list_filter = ('status',)
-    list_select_related = ('driver', 'co_driver', 'vehicle', 'client')
+    list_display = ('id', 'company', 'status', 'driver', 'co_driver', 'vehicle', 'client', 'pickup_time')
+    list_filter = ('status', 'company')
+    list_select_related = ('company', 'driver', 'co_driver', 'vehicle', 'client')
     inlines = (CargoInline,)
 admin.site.register(Trips, TripsAdmin)
 
@@ -26,16 +28,25 @@ class DutyChangeAdmin(LeafletGeoAdmin):
     date_hierarchy = 'started_at'
 admin.site.register(DutyChange, DutyChangeAdmin)
 
+class FillUpAdmin(LeafletGeoAdmin):
+    list_display = ('filled_at', 'vehicle', 'litres', 'odometer_km', 'cost', 'currency', 'full_tank', 'place', 'trip')
+    list_filter = ('full_tank', 'currency')
+    search_fields = ('vehicle__registration_number',)
+    list_select_related = ('vehicle', 'trip')
+admin.site.register(FillUp, FillUpAdmin)
+
 class VehicleAdmin(admin.ModelAdmin):
     list_display = (
-        'registration_number', 'registration_country', 'make', 'model',
+        'registration_number', 'company', 'registration_country', 'make', 'model',
         'registration_expiry', 'insurance_expiry', 'inspection_expiry',
     )
+    list_filter = ('company',)
     search_fields = ('registration_number', 'make', 'model')
 admin.site.register(Vehicle, VehicleAdmin)
 
 class ClientAdmin(admin.ModelAdmin):
-    list_display = ('company_name', 'contact_person', 'phone', 'email')
+    list_display = ('company_name', 'company', 'contact_person', 'phone', 'email')
+    list_filter = ('company',)
     search_fields = ('company_name', 'contact_person')
 admin.site.register(Client, ClientAdmin)
 
@@ -54,9 +65,18 @@ class DriverInline(admin.StackedInline):
     can_delete = False
     verbose_name_plural = 'Driver Profile'
 
+class MembershipInline(admin.StackedInline):
+    model = Membership
+    verbose_name_plural = 'Company and role'
+
 # Define a new User admin
 class UserAdmin(BaseUserAdmin):
-    inlines = (DriverInline,)
+    inlines = (MembershipInline, DriverInline)
+
+class CompanyAdmin(admin.ModelAdmin):
+    list_display = ('name', 'country', 'created_at')
+    search_fields = ('name',)
+admin.site.register(Company, CompanyAdmin)
 
 
 

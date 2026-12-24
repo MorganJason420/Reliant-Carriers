@@ -7,6 +7,7 @@ driver who is using one, but not too high because of one.
 
 USA:    https://www.fmcsa.dot.gov/regulations/hours-service/summary-hours-service-regulations
 Europe: https://transport.ec.europa.eu/transport-modes/road/social-provisions/driving-time-and-rest-periods_en
+Kenya:  Traffic Act (Cap. 403), section 66A
 
 To add a country: write a function like usa() below, then add it to rules_for().
 """
@@ -113,7 +114,21 @@ def europe(periods, now):
     ]
 
 
+def kenya(periods, now):
+    """
+    The 8 hours come from the Traffic Act itself. The hour's rest comes from the 2018 commercial
+    vehicle regulations. Newer ones (Legal Notice 14 of 2026) were annulled by the Senate, and it
+    isn't clear whether the 2018 ones apply again, so the safer answer is to keep the rest.
+    """
+    return [
+        limit('Driving in 24 hours', hours(8), time_in(DRIVING, periods, now - timedelta(days=1))),
+        limit('Driving before a 1-hour rest', hours(4), driving_since_break(periods, hours(1), REST)),
+    ]
+
+
 def rules_for(country_code):
+    if country_code == 'KE':
+        return 'Kenya', kenya
     if country_code == 'US':
         return 'USA', usa
     if country_code in EUROPE:

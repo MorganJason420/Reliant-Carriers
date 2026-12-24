@@ -13,17 +13,29 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .hours import europe, make_periods, rules_for, usa
-from .models import Cargo, Client, Driver, DutyChange, Trips, Vehicle
+from .hours import europe, kenya, make_periods, rules_for, usa
+from .models import (
+    Cargo, Client, Company, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
+)
 from .serializers import ExpiryField
 
 PASSWORD = 'Lorry-Route-88'
 
 
-def make_driver(username, **user_fields):
-    user = User.objects.create_user(username=username, password=PASSWORD, **user_fields)
+def make_company(name='Test Haulage'):
+    return Company.objects.get_or_create(name=name)[0]
+
+
+def make_member(username, role='owner', company=None):
+    user = User.objects.create_user(username=username, password=PASSWORD)
+    Membership.objects.create(user=user, company=company or make_company(), role=role)
+    return user
+
+
+def make_driver(username, company=None):
+    user = make_member(username, 'driver', company)
     return Driver.objects.create(
-        user=user, firstname='Asha', lastname='Test', email=f'{username}@example.com',
+        user=user, company=user.membership.company, firstname='Asha', lastname='Test', email=f'{username}@example.com',
     )
 
 
@@ -36,33 +48,102 @@ def make_trip(driver, **fields):
         pickup_time=timezone.now(),
         drop_off_time=timezone.now() + timezone.timedelta(hours=8),
     )
-    return Trips.objects.create(driver=driver, **{**details, **fields})
+    return Trips.objects.create(driver=driver, company=driver.company, **{**details, **fields})
 
 
-def make_country(code='KE', name='Kenya'):
-    return Country.objects.create(code=code, code3=code + 'X', name=name, population=1)
+def make_country(code='KE', name='Kenya', currency='KES'):
+    return Country.objects.create(code=code, code3=code + 'X', name=name, population=1, currency=currency)
+
+
+def make_town(country, name='Embu', lat=-0.54, lng=37.45, population=1000):
+    return City.objects.create(
+        name=name, name_std=name, slug=f'{name}-{population}', country=country, location=Point(lng, lat),
+        population=population, kind='PPL', timezone='UTC',
+    )
 
 
 def make_vehicle(country, **fields):
-    details = dict(registration_number='KDA 123A', make='Scania', model='R450', vehicle_type='tractor')
+    details = dict(
+        registration_number='KDA 123A', make='Scania', model='R450', vehicle_type='tractor', company=make_company(),
+    )
     return Vehicle.objects.create(registration_country=country, **{**details, **fields})
 
 
 class SignupTests(APITestCase):
     url = '/api/SignupForm/'
 
+    def setUp(self):
+        make_country()
+        self.company = make_company()
+
+    def invite(self, role='driver'):
+        return Invite.make(company=self.company, role=role, name='Asha')
+
     def signup(self, **changes):
+        """Starts a company, unless given an invite."""
         data = {
             'firstname': 'Asha', 'lastname': 'Test', 'email': 'asha@example.com',
             'username': 'asha1', 'password': PASSWORD, 'confirm_password': PASSWORD,
         }
+        if 'invite' not in changes:
+            data.update(company_name='Asha Haulage', company_country='KE')
         return self.client.post(self.url, {**data, **changes}, format='json')
 
-    def test_creates_a_user_with_a_driver_profile(self):
+    def test_someone_new_starts_their_own_company_as_its_owner(self):
         self.assertEqual(self.signup().status_code, 201)
         user = User.objects.get(username='asha1')
-        self.assertEqual(user.driver.firstname, 'Asha')
         self.assertTrue(user.check_password(PASSWORD))
+        self.assertEqual((user.membership.role, user.membership.company.name), ('owner', 'Asha Haulage'))
+        self.assertEqual(user.membership.company.country.code, 'KE')
+        self.assertFalse(Driver.objects.exists())
+
+    def test_the_same_company_name_never_joins_an_existing_company(self):
+        self.signup(company_name=self.company.name)
+        self.assertNotEqual(User.objects.get().membership.company, self.company)
+
+    def test_needs_a_company_or_an_invite(self):
+        for field in ('company_name', 'company_country'):
+            with self.subTest(field=field):
+                self.assertIn(field, self.signup(**{field: ''}).data)
+        self.assertFalse(User.objects.exists())
+
+    def test_an_invited_driver_joins_that_company_with_a_driver_profile(self):
+        _, token = self.invite()
+        # Asking for a better role or another company changes nothing
+        response = self.signup(invite=token, role='owner', company_name='Mine', company_country='KE')
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(username='asha1')
+        self.assertEqual((user.membership.role, user.membership.company), ('driver', self.company))
+        self.assertEqual((user.driver.firstname, user.driver.company), ('Asha', self.company))
+        self.assertEqual(Company.objects.count(), 1)
+
+    def test_an_invited_dispatcher_has_no_driver_profile(self):
+        _, token = self.invite('dispatcher')
+        self.signup(invite=token)
+        self.assertEqual(User.objects.get().membership.role, 'dispatcher')
+        self.assertFalse(Driver.objects.exists())
+
+    def test_an_invite_works_once_and_not_after_a_week(self):
+        _, token = self.invite()
+        self.signup(invite=token)
+        self.assertIn('invite', self.signup(invite=token, username='asha2').data)
+        old, old_token = self.invite()
+        Invite.objects.filter(id=old.id).update(expires_at=timezone.now())
+        self.assertIn('invite', self.signup(invite=old_token, username='asha2').data)
+        self.assertIn('invite', self.signup(invite='made-up', username='asha2').data)
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_a_failed_signup_does_not_use_up_the_invite(self):
+        _, token = self.invite()
+        self.signup(invite=token, password='1', confirm_password='1')
+        self.assertEqual(self.signup(invite=token).status_code, 201)
+
+    def test_checking_an_invite(self):
+        _, token = self.invite('dispatcher')
+        response = self.client.post('/api/invite/', {'invite': token}, format='json')
+        self.assertEqual(response.data, {'company': 'Test Haulage', 'role': 'dispatcher', 'name': 'Asha'})
+        for bad in ({'invite': 'made-up'}, {}):
+            self.assertEqual(self.client.post('/api/invite/', bad, format='json').status_code, 404)
 
     def test_new_users_are_never_admins(self):
         self.signup(is_staff=True, is_superuser=True)
@@ -86,26 +167,38 @@ class SignupTests(APITestCase):
         self.assertFalse(User.objects.exists())
 
     def test_leaves_no_user_behind_if_the_driver_cannot_be_saved(self):
+        _, token = self.invite()
         with patch.object(Driver.objects, 'create', side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):
-                self.signup()
+                self.signup(invite=token)
         self.assertFalse(User.objects.exists())
+        self.assertIsNotNone(Invite.find(token))
 
 
 class LoginTests(APITestCase):
     url = '/api/Login/'
 
-    def test_driver_gets_a_token_and_is_not_staff(self):
-        driver = make_driver('driver1')
-        response = self.client.post(self.url, {'username': 'driver1', 'password': PASSWORD}, format='json')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['token'], Token.objects.get(user=driver.user).key)
-        self.assertFalse(response.data['is_staff'])
+    def log_in(self, username):
+        return self.client.post(self.url, {'username': username, 'password': PASSWORD}, format='json')
 
-    def test_admin_is_marked_as_staff(self):
-        make_driver('boss', is_staff=True)
-        response = self.client.post(self.url, {'username': 'boss', 'password': PASSWORD}, format='json')
-        self.assertTrue(response.data['is_staff'])
+    def test_says_who_logged_in(self):
+        for role in ('owner', 'dispatcher', 'driver'):
+            with self.subTest(role=role):
+                user = make_member(role, role)
+                response = self.log_in(role)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['token'], Token.objects.get(user=user).key)
+                self.assertEqual((response.data['role'], response.data['company']), (role, 'Test Haulage'))
+
+    def test_an_account_without_a_company_cannot_log_in(self):
+        user = User.objects.create_superuser('platform', password=PASSWORD)
+        response = self.log_in('platform')
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('token', response.data)
+        # and can't use an old token either
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {Token.objects.create(user=user).key}')
+        for page in ('/api/profile/', '/api/trips/', '/api/team/'):
+            self.assertEqual(self.client.get(page).status_code, 403)
 
     def test_rejects_a_wrong_password(self):
         make_driver('driver1')
@@ -154,7 +247,9 @@ class ProfileTests(LoggedInTestCase):
         self.assertIsNone(driver.city)
 
     def test_user_without_a_driver_profile_can_view_then_create_one(self):
-        user = User.objects.create_user('newbie', email='newbie@example.com', password=PASSWORD)
+        user = make_member('newbie', 'driver')
+        user.email = 'newbie@example.com'
+        user.save()
         self.log_in(user)
         response = self.client.get(self.url)
         self.assertEqual(response.data['email'], 'newbie@example.com')
@@ -212,8 +307,9 @@ class TripTests(LoggedInTestCase):
         self.assertEqual(self.client.get(self.details_url(trip)).status_code, 200)
 
     def test_user_without_a_driver_profile_sees_no_trips(self):
-        make_trip(Driver.objects.create(firstname='No', lastname='Account', email='a@example.com'))
-        self.log_in(User.objects.create_user('newbie', password=PASSWORD))
+        make_trip(Driver.objects.create(
+            company=make_company(), firstname='No', lastname='Account', email='a@example.com'))
+        self.log_in(make_member('newbie', 'driver'))
         self.assertEqual(self.client.get(self.url).data, [])
 
     def test_trips_cannot_be_changed_here(self):
@@ -233,7 +329,7 @@ class TripTests(LoggedInTestCase):
         trip = make_trip(
             me, co_driver=mate, status='in_progress',
             vehicle=make_vehicle(kenya, registration_expiry=timezone.localdate() + timezone.timedelta(days=200)),
-            client=Client.objects.create(company_name='Tea Exports', phone='123'),
+            client=Client.objects.create(company=me.company, company_name='Tea Exports', phone='123'),
         )
         Cargo.objects.create(trip=trip, description='Tea', quantity=40, weight_kg=2000)
         self.log_in(me.user)
@@ -347,10 +443,10 @@ class DutyLogTests(LoggedInTestCase):
         self.assertEqual(len(data['people'][0]['changes']), 1)
 
     def test_no_hours_for_a_country_without_rules_or_a_trip_without_a_truck(self):
-        self.trip.vehicle = make_vehicle(make_country())
+        self.trip.vehicle = make_vehicle(make_country('UG', 'Uganda'))
         self.trip.save()
         data = self.client.get(self.url).json()
-        self.assertEqual((data['country'], data['hours']), ('Kenya', None))
+        self.assertEqual((data['country'], data['hours']), ('Uganda', None))
         self.trip.vehicle = None
         self.trip.save()
         self.assertIsNone(self.client.get(self.url).json()['country'])
@@ -412,8 +508,436 @@ class HoursRulesTests(TestCase):
         # 84 hours ago is the start of Monday, so the first 8 hours belong to last week
         self.assertEqual(self.left(europe, ('driving', 8), ('off_duty', 20), ('driving', 6), ('off_duty', 58))[3:], [50, 76])
 
+    def test_kenya(self):
+        self.assertEqual(self.left(kenya), [8, 4])
+        # Driving more than 24 hours ago no longer counts
+        self.assertEqual(self.left(kenya, ('driving', 6), ('off_duty', 21), ('driving', 1)), [5, 3])
+        self.assertEqual(self.left(kenya, ('driving', 3), ('off_duty', 0.5), ('driving', 1)), [4, 0])
+        self.assertEqual(self.left(kenya, ('driving', 3), ('on_duty', 1)), [5, 1])
+        self.assertEqual(self.left(kenya, ('driving', 3), ('off_duty', 1)), [5, 4])
+
     def test_which_rules_a_country_uses(self):
-        self.assertEqual([rules_for(code)[0] for code in ('US', 'DE', 'GB', 'KE')], ['USA', 'Europe', 'Europe', None])
+        self.assertEqual(
+            [rules_for(code)[0] for code in ('US', 'DE', 'GB', 'KE', 'UG')],
+            ['USA', 'Europe', 'Europe', 'Kenya', None],
+        )
+
+
+class FuelTests(LoggedInTestCase):
+    def setUp(self):
+        self.me, self.kenya = make_driver('me'), make_country()
+        self.truck = make_vehicle(self.kenya)
+        self.trip = make_trip(self.me, vehicle=self.truck)
+        self.log_in(self.me.user)
+
+    def add(self, volume=100, odometer=1000, trip=None, **extra):
+        data = {'volume': volume, 'odometer': odometer, 'cost': '18000.50', 'currency': 'KES', 'full_tank': True}
+        return self.client.post(self.url(trip), {**data, **extra}, format='json')
+
+    def url(self, trip=None):
+        return f'/api/trips/{(trip or self.trip).id}/fuel/'
+
+    def test_needs_to_be_on_the_trip(self):
+        self.log_in(make_driver('stranger').user)
+        self.assertEqual(self.client.get(self.url()).status_code, 404)
+        self.assertEqual(self.add().status_code, 404)
+        self.client.credentials()
+        self.assertEqual(self.add().status_code, 401)
+        self.assertFalse(FillUp.objects.exists())
+
+    def test_adds_a_fill_up(self):
+        response = self.add(volume='150.25', lat=-1, lng=36, litres=1, vehicle=99)
+        self.assertEqual(response.status_code, 201)
+        saved = FillUp.objects.get()
+        self.assertEqual((saved.vehicle, saved.driver, float(saved.litres)), (self.truck, self.me, 150.25))
+        data = response.json()
+        self.assertEqual(data['units'], {'volume': 'litres', 'distance': 'km'})
+        self.assertEqual((data['total_volume'], data['last_odometer']), (150.25, 1000))
+        self.assertEqual((data['fill_ups'][0]['cost'], data['fill_ups'][0]['added_by']), ('18000.50', 'Asha'))
+        self.assertIsNone(data['consumption'])
+
+    def test_consumption_is_measured_between_full_tanks(self):
+        self.add(200, 1000)
+        self.add(50, 1300, full_tank=False)
+        self.assertIsNone(self.client.get(self.url()).data['consumption'])
+        data = self.add(100, 1500).data  # 150 litres in 500 km. The first 200 were used before.
+        self.assertEqual(data['consumption'], {'value': 30.0, 'unit': 'litres per 100 km', 'distance': 500})
+        # Fuel after the last full tank hasn't been measured yet
+        self.assertEqual(self.add(80, 1600, full_tank=False).data['consumption']['value'], 30.0)
+
+    def test_consumption_starts_from_the_last_full_tank_of_an_earlier_trip(self):
+        self.add(200, 1000)
+        new_trip = make_trip(self.me, vehicle=self.truck)
+        data = self.add(120, 1400, trip=new_trip).data
+        self.assertEqual((data['consumption']['value'], data['total_volume']), (30.0, 120))
+
+    def test_american_trucks_use_gallons_and_miles(self):
+        usa = make_country('US', 'United States', 'USD')
+        trip = make_trip(self.me, vehicle=make_vehicle(usa))
+        self.add(100, 1000, trip=trip, currency='USD')
+        data = self.add('100.5', 1653, trip=trip, currency='USD').json()
+        self.assertEqual(data['units'], {'volume': 'US gallons', 'distance': 'miles'})
+        self.assertEqual([(f['volume'], f['odometer']) for f in data['fill_ups']], [(100, 1000), (100.5, 1653)])
+        self.assertEqual(data['consumption'], {'value': 6.5, 'unit': 'miles per US gallon', 'distance': 653})
+        self.assertAlmostEqual(float(FillUp.objects.first().litres), 378.541, places=3)
+
+    def test_british_trucks_use_litres_and_miles(self):
+        trip = make_trip(self.me, vehicle=make_vehicle(make_country('GB', 'United Kingdom', 'GBP')))
+        self.add(100, 1000, trip=trip, currency='GBP')
+        data = self.add('454.61', 1800, trip=trip, currency='GBP').json()
+        self.assertEqual(data['units'], {'volume': 'litres', 'distance': 'miles'})
+        self.assertEqual(data['consumption']['value'], 8.0)
+
+    def test_currencies_are_never_added_together(self):
+        make_country('UG', 'Uganda', 'UGX')
+        self.add(100, 1000, cost=100)
+        self.add(100, 1200, cost=50)
+        data = self.add(100, 1500, cost=9000, currency='UGX').json()
+        self.assertEqual([(t['currency'], float(t['cost'])) for t in data['total_costs']], [('KES', 150), ('UGX', 9000)])
+        self.assertEqual(data['currency'], 'UGX')
+
+    def test_rejects_mistakes(self):
+        self.add(100, 1000)
+        for field, changes in (
+            ('odometer', {'odometer': 999}), ('odometer', {'odometer': -1}), ('volume', {'volume': 0}),
+            ('volume', {'volume': 5000}), ('volume', {'volume': 'nan'}), ('cost', {'cost': -5}),
+            ('currency', {'currency': 'XXX'}), ('detail', {}),  # {} is the same fill-up again
+        ):
+            with self.subTest(changes=changes):
+                response = self.add(**{'odometer': 1000, **changes})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.data)
+        self.assertEqual(FillUp.objects.count(), 1)
+
+    def test_closed_trips_and_trips_without_a_truck_cannot_get_fuel(self):
+        self.add()
+        self.trip.status = 'completed'
+        self.trip.save()
+        self.assertEqual(self.add(100, 2000).status_code, 400)
+        self.assertFalse(self.client.get(self.url()).data['can_add'])
+        no_truck = make_trip(self.me)
+        self.assertEqual(self.add(trip=no_truck).status_code, 400)
+        self.assertEqual(self.client.get(self.url(no_truck)).status_code, 200)
+        self.assertEqual(FillUp.objects.count(), 1)
+
+
+class TeamTests(LoggedInTestCase):
+    url = '/api/team/'
+
+    def setUp(self):
+        self.owner, self.driver = make_member('boss'), make_driver('me')
+        self.rival = make_member('rival', company=make_company('Rival'))
+        self.log_in(self.owner)
+
+    def member_url(self, user):
+        return f'{self.url}{user.membership.id}/'
+
+    def test_only_owners_can_use_it(self):
+        _, token = Invite.make(company=make_company(), role='driver', name='X')
+        invite = Invite.find(token)
+        for user in (self.driver.user, make_member('office', 'dispatcher')):
+            self.log_in(user)
+            for method, url in (
+                ('get', self.url), ('post', f'{self.url}invites/'),
+                ('delete', f'{self.url}invites/{invite.id}/'), ('patch', self.member_url(self.owner)),
+            ):
+                with self.subTest(role=user.membership.role, method=method):
+                    self.assertEqual(getattr(self.client, method)(url, {}, format='json').status_code, 403)
+
+    def test_shows_only_my_company(self):
+        Invite.make(company=self.rival.membership.company, role='driver', name='Rival driver')
+        data = self.client.get(self.url).data
+        self.assertEqual(data['company'], 'Test Haulage')
+        self.assertEqual({member['username'] for member in data['members']}, {'boss', 'me'})
+        self.assertEqual(data['invites'], [])
+
+    def test_invites_someone_into_my_own_company(self):
+        response = self.client.post(f'{self.url}invites/', {
+            'name': 'Brian', 'role': 'driver', 'company': self.rival.membership.company_id,
+        }, format='json')
+        self.assertEqual(response.status_code, 201)
+        invite = Invite.find(response.data['token'])
+        self.assertEqual((invite.company, invite.role), (make_company(), 'driver'))
+        self.assertNotIn(response.data['token'], str(self.client.get(self.url).data))
+        self.assertEqual(self.client.delete(f'{self.url}invites/{invite.id}/').status_code, 204)
+        self.assertIsNone(Invite.find(response.data['token']))
+
+    def test_rejects_an_unknown_role(self):
+        response = self.client.post(f'{self.url}invites/', {'name': 'B', 'role': 'admin'}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_removing_someone_logs_them_out_and_keeps_their_records(self):
+        make_trip(self.driver)
+        self.log_in(self.driver.user)
+        old_login = self.client._credentials
+        self.log_in(self.owner)
+        self.assertFalse(self.client.patch(self.member_url(self.driver.user), {'is_active': False}).data['is_active'])
+        self.assertEqual(Trips.objects.count(), 1)
+        self.client.credentials(**old_login)
+        self.assertEqual(self.client.get('/api/trips/').status_code, 401)
+        self.client.credentials()
+        details = {'username': 'me', 'password': PASSWORD}
+        self.assertEqual(self.client.post('/api/Login/', details).status_code, 400)
+
+        self.log_in(self.owner)
+        self.client.patch(self.member_url(self.driver.user), {'is_active': True})
+        self.client.credentials()
+        self.assertEqual(self.client.post('/api/Login/', details).status_code, 200)
+
+    def test_cannot_remove_myself_or_a_platform_administrator(self):
+        platform = make_member('platform')
+        platform.is_superuser = True
+        platform.save()
+        for user in (self.owner, platform):
+            self.assertEqual(self.client.patch(self.member_url(user), {'is_active': False}).status_code, 400)
+            user.refresh_from_db()
+            self.assertTrue(user.is_active)
+
+
+class CompanySeparationTests(LoggedInTestCase):
+    """Two companies with the same kinds of data. Nobody may reach across, whatever their role."""
+
+    def setUp(self):
+        self.theirs = make_company('Rival')
+        self.their_driver = make_driver('rival', self.theirs)
+        self.their_truck = make_vehicle(make_country(), company=self.theirs)
+        self.their_trip = make_trip(self.their_driver, vehicle=self.their_truck)
+        _, self.their_invite = Invite.make(company=self.theirs, role='driver', name='X')
+        self.people = [make_member('boss'), make_member('office', 'dispatcher'), make_driver('me').user]
+
+    def test_every_address_hides_the_other_company(self):
+        trip, member = self.their_trip.id, self.their_driver.user.membership.id
+        invite = Invite.find(self.their_invite).id
+        their_client = Client.objects.create(company=self.theirs, company_name='Theirs')
+        attempts = [
+            ('get', f'/api/trips/{trip}/'), ('get', f'/api/trips/{trip}/duty/'), ('get', f'/api/trips/{trip}/fuel/'),
+            ('post', f'/api/trips/{trip}/duty/'), ('post', f'/api/trips/{trip}/fuel/'),
+            ('get', f'/api/office/trips/{trip}/'), ('patch', f'/api/office/trips/{trip}/'),
+            ('patch', f'/api/office/vehicles/{self.their_truck.id}/'),
+            ('patch', f'/api/office/drivers/{self.their_driver.id}/'),
+            ('patch', f'/api/office/clients/{their_client.id}/'),
+            ('patch', f'/api/team/{member}/'), ('delete', f'/api/team/invites/{invite}/'),
+        ]
+        for user in self.people:
+            self.log_in(user)
+            self.assertEqual(self.client.get('/api/trips/').data, [])
+            for name in ('vehicles', 'clients', 'drivers', 'trips'):
+                data = self.client.get(f'/api/office/{name}/').data
+                self.assertNotRegex(str(data), 'rival|KDA|Theirs')
+            for method, url in attempts:
+                with self.subTest(role=user.membership.role, method=method, url=url):
+                    response = getattr(self.client, method)(url, {'status': 'driving', 'is_active': False}, format='json')
+                    self.assertIn(response.status_code, (403, 404))
+        self.assertFalse(DutyChange.objects.exists())
+        self.their_driver.user.refresh_from_db()
+        self.assertTrue(self.their_driver.user.is_active)
+        self.assertIsNotNone(Invite.find(self.their_invite))
+
+    def test_a_driver_named_on_another_companys_trip_by_mistake_still_cannot_open_it(self):
+        me = self.people[2]
+        Trips.objects.filter(id=self.their_trip.id).update(co_driver=me.driver)
+        self.log_in(me)
+        self.assertEqual(self.client.get('/api/trips/').data, [])
+        self.assertEqual(self.client.get(f'/api/trips/{self.their_trip.id}/').status_code, 404)
+
+    def test_a_trip_cannot_mix_companies(self):
+        mine = make_trip(self.people[2].driver)
+        for field, value in (
+            ('co_driver', self.their_driver), ('vehicle', self.their_truck),
+            ('client', Client.objects.create(company=self.theirs, company_name='Theirs')),
+        ):
+            with self.subTest(field=field):
+                trip = Trips.objects.get(id=mine.id)
+                setattr(trip, field, value)
+                with self.assertRaises(ValidationError) as caught:
+                    trip.full_clean()
+                self.assertIn(field, caught.exception.message_dict)
+
+    def test_two_companies_can_own_the_same_registration(self):
+        make_vehicle(self.their_truck.registration_country)
+        self.assertEqual(Vehicle.objects.count(), 2)
+
+
+class OfficeTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya = make_country()
+        self.company = make_company()
+        self.driver = make_driver('me')
+        self.log_in(make_member('office', 'dispatcher'))
+
+    def send(self, method, page, **data):
+        return getattr(self.client, method)(f'/api/office/{page}/', data, format='json')
+
+    def test_drivers_and_visitors_cannot_use_it(self):
+        trip = make_trip(self.driver)
+        attempts = [('get', name) for name in ('vehicles', 'clients', 'drivers', 'trips', 'towns')]
+        attempts += [('post', name) for name in ('vehicles', 'clients', 'trips')]
+        attempts += [('patch', f'drivers/{self.driver.id}'), ('get', f'trips/{trip.id}'), ('patch', f'trips/{trip.id}')]
+        for user, code in ((self.driver.user, 403), (None, 401)):
+            self.log_in(user) if user else self.client.credentials()
+            for method, page in attempts:
+                with self.subTest(user=user, method=method, page=page):
+                    self.assertEqual(self.send(method, page).status_code, code)
+
+    # Trucks
+
+    truck = dict(registration_number='kdb  1a', registration_country='KE', make='MAN', model='TGX', vehicle_type='rigid')
+
+    def test_adds_and_edits_a_truck(self):
+        rival = make_company('Rival')
+        response = self.send('post', 'vehicles', **self.truck, company=rival.id, insurance_expiry='2020-01-01')
+        self.assertEqual(response.status_code, 201)
+        truck = Vehicle.objects.get()
+        self.assertEqual((truck.company, truck.registration_number), (self.company, 'KDB 1A'))
+        self.assertEqual(response.data['expiries']['insurance_expiry']['status'], 'expired')
+        self.assertIsNone(response.data['expiries']['inspection_expiry'])
+        response = self.send('patch', f'vehicles/{truck.id}', insurance_expiry=None, year=2020)
+        self.assertEqual((response.data['insurance_expiry'], response.data['year']), (None, 2020))
+
+    def test_refuses_the_same_truck_twice_and_bad_details(self):
+        self.send('post', 'vehicles', **self.truck)
+        self.assertIn('registration_number', self.send('post', 'vehicles', **self.truck).data)
+        other = self.send('post', 'vehicles', **{**self.truck, 'registration_number': 'KDC 2'}).data['id']
+        self.assertIn('registration_number', self.send('patch', f'vehicles/{other}', registration_number='KDB 1a').data)
+        for field, value in (('year', 1800), ('capacity_kg', -1), ('registration_country', 'XX'), ('vehicle_type', 'boat')):
+            with self.subTest(field=field):
+                self.assertIn(field, self.send('post', 'vehicles', **{**self.truck, field: value}).data)
+        self.assertEqual(Vehicle.objects.count(), 2)
+
+    def test_the_truck_whose_papers_run_out_first_is_first(self):
+        today = timezone.localdate()
+        make_vehicle(self.kenya, registration_number='NONE')
+        make_vehicle(self.kenya, registration_number='LATER', registration_expiry=today + timedelta(days=90))
+        make_vehicle(
+            self.kenya, registration_number='EXPIRED',
+            registration_expiry=today + timedelta(days=900), inspection_expiry=today - timedelta(days=1),
+        )
+        numbers = [truck['registration_number'] for truck in self.send('get', 'vehicles').data]
+        self.assertEqual(numbers, ['EXPIRED', 'LATER', 'NONE'])
+
+    # Clients and drivers
+
+    def test_adds_and_edits_a_client(self):
+        client = self.send('post', 'clients', company_name='Tea Exports').data
+        self.assertEqual(Client.objects.get().company, self.company)
+        self.assertEqual(self.send('patch', f"clients/{client['id']}", phone='0711').data['phone'], '0711')
+        self.assertIn('email', self.send('patch', f"clients/{client['id']}", email='nope').data)
+
+    def test_edits_a_licence_but_never_the_name_email_or_account(self):
+        response = self.send(
+            'patch', f'drivers/{self.driver.id}', licence_number='DL-1', licence_country='KE',
+            licence_expiry='2020-01-01', email='thief@example.com', firstname='X', user=None,
+        )
+        self.assertEqual(response.data['expiries']['licence_expiry']['status'], 'expired')
+        self.driver.refresh_from_db()
+        self.assertEqual((self.driver.licence_number, self.driver.licence_country), ('DL-1', self.kenya))
+        self.assertEqual((self.driver.email, self.driver.firstname), ('me@example.com', 'Asha'))
+        self.assertIsNotNone(self.driver.user)
+
+    def test_lists_drivers_and_accounts_without_a_profile(self):
+        make_member('newbie', 'driver')
+        data = self.send('get', 'drivers').data
+        self.assertEqual([driver['name'] for driver in data['drivers']], ['Asha Test'])
+        self.assertEqual(data['without_profile'], ['newbie'])
+
+    # Trips
+
+    def trip_details(self, **changes):
+        juja, embu = City.objects.filter(name='Juja').first(), City.objects.filter(name='Embu').first()
+        return {**dict(
+            pickup_town=(juja or make_town(self.kenya, 'Juja', -1.1, 37.02)).id,
+            drop_off_town=(embu or make_town(self.kenya)).id,
+            pickup_time='2030-01-01T06:00:00Z', drop_off_time='2030-01-01T14:00:00Z', driver=self.driver.id,
+        ), **changes}
+
+    def test_creates_a_trip_the_driver_can_open(self):
+        truck, client = make_vehicle(self.kenya), Client.objects.create(company=self.company, company_name='Tea')
+        response = self.send('post', 'trips', **self.trip_details(
+            vehicle=truck.id, client=client.id, cargo=[{'description': 'Tea chests', 'quantity': 40, 'weight_kg': 2000}],
+        ))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.log_in(self.driver.user)
+        trip = self.client.get(f"/api/trips/{response.data['id']}/").data
+        self.assertEqual((trip['pickup_location']['place'], trip['drop_off_location']['place']), ('Juja', 'Embu'))
+        self.assertEqual((trip['status'], trip['current_location']['place']), ('planned', 'Juja'))
+        self.assertEqual((trip['vehicle']['registration_number'], trip['client']['company_name']), ('KDA 123A', 'Tea'))
+        self.assertEqual(trip['cargo'][0]['quantity'], 40)
+        self.assertEqual(trip['warnings'], [])
+
+    def test_editing_changes_only_what_is_sent(self):
+        trip = make_trip(self.driver)
+        Cargo.objects.create(trip=trip, description='Old')
+        self.send('patch', f'trips/{trip.id}', status='in_progress')
+        self.assertEqual(trip.cargo.count(), 1)
+        self.send('patch', f'trips/{trip.id}', cargo=[{'description': 'New'}, {'description': 'Newer'}])
+        self.assertEqual(sorted(trip.cargo.values_list('description', flat=True)), ['New', 'Newer'])
+        # A trip on the road keeps its current location when the pickup is corrected
+        self.send('patch', f'trips/{trip.id}', pickup_town=make_town(self.kenya).id)
+        before = trip.current_location
+        trip.refresh_from_db()
+        self.assertEqual(trip.current_location, before)
+        self.assertAlmostEqual(trip.pickup_location.y, -0.54)
+
+    def test_refuses_bad_trips(self):
+        rival = make_company('Rival')
+        removed = make_driver('removed')
+        User.objects.filter(id=removed.user_id).update(is_active=False)
+        for field, value in (
+            ('drop_off_time', '2030-01-01T06:00:00Z'), ('co_driver', self.driver.id), ('driver', removed.id),
+            ('driver', make_driver('rival', rival).id), ('vehicle', make_vehicle(self.kenya, company=rival).id),
+            ('client', Client.objects.create(company=rival, company_name='X').id), ('pickup_town', 0),
+            ('status', 'lost'), ('cargo', [{'description': 'X', 'weight_kg': 'nan'}]), ('cargo', [{'quantity': 1}]),
+        ):
+            with self.subTest(field=field, value=value):
+                response = self.send('post', 'trips', **self.trip_details(**{field: value}))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.data)
+        self.assertFalse(Trips.objects.exists())
+
+    def test_lists_open_and_closed_trips_in_pages(self):
+        with patch('myapp.office.TRIPS_PER_PAGE', 2):
+            soonest = make_trip(self.driver, pickup_time=timezone.now() - timedelta(days=1))
+            for status in ('in_progress', '', 'completed', 'cancelled'):
+                make_trip(self.driver, status=status)
+            first, second = (self.client.get(f'/api/office/trips/?page={page}') for page in (1, 2))
+        self.assertEqual((len(first.data['trips']), first.data['more']), (2, True))
+        self.assertEqual((len(second.data['trips']), second.data['more']), (1, False))
+        self.assertEqual(first.data['trips'][0]['id'], soonest.id)
+        closed = self.client.get('/api/office/trips/?show=closed&page=oops').data
+        self.assertEqual({trip['status'] for trip in closed['trips']}, {'completed', 'cancelled'})
+
+    def test_warns_about_papers_and_double_booking(self):
+        truck = make_vehicle(self.kenya, insurance_expiry=timezone.localdate() - timedelta(days=1))
+        trip, other = make_trip(self.driver, vehicle=truck), make_trip(self.driver, vehicle=truck)
+        make_trip(self.driver, status='cancelled')
+        make_trip(self.driver, pickup_time=timezone.now() + timedelta(days=2), drop_off_time=timezone.now() + timedelta(days=3))
+        warnings = self.client.get(f'/api/trips/{trip.id}/').data['warnings']
+        self.assertEqual(len(warnings), 3, warnings)
+        self.assertIn("KDA 123A's insurance expires on", warnings[0])
+        self.assertEqual(warnings[1:], [f'Asha Test is also on trip {other.id} at the same time.', f'KDA 123A is also on trip {other.id} at the same time.'])
+
+    def test_the_office_sees_duty_and_fuel_but_cannot_add_to_them(self):
+        trip = make_trip(self.driver, vehicle=make_vehicle(self.kenya))
+        old = make_driver('old')
+        DutyChange.objects.create(driver=old, trip=trip, status='driving')
+        duty, fuel = f'/api/trips/{trip.id}/duty/', f'/api/trips/{trip.id}/fuel/'
+        log = self.client.get(duty).data
+        self.assertEqual((log['can_change'], log['hours'], log['my_status']), (False, None, None))
+        self.assertEqual([person['id'] for person in log['people']], [self.driver.id, old.id])
+        self.assertFalse(self.client.get(fuel).data['can_add'])
+        for url in (duty, fuel):
+            self.assertEqual(self.client.post(url, {'status': 'driving'}, format='json').status_code, 403)
+
+    def test_town_search_puts_my_country_then_the_biggest_first(self):
+        self.company.country = self.kenya
+        self.company.save()
+        brazil = make_country('BR', 'Brazil')
+        make_town(brazil, 'Embu das Artes', population=9000)
+        make_town(brazil, 'Embu-Guaçu', population=7000)
+        make_town(self.kenya)
+        names = [town['name'] for town in self.client.get('/api/office/towns/?q=emb').data]
+        self.assertEqual(names, ['Embu, Kenya', 'Embu das Artes, Brazil', 'Embu-Guaçu, Brazil'])
+        self.assertEqual(self.client.get('/api/office/towns/?q=e').data, [])
 
 
 class ComplianceTests(TestCase):
@@ -447,8 +971,9 @@ class AdminTests(TestCase):
         self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
         trip = make_trip(make_driver('me'))
         pages = [f'/admin/myapp/trips/{trip.id}/change/']
-        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange'):
+        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange', 'fillup', 'company'):
             pages += [f'/admin/myapp/{name}/', f'/admin/myapp/{name}/add/']
+        pages.append(f'/admin/auth/user/{trip.driver.user_id}/change/')
         for page in pages:
             with self.subTest(page=page):
                 self.assertEqual(self.client.get(page).status_code, 200)

@@ -1,4 +1,5 @@
 import math
+from decimal import Decimal
 
 from rest_framework import serializers
 from django.core.exceptions import ObjectDoesNotExist
@@ -11,7 +12,10 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.validators import UniqueValidator
-from .models import Cargo, Client, Driver, DutyChange, Trips, Vehicle
+from cities.models import Country
+from .models import (
+    Cargo, Client, Company, Driver, DutyChange, FillUp, Invite, Membership, Trips, Vehicle,
+)
 from .places import nearest_place
 
 EXPIRES_SOON_DAYS = 30
@@ -111,9 +115,8 @@ class TripDetailsSerializer(TripSerializer):
         ]
         read_only_fields = fields
 
-class NewDutyChangeSerializer(serializers.Serializer):
-    """What React sends when a driver presses a duty button. The time is always the server's."""
-    status = serializers.ChoiceField(choices=DutyChange.Status.choices)
+class WithLocationSerializer(serializers.Serializer):
+    """Turns an optional lat and lng from the driver's phone into a point for the database."""
     lat = serializers.FloatField(min_value=-90, max_value=90, required=False)
     lng = serializers.FloatField(min_value=-180, max_value=180, required=False)
 
@@ -123,8 +126,63 @@ class NewDutyChangeSerializer(serializers.Serializer):
         # "nan" counts as a number in Python, and passes the min and max checks
         if not all(math.isfinite(data[key]) for key in ('lat', 'lng') if key in data):
             raise serializers.ValidationError('That is not a real location.')
-        location = Point(data['lng'], data['lat'], srid=4326) if 'lat' in data else None
-        return {'status': data['status'], 'location': location}
+        lat, lng = data.pop('lat', None), data.pop('lng', None)
+        return {**data, 'location': None if lat is None else Point(lng, lat, srid=4326)}
+
+
+class NewDutyChangeSerializer(WithLocationSerializer):
+    """What React sends when a driver presses a duty button. The time is always the server's."""
+    status = serializers.ChoiceField(choices=DutyChange.Status.choices)
+
+
+class NewFillUpSerializer(WithLocationSerializer):
+    """A fill-up as typed by the driver, in the truck's own units. Saved as litres and km."""
+    volume = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal('0.01'))
+    odometer = serializers.IntegerField(min_value=0, max_value=5_000_000)
+    cost = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal(0))
+    currency = serializers.CharField()
+    full_tank = serializers.BooleanField()
+
+    def validate_currency(self, currency):
+        if currency not in self.context['currencies']:
+            raise serializers.ValidationError('Choose a currency from the list.')
+        return currency
+
+    def validate(self, data):
+        data = super().validate(data)
+        vehicle, units = self.context['vehicle'], self.context['units']
+        litres = round(data.pop('volume') * units.litres, 3)
+        odometer = data.pop('odometer')
+        km = round(odometer * units.km, 1)
+
+        if litres > 3000:
+            raise serializers.ValidationError({'volume': 'That is more than a truck can hold. Please check it.'})
+        last = vehicle.fill_ups.last()
+        if last and km < last.odometer_km:
+            reading = f'{round(last.odometer_km / units.km):,} {units.distance}'
+            raise serializers.ValidationError({
+                'odometer': f'This truck was already at {reading}. If that is wrong, ask your office to correct it.',
+            })
+        # The phone may send the same fill-up twice when the signal is poor
+        if vehicle.fill_ups.filter(odometer_km=km, litres=litres).exists():
+            raise serializers.ValidationError({'detail': 'This fill-up has already been saved.'})
+        return {**data, 'litres': litres, 'odometer_km': km}
+
+
+class FillUpSerializer(serializers.ModelSerializer):
+    volume = serializers.SerializerMethodField()
+    odometer = serializers.SerializerMethodField()
+    added_by = serializers.CharField(source='driver.firstname', default=None)
+
+    class Meta:
+        model = FillUp
+        fields = ['id', 'filled_at', 'volume', 'odometer', 'cost', 'currency', 'full_tank', 'place', 'added_by']
+
+    def get_volume(self, fill_up):
+        return round(float(fill_up.litres / self.context['units'].litres), 2)
+
+    def get_odometer(self, fill_up):
+        return round(fill_up.odometer_km / self.context['units'].km)
 
 
 class DutyChangeSerializer(serializers.ModelSerializer):
@@ -137,7 +195,7 @@ class DutyChangeSerializer(serializers.ModelSerializer):
 
 class DriverSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
-    role = serializers.SerializerMethodField()
+    role = serializers.CharField(source='user.membership.role', read_only=True)
 
     class Meta:
         model = Driver
@@ -145,10 +203,6 @@ class DriverSerializer(serializers.ModelSerializer):
             'id', 'username', 'firstname', 'lastname', 'email', 
             'phone', 'city', 'state', 'role'
         ]
-    def get_role(self, obj):
-       if obj.user.is_staff:
-          return "admin"
-       return "user"
     def get_driver_profile(self, obj):
         try:
             return {
@@ -174,10 +228,20 @@ class SignUpSerializer(serializers.ModelSerializer):
     )
     password = serializers.CharField(write_only=True, style={'input_type': 'password'})
     confirm_password = serializers.CharField(write_only=True, style={'input_type': 'password'})
+    # Someone new either starts a company or brings an invite to join one
+    invite = serializers.CharField(write_only=True, required=False)
+    company_name = serializers.CharField(write_only=True, required=False, max_length=100)
+    company_country = serializers.SlugRelatedField(
+        slug_field='code', queryset=Country.objects.all(), write_only=True, required=False,
+        error_messages={'does_not_exist': 'Choose a country from the list.'},
+    )
 
     class Meta:
         model = Driver
-        fields = ['firstname', 'lastname', 'email', 'username', 'password', 'confirm_password']
+        fields = [
+            'firstname', 'lastname', 'email', 'username', 'password', 'confirm_password',
+            'invite', 'company_name', 'company_country',
+        ]
 
     def validate(self, data):
         if data['password'] != data['confirm_password']:
@@ -190,7 +254,27 @@ class SignUpSerializer(serializers.ModelSerializer):
             validate_password(data['password'], user=user)
         except DjangoValidationError as e:
             raise serializers.ValidationError({'password': e.messages})
+        if 'invite' in data:
+            if not Invite.find(data['invite']):
+                raise serializers.ValidationError({'invite': Invite.BAD})
+        else:
+            missing = [name for name in ('company_name', 'company_country') if name not in data]
+            if missing:
+                raise serializers.ValidationError({name: 'This field is required.' for name in missing})
         return data
+
+    def join_company(self, data):
+        """The company and role for this new account. The role never comes from what was typed."""
+        if 'invite' not in data:
+            company = Company.objects.create(name=data['company_name'], country=data['company_country'])
+            return company, Membership.Role.OWNER
+        # Locked, so two people opening the same link at once can't both use it
+        invite = Invite.open().select_for_update().filter(token_hash=Invite.fingerprint(data['invite'])).first()
+        if not invite:
+            raise serializers.ValidationError({'invite': Invite.BAD})
+        invite.used_at = timezone.now()
+        invite.save(update_fields=['used_at'])
+        return invite.company, invite.role
 
     @transaction.atomic
     def create(self, validated_data):
@@ -203,15 +287,20 @@ class SignUpSerializer(serializers.ModelSerializer):
             last_name=validated_data['lastname']
         )
         
-        # 2. Create the Driver Profile
-        driver = Driver.objects.create(
-            user=user,
-            firstname=validated_data['firstname'],
-            lastname=validated_data['lastname'],
-            email=validated_data['email'],
+        # 2. Put them in their company
+        company, role = self.join_company(validated_data)
+        Membership.objects.create(user=user, company=company, role=role)
 
-        )
-        return driver
+        # 3. Drivers also get a driver profile
+        if role == Membership.Role.DRIVER:
+            Driver.objects.create(
+                user=user,
+                company=company,
+                firstname=validated_data['firstname'],
+                lastname=validated_data['lastname'],
+                email=validated_data['email'],
+            )
+        return user
     
 
 

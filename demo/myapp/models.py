@@ -1,3 +1,8 @@
+import hashlib
+import secrets
+from datetime import timedelta
+from decimal import Decimal
+
 from django.db import models
 from django.contrib.gis.geos import Point
 from django.contrib.gis.db import models
@@ -10,7 +15,85 @@ from django.core.validators import MinValueValidator
 from .places import nearest_place
 
 # Create your models here.
+class Company(models.Model):
+    """One customer of Reliant Carriers. No company may ever see another's data."""
+    name = models.CharField(max_length=100)
+    country = models.ForeignKey(Country, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name_plural = "companies"
+
+    def __str__(self):
+        return self.name
+
+
+class Membership(models.Model):
+    """Which company someone works for, and what they do there. One company per account."""
+    class Role(models.TextChoices):
+        OWNER = 'owner', 'Owner'
+        DISPATCHER = 'dispatcher', 'Dispatcher'
+        DRIVER = 'driver', 'Driver'
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='membership')
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='members')
+    role = models.CharField(max_length=20, choices=Role.choices)
+
+    @property
+    def is_owner(self):
+        return self.role == self.Role.OWNER
+
+    @property
+    def is_office(self):
+        """Owners and dispatchers run the whole company's trips. Drivers only see their own."""
+        return self.role in (self.Role.OWNER, self.Role.DISPATCHER)
+
+    def __str__(self):
+        return f"{self.user}: {self.get_role_display()} at {self.company}"
+
+
+class Invite(models.Model):
+    """A link that lets one person join a company. It works once, for a week."""
+    BAD = 'This invite has expired or was already used. Please ask for a new one.'
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='invites')
+    role = models.CharField(max_length=20, choices=Membership.Role.choices)
+    name = models.CharField(max_length=100, help_text="Who it is for")
+    # Only a fingerprint is kept, so a leaked database can't be used to join companies
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['expires_at']
+
+    @staticmethod
+    def fingerprint(token):
+        return hashlib.sha256(str(token).encode()).hexdigest()
+
+    @classmethod
+    def make(cls, **details):
+        token = secrets.token_urlsafe(32)
+        invite = cls.objects.create(
+            token_hash=cls.fingerprint(token), expires_at=now() + timedelta(days=7), **details,
+        )
+        return invite, token
+
+    @classmethod
+    def open(cls):
+        return cls.objects.filter(used_at=None, expires_at__gt=now())
+
+    @classmethod
+    def find(cls, token):
+        return cls.open().filter(token_hash=cls.fingerprint(token)).select_related('company').first()
+
+    def __str__(self):
+        return f"{self.name}, {self.get_role_display()} at {self.company}"
+
+
 class Driver(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='drivers')
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True)
     firstname = models.CharField(max_length=15)
     lastname = models.CharField(max_length=15)
@@ -21,6 +104,11 @@ class Driver(models.Model):
     licence_number = models.CharField(max_length=30, blank=True, default='')
     licence_country = models.ForeignKey(Country, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     licence_expiry = models.DateField(null=True, blank=True)
+
+    def clean(self):
+        membership = getattr(self.user, 'membership', None)
+        if membership and self.company_id and membership.company_id != self.company_id:
+            raise ValidationError({'company': 'This person works for a different company.'})
 
     #this is a string representation of the Drivers
     def __str__(self):
@@ -51,6 +139,7 @@ class Vehicle(models.Model):
         VAN = 'van', 'Van'
         OTHER = 'other', 'Other'
 
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='vehicles')
     registration_number = models.CharField(max_length=20)
     # Decides which authority's rules apply, e.g. NTSA for Kenya
     registration_country = models.ForeignKey(Country, on_delete=models.PROTECT, related_name='+')
@@ -65,9 +154,11 @@ class Vehicle(models.Model):
 
     class Meta:
         constraints = [
-            # Two countries can use the same number, one country can't
+            # Two countries can use the same number. Two companies can also have the same truck,
+            # because trucks get sold, and telling one about the other's would leak data.
             models.UniqueConstraint(
-                fields=['registration_country', 'registration_number'], name='unique_registration_per_country',
+                fields=['company', 'registration_country', 'registration_number'],
+                name='unique_registration_per_company',
             ),
         ]
 
@@ -84,7 +175,8 @@ class Vehicle(models.Model):
 
 
 class Client(models.Model):
-    company_name = models.CharField(max_length=100)
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='clients')
+    company_name = models.CharField(max_length=100, help_text="The client's own name")
     contact_person = models.CharField(max_length=100, blank=True)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
@@ -100,6 +192,7 @@ class Trips(models.Model):
         COMPLETED = 'completed', 'Completed'
         CANCELLED = 'cancelled', 'Cancelled'
 
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='trips')
     current_location = models.PointField(srid=4326)
     pickup_location = models.PointField(srid=4326)
     drop_off_location = models.PointField(srid=4326)
@@ -120,9 +213,17 @@ class Trips(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PLANNED)
     country = models.ForeignKey(Countries, on_delete=models.CASCADE, related_name='trips', null=True, blank=True)
 
+    @property
+    def is_open(self):
+        """Drivers can only add to a trip's records until it is completed or cancelled."""
+        return self.status not in (self.Status.COMPLETED, self.Status.CANCELLED)
+
     def clean(self):
         if self.co_driver_id and self.co_driver_id == self.driver_id:
             raise ValidationError({'co_driver': 'The co-driver must be someone other than the driver.'})
+        for name in ('driver', 'co_driver', 'vehicle', 'client'):
+            if getattr(self, f'{name}_id') and getattr(self, name).company_id != self.company_id:
+                raise ValidationError({name: 'This belongs to a different company.'})
 
     def __str__(self):
         return f"Trip from ({self.pickup_location}) to ({self.drop_off_location})"
@@ -146,7 +247,21 @@ class Cargo(models.Model):
         return f"{self.quantity} x {self.description}"
 
 
-class DutyChange(models.Model):
+class PlacedRecord(models.Model):
+    """Shared by records that happen somewhere. Gets no table of its own."""
+    location = models.PointField(srid=4326, null=True, blank=True)
+    place = models.CharField(max_length=200, blank=True, help_text="Nearest town. Filled in from the location if left empty.")
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if self.location and not self.place:
+            self.place = nearest_place(self.location) or ''
+        super().save(*args, **kwargs)
+
+
+class DutyChange(PlacedRecord):
     """One moment a driver changed duty. It lasts until that driver's next change."""
     class Status(models.TextChoices):
         OFF_DUTY = 'off_duty', 'Off duty'
@@ -159,8 +274,6 @@ class DutyChange(models.Model):
     trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='duty_changes')
     status = models.CharField(max_length=20, choices=Status.choices)
     started_at = models.DateTimeField(default=now)
-    location = models.PointField(srid=4326, null=True, blank=True)
-    place = models.CharField(max_length=200, blank=True, help_text="Nearest town. Filled in from the location if left empty.")
 
     class Meta:
         ordering = ['started_at']
@@ -172,10 +285,26 @@ class DutyChange(models.Model):
         if self.started_at and self.started_at > now():
             raise ValidationError({'started_at': 'This is in the future.'})
 
-    def save(self, *args, **kwargs):
-        if self.location and not self.place:
-            self.place = nearest_place(self.location) or ''
-        super().save(*args, **kwargs)
-
     def __str__(self):
         return f"{self.get_status_display()} from {self.started_at:%d %b %Y %H:%M} UTC"
+
+
+class FillUp(PlacedRecord):
+    """Fuel put into a truck. Always stored in litres and km (see fuel.py)."""
+    # Kept separately from the trip's truck, which could be swapped later
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, related_name='fill_ups')
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='fill_ups')
+    driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='fill_ups')
+    filled_at = models.DateTimeField(default=now)
+    litres = models.DecimalField(max_digits=8, decimal_places=3, validators=[MinValueValidator(Decimal('0.001'))])
+    odometer_km = models.DecimalField(max_digits=9, decimal_places=1, validators=[MinValueValidator(0)])
+    cost = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+    currency = models.CharField(max_length=3, help_text="Like USD, EUR or KES")
+    full_tank = models.BooleanField(default=True, help_text="Consumption is measured between full tanks")
+
+    class Meta:
+        ordering = ['odometer_km', 'id']
+        verbose_name = 'fuel fill-up'
+
+    def __str__(self):
+        return f"{self.litres} litres at {self.odometer_km} km"

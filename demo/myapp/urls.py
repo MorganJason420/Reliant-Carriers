@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import views
+from . import office, team, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -25,6 +25,22 @@ urlpatterns = [
     path('api/trips/', views.api_trips, name='api_trips'),
     path('api/trips/<int:trip_id>/', views.api_trip_details, name='api_trip_details'),
     path('api/trips/<int:trip_id>/duty/', views.api_trip_duty, name='api_trip_duty'),
+    path('api/trips/<int:trip_id>/fuel/', views.api_trip_fuel, name='api_trip_fuel'),
+    path('api/team/', team.api_team, name='api_team'),
+    path('api/team/<int:member_id>/', team.api_team_member, name='api_team_member'),
+    path('api/team/invites/', team.api_team_invites, name='api_team_invites'),
+    path('api/team/invites/<int:invite_id>/', team.api_team_invite, name='api_team_invite'),
+    path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),
+    path('api/office/vehicles/<int:record_id>/', office.api_vehicle, name='api_vehicle'),
+    path('api/office/clients/', office.api_clients, name='api_clients'),
+    path('api/office/clients/<int:record_id>/', office.api_client, name='api_client'),
+    path('api/office/drivers/', office.api_drivers, name='api_drivers'),
+    path('api/office/drivers/<int:record_id>/', office.api_driver, name='api_driver'),
+    path('api/office/trips/', office.api_office_trips, name='api_office_trips'),
+    path('api/office/trips/<int:trip_id>/', office.api_office_trip, name='api_office_trip'),
+    path('api/office/towns/', office.api_towns, name='api_towns'),
+    path('api/invite/', team.api_check_invite, name='api_check_invite'),
+    path('api/countries/', team.api_countries, name='api_countries'),
     path('api/SignupForm/', views.api_signup, name='api_signup'),
     path('api/Login/', views.api_login, name='api_login'),
 ]
