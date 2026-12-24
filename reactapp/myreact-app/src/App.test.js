@@ -3,7 +3,7 @@ import axios from 'axios';
 import App from './App';
 
 // Pretend server and map, so these tests need no backend or internet
-jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
+jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock('react-leaflet', () => {
   const { createElement } = require('react');
   return {
@@ -20,7 +20,7 @@ const ADMIN_HOME = '/AdminHomePage';
 function openAs(role, path) {
   if (role) {
     localStorage.setItem('token', 'test-token');
-    localStorage.setItem('user', JSON.stringify({ username: 'asha', role, token: 'test-token' }));
+    localStorage.setItem('user', JSON.stringify({ username: 'asha', role, company: 'Asha Haulage', token: 'test-token' }));
   }
   window.history.pushState({}, '', path);
   render(<App />);
@@ -34,7 +34,7 @@ beforeEach(() => {
   localStorage.clear();
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
-  axios.get.mockImplementation((url) => Promise.resolve({ data: url.includes('/trips/') ? [] : { username: 'asha' } }));
+  axios.get.mockImplementation((url) => Promise.resolve({ data: /trips|countries/.test(url) ? [] : { username: 'asha' } }));
 });
 
 describe('everyone lands on the right page', () => {
@@ -46,27 +46,36 @@ describe('everyone lands on the right page', () => {
     [null, DRIVER_HOME, '/login'],
     [null, ADMIN_HOME, '/login'],
     [null, '/unknown', '/'],
-    ['user', '/', DRIVER_HOME],
-    ['user', '/login', DRIVER_HOME],
-    ['user', '/signup', DRIVER_HOME],
-    ['user', DRIVER_HOME, DRIVER_HOME],
-    ['user', ADMIN_HOME, DRIVER_HOME],
-    ['user', '/unknown', DRIVER_HOME],
-    ['admin', '/', ADMIN_HOME],
-    ['admin', '/login', ADMIN_HOME],
-    ['admin', '/signup', ADMIN_HOME],
-    ['admin', DRIVER_HOME, ADMIN_HOME],
-    ['admin', ADMIN_HOME, ADMIN_HOME],
-    ['admin', '/unknown', ADMIN_HOME],
+    ['driver', '/', DRIVER_HOME],
+    ['driver', '/login', DRIVER_HOME],
+    ['driver', '/signup', DRIVER_HOME],
+    ['driver', DRIVER_HOME, DRIVER_HOME],
+    ['driver', ADMIN_HOME, DRIVER_HOME],
+    ['driver', '/unknown', DRIVER_HOME],
+    ['owner', '/', ADMIN_HOME],
+    ['owner', '/login', ADMIN_HOME],
+    ['owner', '/signup', ADMIN_HOME],
+    ['owner', DRIVER_HOME, ADMIN_HOME],
+    ['owner', ADMIN_HOME, ADMIN_HOME],
+    ['owner', '/unknown', ADMIN_HOME],
     [null, '/profile', '/login'],
-    ['user', '/profile', '/profile'],
-    ['admin', '/profile', ADMIN_HOME],
+    ['driver', '/profile', '/profile'],
+    ['owner', '/profile', ADMIN_HOME],
     [null, '/trips', '/login'],
-    ['user', '/trips', '/trips'],
-    ['admin', '/trips', ADMIN_HOME],
+    ['driver', '/trips', '/trips'],
+    ['owner', '/trips', '/trips'],
+    ...['/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+      ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
+    ]),
     [null, '/trips/3', '/login'],
-    ['admin', '/trips/3', ADMIN_HOME],
+    ['owner', '/trips/3', '/trips/3'],
+    ['dispatcher', '/', ADMIN_HOME],
+    ['dispatcher', DRIVER_HOME, ADMIN_HOME],
+    ['dispatcher', '/team', ADMIN_HOME],
+    ['driver', '/team', DRIVER_HOME],
+    [null, '/team', '/login'],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
+    axios.get.mockReturnValue(new Promise(() => {})); // only the address matters here, so pages stay loading
     openAs(role, path);
     await expectPath(expected);
     // Wait for the page's profile request, so nothing is left running
@@ -76,14 +85,21 @@ describe('everyone lands on the right page', () => {
 });
 
 describe('logging in and out', () => {
-  test.each([[true, ADMIN_HOME], [false, DRIVER_HOME]])('login with is_staff=%s goes to %s', async (is_staff, home) => {
-    axios.post.mockResolvedValue({ data: { token: 'new-token', username: 'asha', is_staff } });
+  test.each([['owner', ADMIN_HOME], ['dispatcher', ADMIN_HOME], ['driver', DRIVER_HOME]])('login as %s goes to %s', async (role, home) => {
+    axios.post.mockResolvedValue({ data: { token: 'new-token', username: 'asha', role, company: 'Asha Haulage' } });
     openAs(null, '/login');
     fireEvent.change(screen.getByPlaceholderText('Enter username'), { target: { value: 'asha' } });
     fireEvent.change(screen.getByPlaceholderText('Enter password'), { target: { value: 'secret' } });
     clickButton('Login');
     await expectPath(home);
     expect(localStorage.getItem('token')).toBe('new-token');
+    expect(screen.getByText('Asha Haulage')).toBeInTheDocument();
+  });
+
+  test('a login saved before companies existed must log in again', async () => {
+    openAs('admin', ADMIN_HOME);
+    await expectPath('/login');
+    expect(localStorage.getItem('token')).toBeNull();
   });
 
   test('a failed login shows the reason', async () => {
@@ -95,7 +111,7 @@ describe('logging in and out', () => {
     expect(localStorage.getItem('token')).toBeNull();
   });
 
-  test.each([['user', DRIVER_HOME], ['admin', ADMIN_HOME]])('%s can log out', async (role, home) => {
+  test.each([['driver', DRIVER_HOME], ['owner', ADMIN_HOME]])('%s can log out', async (role, home) => {
     openAs(role, home);
     clickButton('Logout');
     await expectPath('/login');
@@ -103,7 +119,7 @@ describe('logging in and out', () => {
     expect(localStorage.getItem('token')).toBeNull();
   });
 
-  test.each([['user', DRIVER_HOME], ['admin', ADMIN_HOME]])('%s with a rejected token must log in again', async (role, home) => {
+  test.each([['driver', DRIVER_HOME], ['owner', ADMIN_HOME]])('%s with a rejected token must log in again', async (role, home) => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     axios.get.mockRejectedValue({ response: { status: 401 } });
     openAs(role, home);
@@ -114,7 +130,7 @@ describe('logging in and out', () => {
   test('a server problem does not log people out', async () => {
     const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
     axios.get.mockRejectedValue(new Error('Network Error'));
-    openAs('user', DRIVER_HOME);
+    openAs('driver', DRIVER_HOME);
     await waitFor(() => expect(logged).toHaveBeenCalled());
     expect(window.location.pathname).toBe(DRIVER_HOME);
     expect(localStorage.getItem('token')).toBe('test-token');
@@ -127,7 +143,7 @@ describe('sidebar', () => {
 
   afterEach(() => setScreenWidth(1024));
 
-  test.each([['user', DRIVER_HOME, 'DRIVER PORTAL'], ['admin', ADMIN_HOME, 'ADMIN PORTAL']])(
+  test.each([['driver', DRIVER_HOME, 'DRIVER PORTAL'], ['owner', ADMIN_HOME, 'ADMIN PORTAL']])(
     '%s has a menu with working links on every page', async (role, home, badge) => {
       openAs(role, home);
       expect(screen.getByText(badge)).toBeInTheDocument();
@@ -147,12 +163,12 @@ describe('sidebar', () => {
   });
 
   test('drivers do not see the admin items', () => {
-    openAs('user', '/about');
-    expect(screen.queryByText('Fleet Management')).toBeNull();
+    openAs('driver', '/about');
+    expect(screen.queryByRole('link', { name: 'Fleet' })).toBeNull();
   });
 
   test('can be closed and opened again', () => {
-    openAs('user', '/about');
+    openAs('driver', '/about');
     clickButton('Close menu');
     expect(menuButton('Close menu')).toBeNull();
     clickButton('Open menu');
@@ -161,7 +177,7 @@ describe('sidebar', () => {
 
   test('on phones it starts closed, and closes after choosing a link', async () => {
     setScreenWidth(400);
-    openAs('user', '/about');
+    openAs('driver', '/about');
     clickButton('Open menu');
     clickLink('Contact Us');
     await expectPath('/contact');
@@ -169,7 +185,7 @@ describe('sidebar', () => {
   });
 
   test('logging out from any page goes to login', async () => {
-    openAs('user', '/about');
+    openAs('driver', '/about');
     clickButton('Logout');
     await expectPath('/login');
     expect(localStorage.getItem('token')).toBeNull();
@@ -179,12 +195,12 @@ describe('sidebar', () => {
 describe('driver profile', () => {
   const profile = {
     username: 'asha', firstname: 'Asha', lastname: 'Test', email: 'asha@example.com',
-    phone: null, city: null, state: null, role: 'user',
+    phone: null, city: null, state: null, role: 'driver',
   };
   beforeEach(() => axios.get.mockResolvedValue({ data: profile }));
 
   test('opens from the menu and shows the saved details', async () => {
-    openAs('user', DRIVER_HOME);
+    openAs('driver', DRIVER_HOME);
     clickLink('Profile');
     await expectPath('/profile');
     expect(await screen.findByLabelText('First name')).toHaveValue('Asha');
@@ -193,7 +209,7 @@ describe('driver profile', () => {
 
   test('saves changes using the login token', async () => {
     axios.put.mockImplementation((url, details) => Promise.resolve({ data: { ...profile, ...details } }));
-    openAs('user', '/profile');
+    openAs('driver', '/profile');
     fireEvent.change(await screen.findByLabelText('City'), { target: { value: 'Mombasa' } });
     clickButton('Save changes');
     expect(await screen.findByText('Your profile has been saved.')).toBeInTheDocument();
@@ -207,7 +223,7 @@ describe('driver profile', () => {
 
   test('shows the reason next to a field Django rejects, and keeps what was typed', async () => {
     axios.put.mockRejectedValue({ response: { status: 400, data: { phone: ['Too long.'] } } });
-    openAs('user', '/profile');
+    openAs('driver', '/profile');
     fireEvent.change(await screen.findByLabelText('Phone'), { target: { value: '123' } });
     clickButton('Save changes');
     expect(await screen.findByText('Too long.')).toBeInTheDocument();
@@ -216,29 +232,34 @@ describe('driver profile', () => {
 
   test('says so when the profile cannot be loaded', async () => {
     axios.get.mockRejectedValue(new Error('Network Error'));
-    openAs('user', '/profile');
+    openAs('driver', '/profile');
     expect(await screen.findByText(/could not load your profile/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   });
 
   test('a rejected token while saving goes to login', async () => {
     axios.put.mockRejectedValue({ response: { status: 401 } });
-    openAs('user', '/profile');
+    openAs('driver', '/profile');
     await screen.findByLabelText('City');
     clickButton('Save changes');
     await expectPath('/login');
   });
 });
 
-// A trip page asks for the trip and its duty log separately. The trip list is empty here.
+// A trip page asks for the trip, its duty log and its fuel separately. The trip list is empty here.
 const noLog = {
   now: '2026-02-05T15:00:00Z', can_change: false, my_status: null, country: 'Kenya', hours: null,
   people: [{ id: 1, name: 'Asha Test', is_me: true, changes: [] }],
 };
-const giveTrip = (trip, log = noLog) =>
+const noFuel = {
+  can_add: false, has_truck: true, units: { volume: 'litres', distance: 'km' }, currencies: ['KES', 'USD'],
+  currency: 'KES', last_odometer: null, fill_ups: [], total_volume: 0, total_costs: [], consumption: null,
+};
+const giveTrip = (trip, log = noLog, fuel = noFuel) =>
   axios.get.mockImplementation((url) => {
     if (url.endsWith('/trips/')) return Promise.resolve({ data: [] });
-    return Promise.resolve({ data: url.endsWith('/duty/') ? log : trip });
+    if (url.endsWith('/duty/')) return Promise.resolve({ data: log });
+    return Promise.resolve({ data: url.endsWith('/fuel/') ? fuel : trip });
   });
 
 describe('my trips', () => {
@@ -275,7 +296,7 @@ describe('my trips', () => {
       .getByRole('definition').textContent;
 
   test.each(['View my trips', 'My Trips'])('"%s" on the home page opens it', async (link) => {
-    openAs('user', DRIVER_HOME);
+    openAs('driver', DRIVER_HOME);
     clickLink(link);
     await expectPath('/trips');
     expect(await screen.findByText(/You have no trips yet/)).toBeInTheDocument();
@@ -283,7 +304,7 @@ describe('my trips', () => {
 
   test('lists trips by place name, and clicking one asks for its details', async () => {
     axios.get.mockResolvedValue({ data: [listed, unnamed] });
-    openAs('user', '/trips');
+    openAs('driver', '/trips');
     const card = await screen.findByRole('link', { name: /Juja to Embu/ });
     expect(card).toHaveTextContent('In progress');
     expect(card).toHaveTextContent('Truck: KDA 123A');
@@ -298,9 +319,17 @@ describe('my trips', () => {
     await expectPath('/trips');
   });
 
+  test('the office can edit a trip and sees its warnings', async () => {
+    giveTrip({ ...full, warnings: ["KDA 123A's insurance expires on 20 Feb 2026, before this trip ends."] });
+    openAs('owner', '/trips/3');
+    expect(await screen.findByText(/insurance expires on/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit this trip' })).toHaveAttribute('href', '/trips/3/edit');
+    expect(screen.getByRole('link', { name: 'Back to trips' })).toBeInTheDocument();
+  });
+
   test('details show the journey, truck, people, client, cargo and map', async () => {
     giveTrip(full);
-    openAs('user', '/trips/3');
+    openAs('driver', '/trips/3');
     await screen.findByRole('heading', { name: 'Juja to Embu' });
     expect(fact('JOURNEY', 'From')).toBe('Juja');
     expect(fact('JOURNEY', 'To')).toBe('Embu');
@@ -326,7 +355,7 @@ describe('my trips', () => {
 
   test('details of a trip with nothing filled in say so', async () => {
     giveTrip({ ...full, vehicle: null, co_driver: null, client: null, cargo: [] });
-    openAs('user', '/trips/3');
+    openAs('driver', '/trips/3');
     expect(await screen.findByText(/No truck has been set/)).toBeInTheDocument();
     expect(screen.getByText(/no co-driver/)).toBeInTheDocument();
     expect(screen.getByText(/No client/)).toBeInTheDocument();
@@ -339,24 +368,26 @@ describe('my trips', () => {
     ['/trips/3', { response: { status: 404 } }, /could not find this trip/],
   ])('%s explains a problem', async (path, error, message) => {
     axios.get.mockRejectedValue(error);
-    openAs('user', path);
+    openAs('driver', path);
     expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   test.each(['/trips', '/trips/3'])('%s sends a rejected token to login', async (path) => {
     axios.get.mockRejectedValue({ response: { status: 401 } });
-    openAs('user', path);
+    openAs('driver', path);
     await expectPath('/login');
   });
 });
 
+// The least a trip can have
+const point = { lat: 0, lng: 0, place: null };
+const bareTrip = {
+  id: 3, status: 'in_progress', pickup_time: '2026-02-05T06:00:00Z', drop_off_time: '2026-02-05T14:00:00Z',
+  pickup_location: point, drop_off_location: point, current_location: point,
+  vehicle: null, driver: { name: 'Asha Test' }, co_driver: null, client: null, cargo: [],
+};
+
 describe('duty log', () => {
-  const point = { lat: 0, lng: 0, place: null };
-  const trip = {
-    id: 3, status: 'in_progress', pickup_time: '2026-02-05T06:00:00Z', drop_off_time: '2026-02-05T14:00:00Z',
-    pickup_location: point, drop_off_location: point, current_location: point,
-    vehicle: null, driver: { name: 'Asha Test' }, co_driver: null, client: null, cargo: [],
-  };
   // Times without a Z are local, so these tests mean the same in every time zone
   const at = (time) => new Date(`2026-02-${time}`).toISOString();
   const log = {
@@ -376,8 +407,8 @@ describe('duty log', () => {
     ],
   };
   const openLog = async (changes = {}) => {
-    giveTrip(trip, { ...log, ...changes });
-    openAs('user', '/trips/3');
+    giveTrip(bareTrip, { ...log, ...changes });
+    openAs('driver', '/trips/3');
     await screen.findByText(/working record/);
     await waitFor(() => expect(screen.queryByText('Loading the log...')).toBeNull());
   };
@@ -459,13 +490,348 @@ describe('duty log', () => {
   });
 });
 
+describe('fuel', () => {
+  const fuel = {
+    ...noFuel, can_add: true, last_odometer: 1500, total_volume: 350,
+    total_costs: [{ currency: 'KES', cost: '42000.00' }, { currency: 'USD', cost: '10.50' }],
+    consumption: { value: 30, unit: 'litres per 100 km', distance: 500 },
+    fill_ups: [
+      { id: 1, filled_at: '2026-02-05T06:00:00Z', volume: 250, odometer: 1000, cost: '42000.00', currency: 'KES', full_tank: true, place: 'Voi', added_by: 'Asha' },
+      { id: 2, filled_at: '2026-02-05T09:00:00Z', volume: 100, odometer: 1500, cost: '10.50', currency: 'USD', full_tank: false, place: '', added_by: null },
+    ],
+  };
+  const openFuel = async (changes = {}) => {
+    giveTrip(bareTrip, noLog, { ...fuel, ...changes });
+    openAs('driver', '/trips/3');
+    await waitFor(() => expect(screen.queryByText('Loading fuel...')).toBeNull());
+    await screen.findByRole('heading', { name: 'FUEL' });
+    await waitFor(() => expect(screen.queryByText('Loading the log...')).toBeNull());
+  };
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  test('shows totals, consumption and each fill-up', async () => {
+    await openFuel();
+    expect(screen.getByText('350 litres')).toBeInTheDocument();
+    expect(screen.getByText(/KES\s42,000\.00 \+ USD\s10\.50/)).toBeInTheDocument();
+    expect(screen.getByText('30 litres per 100 km')).toBeInTheDocument();
+    expect(screen.getByText(/Measured over 500 km/)).toBeInTheDocument();
+    expect(screen.getByText(/250 litres for KES\s42,000\.00, near Voi, at 1,000 km \(Asha\)/)).toBeInTheDocument();
+    expect(screen.getByText(/100 litres for USD\s10\.50, at 1,500 km, part fill/)).toBeInTheDocument();
+  });
+
+  test('saves a fill-up in the units of the truck, then clears the form', async () => {
+    axios.post.mockResolvedValue({ data: { ...fuel, total_volume: 480 } });
+    await openFuel({ units: { volume: 'US gallons', distance: 'miles' } });
+    type('Fuel added (US gallons)', '130.5');
+    type('Odometer (miles)', '1800');
+    type('Total cost', '400');
+    type('Currency', 'USD');
+    fireEvent.click(screen.getByLabelText('I filled the tank to the top'));
+    clickButton('Add fill-up');
+    expect(await screen.findByText('Your fill-up has been saved.')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith(
+      'http://localhost:8000/api/trips/3/fuel/',
+      { volume: '130.5', odometer: '1800', cost: '400', currency: 'USD', full_tank: false },
+      { headers: { Authorization: 'Token test-token' } },
+    );
+    expect(screen.getByText('480 litres')).toBeInTheDocument();
+    expect(screen.getByLabelText('Odometer (km)')).toHaveValue(null);
+    expect(screen.getByLabelText('Currency')).toHaveValue('USD');
+  });
+
+  test('shows a mistake under its box and keeps what was typed', async () => {
+    axios.post.mockRejectedValue({ response: { status: 400, data: { odometer: ['This truck was already at 1,500 km.'] } } });
+    await openFuel();
+    type('Odometer (km)', '900');
+    fireEvent.submit(screen.getByRole('button', { name: 'Add fill-up' }).closest('form'));
+    expect(await screen.findByText('This truck was already at 1,500 km.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Odometer (km)')).toHaveValue(900);
+    expect(screen.getByLabelText('Odometer (km)')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('a trip without a truck says why fuel cannot be added', async () => {
+    await openFuel({ ...noFuel, has_truck: false });
+    expect(screen.getByText(/once this trip has a truck/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add fill-up' })).toBeNull();
+  });
+
+  test('says when consumption is not known yet', async () => {
+    await openFuel({ consumption: null });
+    expect(screen.getByText('Not known yet')).toBeInTheDocument();
+  });
+});
+
+describe('signing up', () => {
+  const boxes = {
+    'First name': 'Asha', 'Last name': 'Test', Username: 'asha1', Email: 'a@example.com',
+    Password: 'secret', 'Confirm Password': 'secret',
+  };
+  const person = {
+    firstname: 'Asha', lastname: 'Test', username: 'asha1', email: 'a@example.com',
+    password: 'secret', confirm_password: 'secret',
+  };
+  const type = (name, value) => fireEvent.change(screen.getByPlaceholderText(name), { target: { value } });
+  const fillIn = () => Object.entries(boxes).forEach(([name, value]) => type(name, value));
+
+  beforeEach(() => {
+    window.alert = jest.fn();
+    axios.get.mockResolvedValue({ data: [{ code: 'KE', name: 'Kenya' }, { code: 'US', name: 'United States' }] });
+  });
+
+  test('without an invite starts a company', async () => {
+    axios.post.mockResolvedValue({ status: 201, data: {} });
+    openAs(null, '/signup');
+    await screen.findByRole('option', { name: 'Kenya' });
+    fillIn();
+    type('Company name', 'Asha Haulage');
+    fireEvent.change(screen.getByLabelText(/Company Country/), { target: { value: 'KE' } });
+    clickButton('Sign Up');
+    await expectPath('/login');
+    expect(axios.post).toHaveBeenLastCalledWith(
+      'http://localhost:8000/api/SignupForm/', { ...person, company_name: 'Asha Haulage', company_country: 'KE' },
+    );
+  });
+
+  test('with an invite joins that company', async () => {
+    axios.post.mockResolvedValueOnce({ data: { company: 'Tea Movers', role: 'driver', name: 'Asha' } });
+    axios.post.mockResolvedValueOnce({ status: 201, data: {} });
+    openAs(null, '/signup#invite=abc-123');
+    expect(await screen.findByText('Tea Movers')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith('http://localhost:8000/api/invite/', { invite: 'abc-123' });
+    expect(screen.queryByPlaceholderText('Company name')).toBeNull();
+    fillIn();
+    clickButton('Sign Up');
+    await expectPath('/login');
+    expect(axios.post).toHaveBeenLastCalledWith(
+      'http://localhost:8000/api/SignupForm/', { ...person, invite: 'abc-123' },
+    );
+  });
+
+  test('a bad invite says so and shows no form', async () => {
+    axios.post.mockRejectedValue({ response: { status: 404, data: { detail: 'This invite has expired.' } } });
+    openAs(null, '/signup#invite=old');
+    expect(await screen.findByText('This invite has expired.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign Up' })).toBeNull();
+  });
+});
+
+describe('team page', () => {
+  const member = (id, name, more = {}) => ({
+    id, name, username: name.toLowerCase(), email: '', role: 'driver', is_active: true, is_me: false, can_change: true, ...more,
+  });
+  const team = {
+    company: 'Asha Haulage',
+    members: [member(1, 'Asha', { role: 'owner', is_me: true, can_change: false }), member(2, 'Brian')],
+    invites: [{ id: 9, name: 'Chebet', role: 'dispatcher', expires_at: '2026-12-31T10:00:00Z' }],
+  };
+  const openTeam = async () => {
+    axios.get.mockResolvedValue({ data: team });
+    openAs('owner', '/team');
+    await screen.findByText('PEOPLE');
+  };
+
+  test('is in the menu for owners only', async () => {
+    openAs('dispatcher', '/about');
+    expect(screen.queryByRole('link', { name: 'Team' })).toBeNull();
+  });
+
+  test('shows people and invites, and cannot remove yourself', async () => {
+    await openTeam();
+    expect(screen.getByText('Asha (you)')).toBeInTheDocument();
+    expect(screen.getByText('Dispatcher, until Dec 31, 2026')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Remove access/ })).toHaveLength(1);
+  });
+
+  test('creates an invite link that opens the signup page', async () => {
+    axios.post.mockResolvedValue({ data: { id: 10, name: 'Dalia', role: 'driver', token: 'tok-1' } });
+    await openTeam();
+    fireEvent.change(screen.getByLabelText('Their name'), { target: { value: 'Dalia' } });
+    clickButton('Create invite link');
+    expect(await screen.findByLabelText(/Send this link to Dalia/)).toHaveValue('http://localhost/signup#invite=tok-1');
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual([
+      'http://localhost:8000/api/team/invites/', { name: 'Dalia', role: 'driver' },
+    ]);
+  });
+
+  test('asks before removing access', async () => {
+    axios.patch.mockResolvedValue({ data: {} });
+    window.confirm = jest.fn(() => false);
+    await openTeam();
+    clickButton('Remove access for Brian');
+    expect(axios.patch).not.toHaveBeenCalled();
+    window.confirm = jest.fn(() => true);
+    clickButton('Remove access for Brian');
+    expect(await screen.findByText('Brian no longer has access.')).toBeInTheDocument();
+    expect(axios.patch.mock.calls[0].slice(0, 2)).toEqual(['http://localhost:8000/api/team/2/', { is_active: false }]);
+  });
+
+  test('cancels an invite', async () => {
+    axios.delete.mockResolvedValue({});
+    await openTeam();
+    clickButton('Cancel invite for Chebet');
+    expect(await screen.findByText('The invite for Chebet was cancelled.')).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toBe('http://localhost:8000/api/team/invites/9/');
+  });
+});
+
+describe('office pages', () => {
+  const API = 'http://localhost:8000/api/office';
+  const truck = {
+    id: 5, registration_number: 'KDA 123A', registration_country: 'KE', country_name: 'Kenya', make: 'Scania',
+    model: 'R450', year: null, vehicle_type: 'tractor', capacity_kg: null, registration_expiry: '2026-01-10',
+    insurance_expiry: null, inspection_expiry: null,
+    expiries: { registration_expiry: { date: '2026-01-10', status: 'expired' }, insurance_expiry: null, inspection_expiry: null },
+  };
+  const driver = (id, name, more = {}) => ({
+    id, name, email: 'a@example.com', phone: null, city: null, state: null, licence_number: '', licence_country: null,
+    licence_expiry: null, can_drive: true, expiries: { licence_expiry: null }, ...more,
+  });
+  const client = { id: 7, company_name: 'Tea Exports', contact_person: '', phone: '', email: '' };
+  const place = (name) => ({ lat: 0, lng: 0, place: name });
+  const saved = {
+    id: 3, status: 'planned', pickup_location: place('Juja'), drop_off_location: place('Embu'),
+    pickup_time: '2030-01-01T06:00:00Z', drop_off_time: '2030-01-01T14:00:00Z',
+    driver: 1, co_driver: null, vehicle: 5, client: null,
+    cargo: [{ description: 'Tea chests', quantity: 40, weight_kg: null, notes: '' }],
+  };
+  const answers = {
+    'vehicles/': [truck], 'clients/': [client], 'trips/3/': saved,
+    'drivers/': { drivers: [driver(1, 'Asha Test'), driver(2, 'Brian Mate'), driver(4, 'Old Hand', { can_drive: false })], without_profile: ['newbie'] },
+    'trips/?show=open&page=1': { trips: [{ ...saved, driver: 'Asha Test', vehicle: 'KDA 123A' }], more: true },
+    'trips/?show=open&page=2': { trips: [], more: false },
+    'trips/?show=closed&page=1': { trips: [], more: false },
+    'towns/?q=Emb': [{ id: 11, name: 'Embu, Embu County, Kenya' }], 'towns/?q=Juj': [{ id: 12, name: 'Juja, Kiambu, Kenya' }],
+  };
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const chooseTown = async (label, typed, name) => {
+    type(label, typed);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    expect(screen.getByLabelText(label)).toHaveValue(name);
+  };
+  const sent = (method) => axios[method].mock.calls.pop().slice(0, 2);
+
+  beforeEach(() => axios.get.mockImplementation((url) => {
+    if (url.endsWith('/countries/')) return Promise.resolve({ data: [{ code: 'KE', name: 'Kenya' }] });
+    const answer = answers[url.replace(`${API}/`, '')];
+    return answer ? Promise.resolve({ data: answer }) : Promise.reject(new Error(`No answer for ${url}`));
+  }));
+
+  test('fleet shows expired papers and edits a truck', async () => {
+    axios.patch.mockResolvedValue({ data: truck });
+    openAs('dispatcher', '/fleet');
+    expect(await screen.findByText('Expired')).toBeInTheDocument();
+    clickButton('Edit KDA 123A');
+    type('Insurance expires', '2031-05-01');
+    clickButton('Save');
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    const [url, details] = sent('patch');
+    expect(url).toBe(`${API}/vehicles/5/`);
+    expect(details).toMatchObject({ registration_number: 'KDA 123A', insurance_expiry: '2031-05-01', year: null, inspection_expiry: null });
+  });
+
+  test('adding a truck shows why Django refused it, and keeps what was typed', async () => {
+    axios.post.mockRejectedValue({ response: { status: 400, data: { registration_number: ['You already have a truck with this number.'] } } });
+    openAs('owner', '/fleet');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a truck' }));
+    type('Registration number', 'KDA 123A');
+    type('Registered in', 'KE');
+    type('Make', 'MAN');
+    type('Model', 'TGX');
+    type('Type', 'rigid');
+    clickButton('Save');
+    expect(await screen.findByText('You already have a truck with this number.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Make')).toHaveValue('MAN');
+    expect(sent('post')[1]).toMatchObject({ registration_country: 'KE', vehicle_type: 'rigid', year: null });
+  });
+
+  test('adds a client', async () => {
+    axios.post.mockResolvedValue({ data: client });
+    openAs('owner', '/clients');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a client' }));
+    type('Company', 'Tea Exports');
+    clickButton('Save');
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '' }]);
+  });
+
+  test('drivers can be edited but not added, and accounts without a profile are named', async () => {
+    openAs('owner', '/drivers');
+    expect(await screen.findByText(/save their profile: newbie/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add/ })).toBeNull();
+    expect(screen.getByText('No, access removed')).toBeInTheDocument();
+    clickButton('Edit Asha Test');
+    expect(screen.getByLabelText('Licence expires')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Email')).toBeNull();
+  });
+
+  test('long lists can be searched', async () => {
+    axios.get.mockImplementation((url) => Promise.resolve({
+      data: url.endsWith('/countries/') ? [] : ['A1', 'A2', 'A3', 'A4', 'A5', 'B6'].map((name, id) => ({ ...truck, id, registration_number: name })),
+    }));
+    openAs('owner', '/fleet');
+    type(await screen.findByLabelText('Search') && 'Search', 'b');
+    expect(screen.getAllByRole('button', { name: /^Edit/ })).toHaveLength(1);
+  });
+
+  test('trips can be paged and filtered', async () => {
+    openAs('dispatcher', '/trips');
+    expect(await screen.findByRole('link', { name: /Juja to Embu/ })).toHaveTextContent('Driver: Asha Test');
+    clickButton('Next page');
+    expect(await screen.findByText('There are no trips here yet.')).toBeInTheDocument();
+    clickButton('Completed and cancelled');
+    await waitFor(() => expect(axios.get).toHaveBeenLastCalledWith(`${API}/trips/?show=closed&page=1`, expect.anything()));
+  });
+
+  test('creates a trip', async () => {
+    axios.post.mockResolvedValue({ data: { id: 3 } });
+    openAs('dispatcher', '/trips/new');
+    await screen.findByLabelText('Pickup town');
+    expect(within(screen.getByLabelText('Driver')).queryByText('Old Hand')).toBeNull();
+    await chooseTown('Pickup town', 'Juj', 'Juja, Kiambu, Kenya');
+    type('Drop-off town', 'Emb'); // typed, but not chosen yet
+    type('Pickup time', '2030-01-01T09:00');
+    type('Drop-off time', '2030-01-01T17:00');
+    type('Driver', '1');
+    type('Truck', '5');
+    clickButton('Add cargo');
+    type('What is it?', 'Tea chests');
+    clickButton('Save trip');
+    expect(axios.post).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Embu, Embu County, Kenya' }));
+    clickButton('Save trip');
+    await expectPath('/trips/3');
+    expect(sent('post')).toEqual([`${API}/trips/`, {
+      status: 'planned', pickup_town: 12, drop_off_town: 11, driver: 1, co_driver: null, vehicle: 5, client: null,
+      pickup_time: new Date('2030-01-01T09:00').toISOString(), drop_off_time: new Date('2030-01-01T17:00').toISOString(),
+      cargo: [{ description: 'Tea chests', quantity: 1, weight_kg: null, notes: '' }],
+    }]);
+  });
+
+  test('editing keeps the towns and times that were not touched', async () => {
+    axios.patch.mockResolvedValue({ data: { id: 3 } });
+    openAs('owner', '/trips/3/edit');
+    expect(await screen.findByText('Now: Juja. Leave empty to keep it.')).toBeInTheDocument();
+    type('Pickup town', 'Emb');
+    type('Pickup town', ''); // changed their mind
+    type('Status', 'in_progress');
+    clickButton('Remove item 1');
+    clickButton('Save trip');
+    await expectPath('/trips/3');
+    const [url, details] = sent('patch');
+    expect(url).toBe(`${API}/trips/3/`);
+    expect(details).toMatchObject({ status: 'in_progress', driver: 1, vehicle: 5, cargo: [] });
+    expect(details.pickup_town).toBeUndefined();
+    expect(new Date(details.pickup_time)).toEqual(new Date(saved.pickup_time));
+  });
+});
+
 describe('public pages', () => {
-  test.each([[null], ['user'], ['admin']])('%s can open About', async (role) => {
+  test.each([[null], ['driver'], ['owner']])('%s can open About', async (role) => {
     openAs(role, '/about');
     expect(await screen.findByText('WHO WE ARE')).toBeInTheDocument();
   });
 
-  test.each([[null], ['user'], ['admin']])('%s can open Contact', async (role) => {
+  test.each([[null], ['driver'], ['owner']])('%s can open Contact', async (role) => {
     openAs(role, '/contact');
     expect(await screen.findByRole('heading', { name: 'CONTACT' })).toBeInTheDocument();
   });

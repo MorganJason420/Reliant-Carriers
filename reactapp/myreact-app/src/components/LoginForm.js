@@ -30,8 +30,8 @@ function Login({ onLoginSuccess, switchToSignup }) {
             const userData = {
                 token: response.data.token,
                 username: response.data.username,
-                // Check if user is staff/admin
-                role: response.data.is_staff ? 'admin' : 'user' 
+                role: response.data.role, // owner, dispatcher or driver
+                company: response.data.company
             };
 
             // Save user info to localStorage to survive page refreshes

@@ -735,6 +735,44 @@ hr{
     }
 }
 
+/* MENU ON HOVER: computers with a mouse have no menu button. A thin strip stays at the left
+   edge, and the menu slides out over the page while the mouse is on it. */
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+    .hamburger-btn {
+        display: none;
+    }
+    .sidebar, .sidebar.closed {
+        visibility: visible;
+        transform: translateX(calc(16px - 100%));
+        transition-delay: 0.2s; /* forgives the mouse slipping off for a moment */
+    }
+    .sidebar:hover {
+        transform: none;
+        transition-delay: 0s;
+    }
+    /* Also opens for people moving through the links with the Tab key */
+    .sidebar:has(:focus-visible) {
+        transform: none;
+        transition-delay: 0s;
+    }
+    .sidebar-header {
+        padding-left: 0; /* no button to make room for */
+    }
+    .sidebar::after { /* the orange mark on the strip */
+        content: "";
+        position: absolute;
+        top: calc(50% - 30px);
+        right: 6px;
+        width: 4px;
+        height: 60px;
+        border-radius: 2px;
+        background-color: #ff9800;
+    }
+    .sidebar.open ~ .content, .sidebar.closed ~ .content {
+        margin-left: 16px;
+    }
+}
+
 /* USER SIDEBAR */
 /* User Badge Styling */
 .user-badge {
@@ -1420,6 +1458,229 @@ input {
     font-size: 16px;
     line-height: 1.7;
     list-style: none;
+}
+
+/* FUEL: the profile form's look, without its card, because the section is already one */
+.fuel-form {
+    margin-top: 25px;
+    padding: 0;
+    box-shadow: none;
+}
+.fuel-form select {
+    width: 100%;
+    margin: 8px 0;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    background-color: white;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 16px;
+}
+.fuel-form .fuel-full {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    grid-column: 1 / -1;
+}
+.fuel-form .fuel-full input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+}
+.trip-section .fuel-form .field-error {
+    margin-bottom: 8px;
+}
+.fuel-message {
+    grid-column: 1 / -1;
+    min-height: 20px;
+}
+
+/* TEAM AND INVITES */
+.team-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.team-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 20px;
+    padding: 15px 0;
+    border-top: 1px solid #ddd;
+}
+.team-list li:first-child {
+    padding-top: 0;
+    border-top: none;
+}
+.team-list div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.team-list span {
+    display: block;
+    margin-top: 4px;
+    font-size: 16px;
+}
+.team-list button {
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid black;
+    background-color: white;
+    color: black;
+    font-family: "Sora", sans-serif;
+    font-size: 14px;
+    cursor: pointer;
+}
+.team-list button:enabled:hover {
+    background-color: black;
+    color: white;
+}
+.new-invite {
+    margin-top: 25px;
+    padding: 20px;
+    border: 1px solid black;
+}
+.new-invite label {
+    width: auto;
+}
+.new-invite input {
+    font-size: 16px;
+}
+.signup-note {
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 18px;
+}
+.signup-select {
+    width: 100%;
+    margin: 10px 0 20px;
+    padding: 8px;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    background-color: white;
+    font-family: "Space Grotesk", sans-serif;
+}
+.sidebar-company {
+    margin: 2px 0 4px;
+    color: #ccc;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+/* OFFICE PAGES: FLEET, CLIENTS, DRIVERS AND TRIPS */
+.plain-button {
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid black;
+    background-color: white;
+    color: black;
+    font-family: "Sora", sans-serif;
+    font-size: 14px;
+    cursor: pointer;
+}
+.plain-button:enabled:hover, .plain-button[aria-pressed="true"] {
+    background-color: black;
+    color: white;
+}
+.plain-button:disabled {
+    border-color: #ccc;
+    color: #767676;
+    cursor: default;
+}
+.record-title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+}
+.record-title h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.form-buttons, .list-choice {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 10px;
+}
+.list-choice {
+    margin-top: 25px;
+}
+.list-search {
+    max-width: 400px;
+    margin-top: 25px;
+}
+.list-search input {
+    font-size: 16px;
+}
+/* Holds several white sections, so it has no card of its own */
+.trip-form {
+    width: auto;
+    height: auto;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 18px;
+}
+.trip-form .fuel-form {
+    margin-top: 0;
+}
+.town-picker ul {
+    margin: 0 0 8px;
+    padding: 0;
+    border: 1px solid #ddd;
+    list-style: none;
+}
+.town-picker li button {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: none;
+    background-color: white;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 16px;
+    text-align: left;
+    cursor: pointer;
+}
+.town-picker li button:hover, .town-picker li button:focus-visible {
+    background-color: black;
+    color: white;
+}
+.town-hint {
+    font-size: 14px;
+}
+.cargo-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    align-items: start;
+    gap: 10px 20px;
+    min-width: 0;
+    margin: 0 0 20px;
+    padding: 15px;
+    border: 1px solid #ddd;
+}
+.cargo-row input {
+    width: 100%;
+    margin: 8px 0;
+    padding: 10px;
+    box-sizing: border-box;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    font-size: 16px;
+}
+.cargo-row button {
+    justify-self: start;
+}
+.trip-warnings {
+    margin-bottom: 30px;
+    border-left: 6px solid #f9a825;
+}
+.trip-warnings ul {
+    margin: 0;
+    padding-left: 20px;
+    line-height: 1.6;
 }
 
 /* A link that looks like the black buttons */

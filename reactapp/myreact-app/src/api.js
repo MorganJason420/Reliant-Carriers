@@ -17,3 +17,23 @@ export const getTrips = () => axios.get(`${API_URL}/api/trips/`, withToken());
 export const getTrip = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/`, withToken());
 export const getDuty = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, withToken());
 export const changeDuty = (id, change) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, change, withToken());
+export const getFuel = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, withToken());
+export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, withToken());
+
+export const getCountries = () => axios.get(`${API_URL}/api/countries/`);
+export const checkInvite = (invite) => axios.post(`${API_URL}/api/invite/`, { invite });
+
+// For owners
+export const getTeam = () => axios.get(`${API_URL}/api/team/`, withToken());
+export const setAccess = (id, isActive) => axios.patch(`${API_URL}/api/team/${id}/`, { is_active: isActive }, withToken());
+export const inviteToTeam = (invite) => axios.post(`${API_URL}/api/team/invites/`, invite, withToken());
+export const cancelInvite = (id) => axios.delete(`${API_URL}/api/team/invites/${id}/`, withToken());
+
+// For owners and dispatchers. kind is vehicles, clients, drivers or trips.
+const office = (path) => `${API_URL}/api/office/${path}`;
+export const getRecords = (kind) => axios.get(office(`${kind}/`), withToken());
+export const addRecord = (kind, details) => axios.post(office(`${kind}/`), details, withToken());
+export const saveRecord = (kind, id, details) => axios.patch(office(`${kind}/${encodeURIComponent(id)}/`), details, withToken());
+export const getOfficeTrips = (show, page) => axios.get(office(`trips/?show=${show}&page=${page}`), withToken());
+export const getOfficeTrip = (id) => axios.get(office(`trips/${encodeURIComponent(id)}/`), withToken());
+export const findTowns = (typed) => axios.get(office(`towns/?q=${encodeURIComponent(typed)}`), withToken());

@@ -7,8 +7,10 @@ import { homePathFor } from '../homePath';
 // Same width as the phone rules in components.css
 const isSmallScreen = () => window.innerWidth <= 900;
 
-// The menu frame shared by drivers and admins: open/close button, logo,
-// general links and logout. Each role passes its own extra items as children.
+// The menu frame shared by drivers and admins: logo, general links and logout.
+// Each role passes its own extra items as children.
+// On computers the menu slides out when the mouse reaches the left edge (see MENU ON HOVER in
+// components.css). The button and isOpen are only for screens without a mouse: phones and tablets.
 function Sidebar({ user, badge, onLogout, children }) {
     const [isOpen, setIsOpen] = useState(() => !isSmallScreen());
     const navigate = useNavigate();
@@ -40,6 +42,7 @@ function Sidebar({ user, badge, onLogout, children }) {
                     <img src={logo} alt="" className="sidebar-logo" />
                     <div>
                         <div className="brand-name">RELIANT CARRIERS</div>
+                        <div className="sidebar-company">{user.company}</div>
                         <span className="user-badge">{badge}</span>
                     </div>
                 </div>

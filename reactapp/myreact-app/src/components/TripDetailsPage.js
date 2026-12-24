@@ -2,22 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import '../components.css';
 import { getTrip } from '../api';
-import { formatDate, formatTime, statusLabel, tripTitle } from '../tripText';
+import { formatTime, statusLabel, tripTitle } from '../tripText';
 import DutyLog from './DutyLog';
+import Expiry from './Expiry';
+import FuelLog from './FuelLog';
 import TripMap from './TripMap';
-
-// Django decides the status, so every page (and later the AI agent) agrees on it
-const expiryLabels = { valid: 'Valid', expires_soon: 'Expires soon', expired: 'Expired' };
-
-function Expiry({ expiry }) {
-    if (!expiry) return 'Not set';
-    return (
-        <>
-            <span className={`expiry-label ${expiry.status}`}>{expiryLabels[expiry.status]}</span>{' '}
-            {formatDate(expiry.date)}
-        </>
-    );
-}
 
 const withUnit = (value, unit) => (value == null ? null : `${value.toLocaleString()} ${unit}`);
 
@@ -48,20 +37,28 @@ const driverRows = (driver) => [
     ['Licence', <Expiry expiry={driver.licence_expiry} />],
 ];
 
-function TripDetails({ trip, onLogout }) {
+function TripDetails({ trip, isOffice, onLogout }) {
     const { vehicle, driver, co_driver: coDriver, client, cargo } = trip;
 
     return (
         <>
             <h1 className="info-title">{tripTitle(trip)}</h1>
             <p>Trip {trip.id} | {statusLabel(trip)}</p>
+            {isOffice && <Link className="profile-save button-link" to={`/trips/${trip.id}/edit`}>Edit this trip</Link>}
+            {trip.warnings?.length > 0 && (
+                <section className="trip-section trip-warnings">
+                    <h2>PLEASE CHECK</h2>
+                    <ul>{trip.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+                </section>
+            )}
 
             <TripMap trip={trip} />
             <p className="trip-note">
                 The dashed line joins pickup and drop-off. It is not the road route. Place names are the nearest town.
             </p>
 
-            <DutyLog key={trip.id} tripId={trip.id} onLogout={onLogout} />
+            <DutyLog key={`duty-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
+            <FuelLog key={`fuel-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
 
             <Section title="JOURNEY" rows={[
                 ['From', trip.pickup_location.place],
@@ -114,7 +111,7 @@ function TripDetails({ trip, onLogout }) {
     );
 }
 
-function TripDetailsPage({ onLogout }) {
+function TripDetailsPage({ isOffice, onLogout }) {
     const { tripId } = useParams(); // the 3 in /trips/3
     const [trip, setTrip] = useState(null);
     const [message, setMessage] = useState('Loading this trip...');
@@ -134,9 +131,9 @@ function TripDetailsPage({ onLogout }) {
 
     return (
         <div className="trips-page">
-            <Link className="back-link" to="/trips">Back to my trips</Link>
+            <Link className="back-link" to="/trips">{isOffice ? 'Back to trips' : 'Back to my trips'}</Link>
             <p role="status">{message}</p>
-            {trip && <TripDetails trip={trip} onLogout={onLogout} />}
+            {trip && <TripDetails trip={trip} isOffice={isOffice} onLogout={onLogout} />}
         </div>
     );
 }

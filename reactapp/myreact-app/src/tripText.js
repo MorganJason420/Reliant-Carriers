@@ -1,6 +1,6 @@
 // Wording shared by the trip list and the trip details page
 
-const statuses = {
+export const statuses = {
     planned: 'Planned',
     in_progress: 'In progress',
     completed: 'Completed',

@@ -17,10 +17,16 @@ import LandingPage from './components/LandingPage';
 import AboutPage from './components/AboutPage';
 import ContactPage from './components/ContactPage';
 import ProfilePage from './components/ProfilePage';
+import TeamPage from './components/TeamPage';
+import FleetPage from './components/FleetPage';
+import ClientsPage from './components/ClientsPage';
+import DriversPage from './components/DriversPage';
+import OfficeTripsPage from './components/OfficeTripsPage';
+import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
 import Footer from './components/Footer';
-import { homePathFor } from './homePath';
+import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
 
 // ... imports ...
 
@@ -43,8 +49,8 @@ function ScrollManager() {
 
 function App() {
   const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
+    const savedUser = JSON.parse(localStorage.getItem('user'));
+    return isKnownUser(savedUser) ? savedUser : null;
   });
 
   const [authView, setAuthView] = useState('login'); 
@@ -66,7 +72,7 @@ function App() {
     localStorage.removeItem('token');
   }, []);
 
-  // Where this visitor belongs: /login, /UserHomePage or /AdminHomePage
+  // Where this visitor belongs: /login, /UserHomePage or /AdminHomePage (see homePath.js)
   const goHome = <Navigate to={homePathFor(user)} replace />;
 
   return (
@@ -77,7 +83,7 @@ function App() {
 
         <div className={user ? "main-layout-with-sidebar" : "main-layout"}>
           {user && (
-            user?.role === 'admin' 
+            isOffice(user)
               ? <AdminSidebar user={user} onLogout={handleLogout} />
               : <UserSidebar user={user} onLogout={handleLogout} />
           )}
@@ -102,11 +108,20 @@ function App() {
               <Route path="/contact" element={<ContactPage />} />
 
               {/* Protected pages: the wrong role goes to its own home, visitors go to login */}
-              <Route path="/UserHomePage" element={user && user.role !== 'admin' ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
-              <Route path="/trips" element={user && user.role !== 'admin' ? <TripsPage onLogout={handleLogout} /> : goHome} />
-              <Route path="/trips/:tripId" element={user && user.role !== 'admin' ? <TripDetailsPage onLogout={handleLogout} /> : goHome} />
-              <Route path="/profile" element={user && user.role !== 'admin' ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
-              <Route path="/AdminHomePage" element={user?.role === 'admin' ? <AdminHomePage onLogout={handleLogout} /> : goHome} />
+              <Route path="/UserHomePage" element={isDriver(user) ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
+              <Route path="/profile" element={isDriver(user) ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
+              <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage onLogout={handleLogout} /> : goHome} />
+              <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
+
+              <Route path="/fleet" element={isOffice(user) ? <FleetPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/clients" element={isOffice(user) ? <ClientsPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/drivers" element={isOffice(user) ? <DriversPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/trips/new" element={isOffice(user) ? <TripFormPage key="new" onLogout={handleLogout} /> : goHome} />
+              <Route path="/trips/:tripId/edit" element={isOffice(user) ? <TripFormPage key="edit" onLogout={handleLogout} /> : goHome} />
+
+              {/* Everyone has trips: drivers see their own, the office sees the whole company's */}
+              <Route path="/trips" element={!user ? goHome : isOffice(user) ? <OfficeTripsPage onLogout={handleLogout} /> : <TripsPage onLogout={handleLogout} />} />
+              <Route path="/trips/:tripId" element={user ? <TripDetailsPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
