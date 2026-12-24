@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import Sidebar from './Sidebar';
 
-// Driver menu. The ELD log link goes in here when that page is built.
+// Driver menu. Duty logs are on each trip's own page.
 function UserSidebar({ user, onLogout }) {
     return (
         <Sidebar user={user} badge="DRIVER PORTAL" onLogout={onLogout}>

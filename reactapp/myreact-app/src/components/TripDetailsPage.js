@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import '../components.css';
 import { getTrip } from '../api';
 import { formatDate, formatTime, statusLabel, tripTitle } from '../tripText';
+import DutyLog from './DutyLog';
 import TripMap from './TripMap';
 
 // Django decides the status, so every page (and later the AI agent) agrees on it
@@ -47,7 +48,7 @@ const driverRows = (driver) => [
     ['Licence', <Expiry expiry={driver.licence_expiry} />],
 ];
 
-function TripDetails({ trip }) {
+function TripDetails({ trip, onLogout }) {
     const { vehicle, driver, co_driver: coDriver, client, cargo } = trip;
 
     return (
@@ -59,6 +60,8 @@ function TripDetails({ trip }) {
             <p className="trip-note">
                 The dashed line joins pickup and drop-off. It is not the road route. Place names are the nearest town.
             </p>
+
+            <DutyLog key={trip.id} tripId={trip.id} onLogout={onLogout} />
 
             <Section title="JOURNEY" rows={[
                 ['From', trip.pickup_location.place],
@@ -133,7 +136,7 @@ function TripDetailsPage({ onLogout }) {
         <div className="trips-page">
             <Link className="back-link" to="/trips">Back to my trips</Link>
             <p role="status">{message}</p>
-            {trip && <TripDetails trip={trip} />}
+            {trip && <TripDetails trip={trip} onLogout={onLogout} />}
         </div>
     );
 }

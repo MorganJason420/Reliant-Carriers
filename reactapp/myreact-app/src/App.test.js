@@ -230,6 +230,17 @@ describe('driver profile', () => {
   });
 });
 
+// A trip page asks for the trip and its duty log separately. The trip list is empty here.
+const noLog = {
+  now: '2026-02-05T15:00:00Z', can_change: false, my_status: null, country: 'Kenya', hours: null,
+  people: [{ id: 1, name: 'Asha Test', is_me: true, changes: [] }],
+};
+const giveTrip = (trip, log = noLog) =>
+  axios.get.mockImplementation((url) => {
+    if (url.endsWith('/trips/')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: url.endsWith('/duty/') ? log : trip });
+  });
+
 describe('my trips', () => {
   const listed = {
     id: 3, status: 'in_progress', vehicle: 'KDA 123A',
@@ -278,17 +289,17 @@ describe('my trips', () => {
     expect(card).toHaveTextContent('Truck: KDA 123A');
     expect(screen.getByRole('link', { name: /Trip 2/ })).toHaveTextContent('Status not set');
 
-    axios.get.mockResolvedValue({ data: full });
+    giveTrip(full);
     fireEvent.click(card);
     await expectPath('/trips/3');
     expect(await screen.findByRole('heading', { name: 'Juja to Embu' })).toBeInTheDocument();
-    expect(axios.get).toHaveBeenLastCalledWith('http://localhost:8000/api/trips/3/', expect.anything());
+    expect(axios.get).toHaveBeenCalledWith('http://localhost:8000/api/trips/3/', expect.anything());
     clickLink('Back to my trips');
     await expectPath('/trips');
   });
 
   test('details show the journey, truck, people, client, cargo and map', async () => {
-    axios.get.mockResolvedValue({ data: full });
+    giveTrip(full);
     openAs('user', '/trips/3');
     await screen.findByRole('heading', { name: 'Juja to Embu' });
     expect(fact('JOURNEY', 'From')).toBe('Juja');
@@ -314,7 +325,7 @@ describe('my trips', () => {
   });
 
   test('details of a trip with nothing filled in say so', async () => {
-    axios.get.mockResolvedValue({ data: { ...full, vehicle: null, co_driver: null, client: null, cargo: [] } });
+    giveTrip({ ...full, vehicle: null, co_driver: null, client: null, cargo: [] });
     openAs('user', '/trips/3');
     expect(await screen.findByText(/No truck has been set/)).toBeInTheDocument();
     expect(screen.getByText(/no co-driver/)).toBeInTheDocument();
@@ -336,6 +347,115 @@ describe('my trips', () => {
     axios.get.mockRejectedValue({ response: { status: 401 } });
     openAs('user', path);
     await expectPath('/login');
+  });
+});
+
+describe('duty log', () => {
+  const point = { lat: 0, lng: 0, place: null };
+  const trip = {
+    id: 3, status: 'in_progress', pickup_time: '2026-02-05T06:00:00Z', drop_off_time: '2026-02-05T14:00:00Z',
+    pickup_location: point, drop_off_location: point, current_location: point,
+    vehicle: null, driver: { name: 'Asha Test' }, co_driver: null, client: null, cargo: [],
+  };
+  // Times without a Z are local, so these tests mean the same in every time zone
+  const at = (time) => new Date(`2026-02-${time}`).toISOString();
+  const log = {
+    now: at('05T15:00'), can_change: true, my_status: 'driving', country: 'United States',
+    hours: {
+      rules: 'USA', driving_left_minutes: 135,
+      limits: [{ label: 'Driving this shift', limit_minutes: 660, left_minutes: 135 }],
+    },
+    people: [
+      {
+        id: 1, name: 'Asha Test', is_me: true, changes: [
+          { id: 10, status: 'on_duty', started_at: at('04T22:00'), ended_at: at('05T06:00'), place: 'Juja' },
+          { id: 11, status: 'driving', started_at: at('05T06:00'), ended_at: null, place: '' },
+        ],
+      },
+      { id: 2, name: 'Brian Mate', is_me: false, changes: [] },
+    ],
+  };
+  const openLog = async (changes = {}) => {
+    giveTrip(trip, { ...log, ...changes });
+    openAs('user', '/trips/3');
+    await screen.findByText(/working record/);
+    await waitFor(() => expect(screen.queryByText('Loading the log...')).toBeNull());
+  };
+  const useLocation = (geolocation) =>
+    Object.defineProperty(navigator, 'geolocation', { value: geolocation, configurable: true });
+
+  afterEach(() => useLocation(undefined));
+
+  test('shows the hours left and today, splitting a duty that crosses midnight', async () => {
+    await openLog();
+    expect(screen.getByText('2h 15m')).toBeInTheDocument();
+    expect(screen.getByText('2h 15m left of 11h 0m')).toBeInTheDocument();
+    expect(screen.getByText(/On duty, not driving, near Juja \(6h 0m\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Driving \(9h 0m so far\)/)).toBeInTheDocument();
+    expect(screen.getByTitle('Driving: 9h 0m')).toHaveStyle({ left: '25%', width: '37.5%' });
+    expect(screen.getByText('Nothing recorded on this day.')).toBeInTheDocument(); // the co-driver
+    expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled();
+
+    clickButton('Previous day');
+    expect(screen.getByText(/On duty, not driving, near Juja \(2h 0m\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/so far/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Previous day' })).toBeDisabled();
+  });
+
+  test('saves a new status with the location', async () => {
+    useLocation({ getCurrentPosition: (found) => found({ coords: { latitude: -1.2, longitude: 36.8 } }) });
+    axios.post.mockResolvedValue({ data: { ...log, my_status: 'off_duty' } });
+    await openLog();
+    expect(screen.getByRole('button', { name: 'Driving' })).toBeDisabled();
+    clickButton('Off duty');
+    expect(await screen.findByText('Your status has been saved.')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith(
+      'http://localhost:8000/api/trips/3/duty/', { status: 'off_duty', lat: -1.2, lng: 36.8 },
+      { headers: { Authorization: 'Token test-token' } },
+    );
+    expect(screen.getByRole('button', { name: 'Off duty' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('still saves when the driver does not share their location', async () => {
+    useLocation({ getCurrentPosition: (found, refused) => refused() });
+    axios.post.mockResolvedValue({ data: log });
+    await openLog();
+    clickButton('Sleeper berth');
+    await screen.findByText('Your status has been saved.');
+    expect(axios.post).toHaveBeenLastCalledWith(expect.any(String), { status: 'sleeper' }, expect.anything());
+  });
+
+  test('explains a change Django refuses, and can be tried again', async () => {
+    axios.post.mockRejectedValue({ response: { status: 400, data: { detail: 'This trip is closed.' } } });
+    await openLog();
+    clickButton('Off duty');
+    expect(await screen.findByText('This trip is closed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Off duty' })).toBeEnabled();
+  });
+
+  test('says clearly when there is no driving time left', async () => {
+    await openLog({ hours: { ...log.hours, driving_left_minutes: 0 } });
+    expect(screen.getByText('No driving time left')).toBeInTheDocument();
+  });
+
+  test.each([['Kenya', /not worked out for trucks registered in Kenya/], [null, /once this trip has a truck/]])(
+    'no hours left for %s', async (country, message) => {
+      await openLog({ hours: null, country });
+      expect(screen.getByText(message)).toBeInTheDocument();
+    });
+
+  test('a closed trip shows its log without buttons', async () => {
+    await openLog({ can_change: false, hours: null });
+    expect(screen.queryByRole('button', { name: 'Off duty' })).toBeNull();
+    expect(screen.getByText('Asha Test (you)')).toBeInTheDocument();
+  });
+
+  test('a long rest after the trip does not add empty days', async () => {
+    const [first] = log.people;
+    const changes = [...first.changes.slice(0, 1), { ...first.changes[1], status: 'off_duty' }];
+    await openLog({ now: at('25T15:00'), people: [{ ...first, changes }] });
+    expect(screen.getByText('Feb 5, 2026')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled();
   });
 });
 

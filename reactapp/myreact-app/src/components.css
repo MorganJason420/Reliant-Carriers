@@ -1320,6 +1320,108 @@ input {
     list-style: none;
 }
 
+/* DUTY LOG */
+.driving-left {
+    font-size: 22px;
+}
+.trip-section .driving-left, .trip-section #duty-question {
+    margin-bottom: 20px;
+}
+.trip-section #duty-question {
+    margin-top: 25px;
+}
+.duty-buttons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    gap: 10px;
+    margin-bottom: 15px;
+}
+.duty-buttons button, .duty-days button {
+    min-height: 48px;
+    padding: 10px 16px;
+    border: 1px solid black;
+    background-color: white;
+    color: black;
+    font-family: "Sora", sans-serif;
+    font-size: 14px;
+    cursor: pointer;
+}
+.duty-buttons button:enabled:hover, .duty-days button:enabled:hover,
+.duty-buttons button[aria-pressed="true"] {
+    background-color: black;
+    color: white;
+}
+.duty-buttons button:disabled, .duty-days button:disabled {
+    cursor: default;
+}
+.duty-buttons button:disabled:not([aria-pressed="true"]), .duty-days button:disabled {
+    border-color: #ccc;
+    color: #767676;
+}
+.duty-days {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 25px;
+}
+.duty-chart {
+    margin-top: 25px;
+}
+.duty-chart h3 {
+    margin: 0 0 12px;
+    font-size: 18px;
+}
+.duty-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+.duty-track {
+    position: relative;
+    grid-column: 1 / -1;
+    height: 16px;
+    /* A faint line every 6 hours, matching the times underneath */
+    background: repeating-linear-gradient(to right, #ccc 0 1px, #f4f4f4 1px 25%);
+}
+.duty-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 2px; /* so a few minutes can still be seen */
+    background-color: #1a1a1a;
+}
+.duty-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+}
+/* No width, so each time is centred on its line in the chart */
+.duty-times span {
+    display: flex;
+    justify-content: center;
+    width: 0;
+}
+.duty-times span:first-child {
+    justify-content: flex-start;
+}
+.duty-times span:last-child {
+    justify-content: flex-end;
+}
+.trip-section .trip-note {
+    margin-top: 15px;
+}
+.duty-list {
+    margin: 15px 0 0;
+    padding: 0;
+    font-size: 16px;
+    line-height: 1.7;
+    list-style: none;
+}
+
 /* A link that looks like the black buttons */
 .button-link {
     display: inline-block;
