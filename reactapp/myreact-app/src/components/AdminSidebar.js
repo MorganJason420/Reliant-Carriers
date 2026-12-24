@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom'; // 1. Import useNavigate
+import { Link, useNavigate } from 'react-router-dom'; // 1. Import useNavigate
 import '../components.css'; 
 import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 
@@ -34,7 +34,7 @@ function AdminSidebar({ onLogout }) { // 2. Accept onLogout prop
                 <div className="sidebar-content">
                     <div className="nav-section">
                         <small className="section-title">GENERAL</small>
-                        <a href="#Home">Home</a>
+                        <Link to="/AdminHomePage">Home</Link>
                         <a href="#About">About</a>
                         <a href="#Services">Services</a>
                         <a href="#Profile">Profile</a>
@@ -44,7 +44,7 @@ function AdminSidebar({ onLogout }) { // 2. Accept onLogout prop
                     <div className="nav-section admin-section">
                         <small className="section-title">ADMIN & LOGISTICS</small>
                         <button className="nav-btn">Fleet Management</button>
-                        <button className="nav-btn">Approve Accounts</button>
+                        <button href="#admin" className="nav-btn">Approve Accounts</button>
                         <button className="nav-btn">ELD Logs</button>
                         <button className="nav-btn">Live Map</button>
                     </div>

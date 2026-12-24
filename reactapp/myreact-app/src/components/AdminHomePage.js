@@ -19,7 +19,7 @@ L.Icon.Default.mergeOptions({
 });
 
 
-function AdminHomePage() { // Removed the 'user' prop as it's fetched via API now
+function AdminHomePage({ onLogout }) { // Removed the 'user' prop as it's fetched via API now
     const [profileData, setProfileData] = useState(null); // Use profileData to store fetched user info
     const [isMounted, setIsMounted] = useState(false);
 
@@ -37,9 +37,10 @@ function AdminHomePage() { // Removed the 'user' prop as it's fetched via API no
         })
         .catch(error => {
             console.error("Admin Profile Fetch Error:", error);
-            // Handle potential errors, e.g., if token is invalid or expired
+            // 401 = Django no longer accepts this token, so make them log in again
+            if (error.response?.status === 401) onLogout();
         });
-    }, []);
+    }, [onLogout]);
     let DefaultIcon = L.icon({
     iconUrl: icon,
     shadowUrl: iconShadow,

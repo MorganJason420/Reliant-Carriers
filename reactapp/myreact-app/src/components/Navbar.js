@@ -23,12 +23,11 @@ function Navbar(){
           </div>
 
           <div className="nav-links">
-            <a href="#Home">Home</a>
-            <a href="#About">About</a>
-            <a href="#Services">Services</a>
-            <a href="#Profile">Profile</a>
+            <Link to="/">Home</Link>
+            <Link to="/about">About</Link>
+            <Link to="/#services">Services</Link>
             <Link to="/login">Login</Link>
-            <a href="{% url 'contact' %}">Contact Us</a>
+            <Link to="/contact">Contact Us</Link>
           </div>
         </div>
       </nav>

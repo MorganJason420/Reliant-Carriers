@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import '../components.css';
+import { homePathFor } from '../homePath';
 
 function MainSidebar({ user, onLogout }) { // Added onLogout prop
     const [isOpen, setIsOpen] = useState(true);
@@ -19,6 +21,7 @@ function MainSidebar({ user, onLogout }) { // Added onLogout prop
             </div>
 
             <div className="nav-links">
+                <Link to={homePathFor(user)}>Home</Link>
                 <a href="#Profile">Profile Settings</a>
                 {isAdmin && (
                     <>

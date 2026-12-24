@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import '../components.css';
 import { useNavigate } from 'react-router-dom';
+import { homePathFor } from '../homePath';
 
 function Login({ onLoginSuccess, switchToSignup }) {
     // 1. Initialize state hooks
@@ -41,12 +42,8 @@ function Login({ onLoginSuccess, switchToSignup }) {
                 onLoginSuccess(userData);
             }
 
-            // REDIRECT: Match the paths defined in your App.js Routes
-            if (userData.role === 'admin') {
-                navigate('/AdminHomePage'); 
-            } else {
-                navigate('/UserHomePage');
-            }
+            // REDIRECT: homePathFor picks the admin or driver home page
+            navigate(homePathFor(userData), { replace: true });
             
         } catch (err) {
             console.error("Login Error Detail:", err);

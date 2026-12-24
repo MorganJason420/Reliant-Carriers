@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 
-function UserHomePage({ user }) {
+function UserHomePage({ user, onLogout }) {
   const [profileData, setProfileData] = useState(null);
 
   useEffect(() => {
@@ -18,8 +18,10 @@ function UserHomePage({ user }) {
     })
     .catch(error => {
       console.error("Profile Fetch Error:", error);
+      // 401 = Django no longer accepts this token, so make them log in again
+      if (error.response?.status === 401) onLogout();
     });
-  }, []);
+  }, [onLogout]);
 
   return (
     <div className='reliant-container'>

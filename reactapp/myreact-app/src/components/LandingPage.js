@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { homePathFor } from '../homePath';
 import localImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 import aboutImage from '../images/Images-Logos/Trucker_Model_030618-35_Cleared-scaled (1).jpg';
 import longHaul from '../images/staticimages/Longhaultrucks.webp';
@@ -15,8 +16,7 @@ function LandingPage({ user, setAuthView }) {
   const handleButtonClick = () => {
     if (user) {
       // If logged in, go to the correct dashboard based on role
-      const target = user.role === 'admin' ? '/AdminDashboard' : '/UserHomePage';
-      navigate(target);
+      navigate(homePathFor(user));
     } else {
       // 2. USE setAuthView to ensure the Signup form shows up
       setAuthView('signup'); 
@@ -64,8 +64,8 @@ function LandingPage({ user, setAuthView }) {
           </p>
         </div>
         <div className="about-discover">
-          <button className="button2">
-            <a href="{% url 'about' %}"> Discover More</a>
+          <button className="button2" onClick={() => navigate('/about')}>
+            Discover More
           </button>
         </div>
         <div className="about-image">
@@ -76,7 +76,7 @@ function LandingPage({ user, setAuthView }) {
           />
         </div>
       </div>
-      <div className="services-section">
+      <div className="services-section" id="services">
         <div className="services-header">
           <h2>OUR SERVICES</h2>
           <div className="services-p">
@@ -85,11 +85,11 @@ function LandingPage({ user, setAuthView }) {
             transport solutions tailored to the specific demands of our clients.
           </div>
           <div className="services-button">
-            <button className="service-btn">Explore Services</button>
+            <button className="service-btn" onClick={() => navigate('/#services-list')}>Explore Services</button>
           </div>
         </div>
       </div>
-      <div className="services-examples">
+      <div className="services-examples" id="services-list">
         <hr />
         <div className="service1">
           <div className="service1-img">
