@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { checkInvite, getCountries, signUp } from '../api';
 import { roleNames } from '../homePath';
+import PasswordInput from './PasswordInput';
 import '../components.css'; 
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -114,10 +115,10 @@ function SignupForm({ switchToLogin }) {
                     <input type="email" required placeholder="Email" onChange={(e) => setFormData({...formData, email: e.target.value})} />
                 </label>
                 <label className='label-input'>Password<br/>
-                    <input type="password" required placeholder="Password" onChange={(e) => setFormData({...formData, password: e.target.value})} />
+                    <PasswordInput required autoComplete="new-password" placeholder="Password" onChange={(e) => setFormData({...formData, password: e.target.value})} />
                 </label>
                 <label className='label-input'>Confirm Password<br/>
-                    <input type="password" required placeholder="Confirm Password" onChange={(e) => setFormData({...formData, password_confirm: e.target.value})} />
+                    <PasswordInput required autoComplete="new-password" placeholder="Confirm Password" onChange={(e) => setFormData({...formData, password_confirm: e.target.value})} />
                 </label>
 
                 {error && <p className="error" style={{ color: 'red', marginTop: '10px' }}>{error}</p>}

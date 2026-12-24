@@ -3,6 +3,7 @@ import { logIn } from '../api';
 import '../components.css';
 import { useNavigate } from 'react-router-dom';
 import { homePathFor } from '../homePath';
+import PasswordInput from './PasswordInput';
 
 function Login({ onLoginSuccess, switchToSignup }) {
     // 1. Initialize state hooks
@@ -75,8 +76,8 @@ function Login({ onLoginSuccess, switchToSignup }) {
                     </div>
                     <div className="form-group">
                         <label>Password:</label><br/>
-                        <input 
-                            type="password" 
+                        <PasswordInput
+                            autoComplete="current-password"
                             required 
                             placeholder="Enter password"
                             onChange={(e) => setCredentials({...credentials, password: e.target.value})} 

@@ -106,6 +106,20 @@ describe('logging in and out', () => {
     expect(localStorage.getItem('token')).toBeNull();
   });
 
+  test.each([['/login', ['Enter password']], ['/signup', ['Password', 'Confirm Password']]])(
+    'passwords on %s can be shown and hidden, one box at a time', async (path, boxes) => {
+      openAs(null, path);
+      const inputs = boxes.map((name) => screen.getByPlaceholderText(name));
+      fireEvent.change(inputs[0], { target: { value: 'secret' } });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Show password' })[0]);
+      expect(inputs.map((input) => input.type)).toEqual(['text', 'password'].slice(0, boxes.length));
+      expect(inputs[0]).toHaveValue('secret');
+      clickButton('Hide password');
+      expect(inputs[0]).toHaveAttribute('type', 'password');
+      expect(axios.post).not.toHaveBeenCalled();
+      await waitFor(() => expect(window.location.pathname).toBe(path));
+    });
+
   test('a failed login shows the reason', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     axios.post.mockRejectedValue({ response: { data: { non_field_errors: ['Invalid username or password.'] } } });

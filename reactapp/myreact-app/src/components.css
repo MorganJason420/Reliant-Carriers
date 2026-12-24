@@ -951,6 +951,34 @@ input[type="password"] {
     box-sizing: border-box;
     border: 1px solid #ddd;
 }
+/* Password box with an eye button inside its right edge */
+.password-box {
+    position: relative;
+    display: block;
+    margin: 10px 0 20px;
+}
+.password-box input[type] {
+    margin: 0;
+    padding-right: 46px; /* keeps the text clear of the eye */
+}
+.password-box input::-ms-reveal {
+    display: none; /* Edge adds its own eye */
+}
+.password-box button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #333;
+    cursor: pointer;
+}
 .label-input{
     width: 100%;
     position: relative;
