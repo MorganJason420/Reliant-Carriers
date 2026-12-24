@@ -53,6 +53,8 @@ function Sidebar({ user, badge, onLogout, children }) {
                         <NavLink to={homePathFor(user)}>Home</NavLink>
                         <NavLink to="/about">About</NavLink>
                         <NavLink to="/contact">Contact Us</NavLink>
+                        <NavLink to="/email">My Email</NavLink>
+                        <NavLink to="/password">Change Password</NavLink>
                     </div>
                     {children}
                 </nav>

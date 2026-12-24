@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { logIn } from '../api';
 import '../components.css';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { homePathFor } from '../homePath';
 import PasswordInput from './PasswordInput';
 
@@ -90,6 +90,7 @@ function Login({ onLoginSuccess, switchToSignup }) {
                     <button className="login-button btn" type="submit">Login</button>
                 </form>           
                 
+                <p className="login-text"><Link to="/forgot-password">Forgot your password?</Link></p>
                 <p className="login-text">
                     Don't have an account? 
                     <span 

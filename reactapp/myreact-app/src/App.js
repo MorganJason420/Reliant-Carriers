@@ -17,6 +17,8 @@ import LandingPage from './components/LandingPage';
 import AboutPage from './components/AboutPage';
 import ContactPage from './components/ContactPage';
 import ProfilePage from './components/ProfilePage';
+import { ConfirmEmailPage, EmailBanner, EmailPage } from './components/EmailPages';
+import { ChangePasswordPage, ForgotPasswordPage, ResetPasswordPage } from './components/PasswordPages';
 import TeamPage from './components/TeamPage';
 import FleetPage from './components/FleetPage';
 import ClientsPage from './components/ClientsPage';
@@ -26,6 +28,7 @@ import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
 import Footer from './components/Footer';
+import { getEmail } from './api';
 import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
 
 // ... imports ...
@@ -64,6 +67,14 @@ function App() {
     }
   }, [user]);
 
+  // Whether this person's email is confirmed. Only a reminder, so a failure is left for the pages to handle.
+  const [emailAccount, setEmailAccount] = useState(null);
+  const loadEmail = useCallback(() => {
+    if (user) getEmail().then((response) => setEmailAccount(response.data)).catch(() => {});
+    else setEmailAccount(null);
+  }, [user]);
+  useEffect(() => { loadEmail(); }, [loadEmail]);
+
   // useCallback keeps this the same function between renders, so pages that
   // depend on it don't fetch the profile again every time App re-renders.
   const handleLogout = useCallback(() => {
@@ -71,6 +82,12 @@ function App() {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
   }, []);
+
+  // Changing the password ends every login, so Django sends a new one for this device
+  const handleNewToken = (token) => {
+    localStorage.setItem('token', token);
+    setUser({ ...user, token });
+  };
 
   // Where this visitor belongs: /login, /UserHomePage or /AdminHomePage (see homePath.js)
   const goHome = <Navigate to={homePathFor(user)} replace />;
@@ -89,6 +106,7 @@ function App() {
           )}
 
           <div className="content">
+            {user && <EmailBanner account={emailAccount} />}
             <Routes>
               {/* Public pages: anyone already logged in goes to their own home */}
               <Route path="/" element={user ? goHome : <LandingPage user={user} authView={authView} setAuthView={setAuthView} />} />
@@ -106,10 +124,15 @@ function App() {
               {/* Open to everyone, logged in or not */}
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
+              <Route path="/forgot-password" element={user ? goHome : <ForgotPasswordPage />} />
+              <Route path="/confirm-email" element={<ConfirmEmailPage onConfirmed={loadEmail} />} />
+              <Route path="/reset-password" element={<ResetPasswordPage onLogout={handleLogout} />} />
 
               {/* Protected pages: the wrong role goes to its own home, visitors go to login */}
               <Route path="/UserHomePage" element={isDriver(user) ? <UserHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/profile" element={isDriver(user) ? <ProfilePage user={user} onLogout={handleLogout} /> : goHome} />
+              <Route path="/email" element={user ? <EmailPage account={emailAccount} onChange={setEmailAccount} onLogout={handleLogout} /> : goHome} />
+              <Route path="/password" element={user ? <ChangePasswordPage onNewToken={handleNewToken} onLogout={handleLogout} /> : goHome} />
               <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 

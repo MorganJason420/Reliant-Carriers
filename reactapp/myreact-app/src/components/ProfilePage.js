@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import '../components.css';
 import { getProfile, saveProfile } from '../api';
 
@@ -6,7 +7,6 @@ import { getProfile, saveProfile } from '../api';
 const fields = [
     { name: 'firstname', label: 'First name', maxLength: 15, required: true },
     { name: 'lastname', label: 'Last name', maxLength: 15, required: true },
-    { name: 'email', label: 'Email', type: 'email', maxLength: 254, required: true },
     { name: 'phone', label: 'Phone', type: 'tel', maxLength: 15 },
     { name: 'city', label: 'City', maxLength: 50 },
     { name: 'state', label: 'State / County', maxLength: 50 },
@@ -58,6 +58,7 @@ function ProfilePage({ user, onLogout }) {
         <div className="profile-page">
             <h1 className="info-title">MY PROFILE</h1>
             <p className="profile-username">Username: {user.username}</p>
+            <p className="profile-username"><Link className="back-link" to="/email">Change my email</Link></p>
 
             {form && (
                 <form className="profile-form" onSubmit={handleSubmit}>

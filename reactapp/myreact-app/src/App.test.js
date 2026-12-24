@@ -63,6 +63,16 @@ describe('everyone lands on the right page', () => {
     ['owner', ADMIN_HOME, ADMIN_HOME],
     ['owner', '/unknown', ADMIN_HOME],
     [null, '/profile', '/login'],
+    [null, '/password', '/login'],
+    [null, '/email', '/login'],
+    ['driver', '/email', '/email'],
+    [null, '/confirm-email', '/confirm-email'],
+    ['owner', '/confirm-email', '/confirm-email'],
+    ['driver', '/password', '/password'],
+    ['owner', '/password', '/password'],
+    [null, '/forgot-password', '/forgot-password'],
+    ['driver', '/forgot-password', DRIVER_HOME],
+    [null, '/reset-password', '/reset-password'],
     ['driver', '/profile', '/profile'],
     ['owner', '/profile', ADMIN_HOME],
     [null, '/trips', '/login'],
@@ -82,8 +92,6 @@ describe('everyone lands on the right page', () => {
     axios.get.mockReturnValue(new Promise(() => {})); // only the address matters here, so pages stay loading
     openAs(role, path);
     await expectPath(expected);
-    // Wait for the page's profile request, so nothing is left running
-    if (role) await waitFor(() => expect(axios.get).toHaveBeenCalled());
     expect(window.location.pathname).toBe(expected);
   });
 });
@@ -234,7 +242,7 @@ describe('driver profile', () => {
     const [url, details, options] = axios.put.mock.calls[0];
     expect(url).toBe('http://localhost:8000/api/profile/');
     expect(details).toEqual({
-      firstname: 'Asha', lastname: 'Test', email: 'asha@example.com', phone: '', city: 'Mombasa', state: '',
+      firstname: 'Asha', lastname: 'Test', phone: '', city: 'Mombasa', state: '',
     });
     expect(options.headers.Authorization).toBe('Token test-token');
   });
@@ -630,6 +638,106 @@ describe('signing up', () => {
     openAs(null, '/signup#invite=old');
     expect(await screen.findByText('This invite has expired.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign Up' })).toBeNull();
+  });
+});
+
+describe('passwords', () => {
+  const API = 'http://localhost:8000/api/password';
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  test('changing it keeps this device logged in with the new token', async () => {
+    openAs('driver', '/about');
+    clickLink('Change Password');
+    axios.post.mockRejectedValueOnce({ response: { status: 400, data: { current_password: ['That is not your current password.'] } } });
+    type('Current password', 'old');
+    type('New password', 'Tanker-41');
+    type('Type it again', 'Tanker-41');
+    clickButton('Change password');
+    expect(await screen.findByText('That is not your current password.')).toBeInTheDocument();
+
+    axios.post.mockResolvedValueOnce({ data: { token: 'fresh' } });
+    clickButton('Change password');
+    expect(await screen.findByText(/Your password has been changed/)).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual([`${API}/change/`, {
+      current_password: 'old', new_password: 'Tanker-41', confirm_password: 'Tanker-41',
+    }]);
+    expect(localStorage.getItem('token')).toBe('fresh');
+    expect(JSON.parse(localStorage.getItem('user'))).toMatchObject({ role: 'driver', token: 'fresh' });
+  });
+
+  test('forgetting it: asks for a link', async () => {
+    axios.post.mockResolvedValue({ data: { message: 'If we know that username, we have sent a link.' } });
+    openAs(null, '/login');
+    clickLink('Forgot your password?');
+    type('Your username or email', 'asha');
+    clickButton('Send me a link');
+    expect(await screen.findByText(/we have sent a link/)).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith(`${API}/forgot/`, { account: 'asha' });
+  });
+
+  test('forgetting it: the link from the email sets a new one', async () => {
+    openAs('driver', '/reset-password#uid=Mg&token=abc-1');
+    axios.post.mockRejectedValueOnce({ response: { status: 400, data: { detail: 'This link has expired.' } } });
+    type('New password', 'Tanker-41');
+    type('Type it again', 'Tanker-41');
+    clickButton('Save new password');
+    expect(await screen.findByText('This link has expired.')).toBeInTheDocument();
+
+    axios.post.mockResolvedValueOnce({ data: { message: 'You can log in now.' } });
+    clickButton('Save new password');
+    expect(await screen.findByText('You can log in now.')).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual([`${API}/reset/`, {
+      uid: 'Mg', token: 'abc-1', new_password: 'Tanker-41', confirm_password: 'Tanker-41',
+    }]);
+    await waitFor(() => expect(localStorage.getItem('token')).toBeNull());
+    clickLink('Go to login');
+    await expectPath('/login');
+  });
+});
+
+describe('confirming the email', () => {
+  const API = 'http://localhost:8000/api/email';
+  const giveEmail = (account) => axios.get.mockImplementation((url) => Promise.resolve({ data: url === `${API}/` ? account : {} }));
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  test('a reminder leads to a page that sends the link', async () => {
+    giveEmail({ email: 'asha@example.com', is_confirmed: false });
+    openAs('driver', '/about');
+    fireEvent.click(await screen.findByRole('link', { name: 'Confirm it' }));
+    await expectPath('/email');
+    axios.post.mockResolvedValue({ data: { email: 'asha@example.com', is_confirmed: false } });
+    clickButton('Send me a link');
+    expect(await screen.findByText(/sent a link to asha@example.com/)).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop()[0]).toBe(`${API}/send/`);
+  });
+
+  test('no reminder once it is confirmed', async () => {
+    giveEmail({ email: 'asha@example.com', is_confirmed: true });
+    openAs('driver', '/email');
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(screen.queryByText(/Please confirm your email/)).toBeNull();
+  });
+
+  test('changing it asks for the password', async () => {
+    giveEmail({ email: '', is_confirmed: false });
+    openAs('owner', '/email');
+    expect(await screen.findByRole('link', { name: 'Add it' })).toBeInTheDocument();
+    type('Your email', 'new@example.com');
+    type('Your password', 'secret');
+    axios.put.mockResolvedValue({ data: { email: 'new@example.com', is_confirmed: false } });
+    clickButton('Add email');
+    expect(await screen.findByText(/sent a link to new@example.com/)).toBeInTheDocument();
+    expect(axios.put.mock.calls.pop().slice(0, 2)).toEqual([`${API}/`, { email: 'new@example.com', current_password: 'secret' }]);
+    expect(screen.getByLabelText('Your password')).toHaveValue('');
+  });
+
+  test('the link from the email confirms it', async () => {
+    axios.post.mockResolvedValue({ data: { message: 'Your email is confirmed.' } });
+    openAs(null, '/confirm-email#token=abc:1:x');
+    expect(axios.post).not.toHaveBeenCalled();
+    clickButton('Yes, this is my email');
+    expect(await screen.findByText('Your email is confirmed.')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith(`${API}/confirm/`, { token: 'abc:1:x' });
   });
 });
 
