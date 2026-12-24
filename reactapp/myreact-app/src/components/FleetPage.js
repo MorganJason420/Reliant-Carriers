@@ -1,4 +1,5 @@
 import Expiry from './Expiry';
+import OfficialCheck from './OfficialCheck';
 import RecordsPage from './RecordsPage';
 
 // Same choices and limits as the Vehicle model in Django
@@ -34,6 +35,7 @@ function FleetPage({ onLogout }) {
         <RecordsPage
             title="FLEET" kind="vehicles" fields={fields} nameOf={(truck) => truck.registration_number}
             renderFacts={facts} addLabel="Add a truck" onLogout={onLogout}
+            renderExtra={(truck, reload) => <OfficialCheck truck={truck} onChanged={reload} onLogout={onLogout} />}
             emptyText="You have no trucks yet. Add your first one to use it on trips."
         />
     );

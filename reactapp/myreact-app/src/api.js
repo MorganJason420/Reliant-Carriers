@@ -35,6 +35,7 @@ export const getOverview = () => axios.get(office('overview/'), withToken());
 export const getRecords = (kind) => axios.get(office(`${kind}/`), withToken());
 export const addRecord = (kind, details) => axios.post(office(`${kind}/`), details, withToken());
 export const saveRecord = (kind, id, details) => axios.patch(office(`${kind}/${encodeURIComponent(id)}/`), details, withToken());
+export const checkVehicle = (id) => axios.post(office(`vehicles/${id}/check/`), {}, withToken());
 export const getOfficeTrips = (show, page) => axios.get(office(`trips/?show=${show}&page=${page}`), withToken());
 export const getOfficeTrip = (id) => axios.get(office(`trips/${encodeURIComponent(id)}/`), withToken());
 export const findTowns = (typed) => axios.get(office(`towns/?q=${encodeURIComponent(typed)}`), withToken());

@@ -62,7 +62,8 @@ function RecordForm({ kind, fields, record, countries, onSaved, onCancel, onLogo
 
 // The page behind Fleet, Clients and Drivers: a list with a search box, and a form to add or edit.
 // kind is the name Django uses in the address. Without addLabel, nothing can be added.
-function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, emptyText, renderNote, onLogout }) {
+// renderExtra adds something under a record, and gets a function that loads the list again.
+function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, emptyText, renderNote, renderExtra, onLogout }) {
     const [data, setData] = useState(null);
     const [countries, setCountries] = useState([]);
     const [message, setMessage] = useState('Loading...');
@@ -151,6 +152,7 @@ function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, empty
                             ))}
                         </dl>
                     )}
+                    {editing !== record.id && renderExtra?.(record, load)}
                 </section>
             ))}
         </div>

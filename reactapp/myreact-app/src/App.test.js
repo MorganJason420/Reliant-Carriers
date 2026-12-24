@@ -769,6 +769,34 @@ describe('office pages', () => {
     expect(details).toMatchObject({ registration_number: 'KDA 123A', insurance_expiry: '2031-05-01', year: null, inspection_expiry: null });
   });
 
+  test('a truck can be checked with the official register, and its date used', async () => {
+    const dutch = { ...truck, registration_number: '12-ABC-3', can_check: true, last_check: null };
+    const last_check = {
+      register: 'RDW, Netherlands', checked_at: '2026-02-05T09:00:00Z', found: true, truck: 'SCANIA S650', insured: false,
+      exported: null, inspection_expiry: '2027-05-17', tachograph_expiry: null,
+      expiries: { inspection_expiry: { date: '2027-05-17', status: 'valid' }, tachograph_expiry: null },
+    };
+    let trucks = [dutch, truck]; // the second is Kenyan and has no register yet
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/countries/') ? [] : trucks }));
+    openAs('dispatcher', '/fleet');
+    const button = await screen.findByRole('button', { name: /^Check official record/ });
+
+    axios.post.mockRejectedValueOnce({ response: { status: 503, data: { detail: 'The register is busy.' } } });
+    fireEvent.click(button);
+    expect(await screen.findByText('The register is busy.')).toBeInTheDocument();
+
+    axios.post.mockImplementation(() => { trucks = [{ ...dutch, last_check }, truck]; return Promise.resolve({}); });
+    fireEvent.click(button);
+    expect(await screen.findByText('SCANIA S650')).toBeInTheDocument();
+    expect(sent('post')[0]).toBe(`${API}/vehicles/5/check/`);
+    expect(axios.patch).not.toHaveBeenCalled(); // people decide
+
+    axios.patch.mockImplementation(() => { trucks = [{ ...dutch, last_check, inspection_expiry: '2027-05-17' }]; return Promise.resolve({}); });
+    clickButton('Use this date');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Use this date' })).toBeNull());
+    expect(sent('patch')).toEqual([`${API}/vehicles/5/`, { inspection_expiry: '2027-05-17' }]);
+  });
+
   test('adding a truck shows why Django refused it, and keeps what was typed', async () => {
     axios.post.mockRejectedValue({ response: { status: 400, data: { registration_number: ['You already have a truck with this number.'] } } });
     openAs('owner', '/fleet');

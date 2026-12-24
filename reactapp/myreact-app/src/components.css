@@ -1704,6 +1704,30 @@ input {
 .cargo-row button {
     justify-self: start;
 }
+.official-check {
+    margin-top: 25px;
+    padding-top: 20px;
+    border-top: 1px solid #ddd;
+}
+.official-check h3 {
+    margin: 0;
+    font-family: "Sora", sans-serif;
+    font-size: 16px;
+}
+.official-check .trip-note {
+    margin: 6px 0 15px;
+}
+.official-check > .plain-button {
+    margin-top: 15px;
+}
+.trip-section .official-check p[role="status"]:not(:empty) {
+    margin-top: 10px;
+}
+.trip-section .check-difference {
+    margin-top: 15px;
+    padding-left: 12px;
+    border-left: 6px solid #f9a825;
+}
 .trip-warnings {
     margin-bottom: 30px;
     border-left: 6px solid #f9a825;
