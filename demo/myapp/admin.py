@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Cargo, Client, Driver, Trips, Countries, Vehicle
+from .models import Cargo, Client, Driver, DutyChange, Trips, Countries, Vehicle
 from leaflet.admin import LeafletGeoAdmin
 from cities.models import Country, Region, City, Subregion, District
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -17,6 +17,14 @@ class TripsAdmin(LeafletGeoAdmin):
     list_select_related = ('driver', 'co_driver', 'vehicle', 'client')
     inlines = (CargoInline,)
 admin.site.register(Trips, TripsAdmin)
+
+# For correcting mistakes: drivers can add to their log but not rewrite it
+class DutyChangeAdmin(LeafletGeoAdmin):
+    list_display = ('started_at', 'driver', 'status', 'place', 'trip')
+    list_filter = ('status',)
+    list_select_related = ('driver', 'trip')
+    date_hierarchy = 'started_at'
+admin.site.register(DutyChange, DutyChangeAdmin)
 
 class VehicleAdmin(admin.ModelAdmin):
     list_display = (

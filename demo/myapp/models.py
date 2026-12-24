@@ -7,6 +7,7 @@ from django.contrib.gis.db.models import Manager
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
+from .places import nearest_place
 
 # Create your models here.
 class Driver(models.Model):
@@ -143,3 +144,38 @@ class Cargo(models.Model):
 
     def __str__(self):
         return f"{self.quantity} x {self.description}"
+
+
+class DutyChange(models.Model):
+    """One moment a driver changed duty. It lasts until that driver's next change."""
+    class Status(models.TextChoices):
+        OFF_DUTY = 'off_duty', 'Off duty'
+        SLEEPER = 'sleeper', 'Sleeper berth'
+        DRIVING = 'driving', 'Driving'
+        ON_DUTY = 'on_duty', 'On duty, not driving'
+
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='duty_changes')
+    # Deleting a trip must not delete the hours someone worked
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='duty_changes')
+    status = models.CharField(max_length=20, choices=Status.choices)
+    started_at = models.DateTimeField(default=now)
+    location = models.PointField(srid=4326, null=True, blank=True)
+    place = models.CharField(max_length=200, blank=True, help_text="Nearest town. Filled in from the location if left empty.")
+
+    class Meta:
+        ordering = ['started_at']
+        constraints = [
+            models.UniqueConstraint(fields=['driver', 'started_at'], name='one_duty_change_at_a_time'),
+        ]
+
+    def clean(self):
+        if self.started_at and self.started_at > now():
+            raise ValidationError({'started_at': 'This is in the future.'})
+
+    def save(self, *args, **kwargs):
+        if self.location and not self.place:
+            self.place = nearest_place(self.location) or ''
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.get_status_display()} from {self.started_at:%d %b %Y %H:%M} UTC"

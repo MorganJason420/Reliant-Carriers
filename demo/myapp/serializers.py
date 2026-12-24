@@ -1,6 +1,9 @@
+import math
+
 from rest_framework import serializers
 from django.core.exceptions import ObjectDoesNotExist
 from django.contrib.auth import authenticate
+from django.contrib.gis.geos import Point
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
@@ -8,7 +11,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.validators import UniqueValidator
-from .models import Cargo, Client, Driver, Trips, Vehicle
+from .models import Cargo, Client, Driver, DutyChange, Trips, Vehicle
 from .places import nearest_place
 
 EXPIRES_SOON_DAYS = 30
@@ -107,6 +110,30 @@ class TripDetailsSerializer(TripSerializer):
             'fuel_stops_required', 'driver', 'co_driver', 'client', 'cargo',
         ]
         read_only_fields = fields
+
+class NewDutyChangeSerializer(serializers.Serializer):
+    """What React sends when a driver presses a duty button. The time is always the server's."""
+    status = serializers.ChoiceField(choices=DutyChange.Status.choices)
+    lat = serializers.FloatField(min_value=-90, max_value=90, required=False)
+    lng = serializers.FloatField(min_value=-180, max_value=180, required=False)
+
+    def validate(self, data):
+        if ('lat' in data) != ('lng' in data):
+            raise serializers.ValidationError('A location needs both lat and lng.')
+        # "nan" counts as a number in Python, and passes the min and max checks
+        if not all(math.isfinite(data[key]) for key in ('lat', 'lng') if key in data):
+            raise serializers.ValidationError('That is not a real location.')
+        location = Point(data['lng'], data['lat'], srid=4326) if 'lat' in data else None
+        return {'status': data['status'], 'location': location}
+
+
+class DutyChangeSerializer(serializers.ModelSerializer):
+    ended_at = serializers.DateTimeField()  # added by the view; null while it is still going on
+
+    class Meta:
+        model = DutyChange
+        fields = ['id', 'status', 'started_at', 'ended_at', 'place']
+
 
 class DriverSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)

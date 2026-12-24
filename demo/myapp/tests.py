@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 
 from cities.models import City, Country
@@ -12,7 +13,8 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import Cargo, Client, Driver, Trips, Vehicle
+from .hours import europe, make_periods, rules_for, usa
+from .models import Cargo, Client, Driver, DutyChange, Trips, Vehicle
 from .serializers import ExpiryField
 
 PASSWORD = 'Lorry-Route-88'
@@ -270,6 +272,150 @@ class TripTests(LoggedInTestCase):
         self.assertEqual(trip['drop_off_location']['place'], 'Mombasa')
 
 
+class DutyLogTests(LoggedInTestCase):
+    def setUp(self):
+        self.me, self.mate = make_driver('me'), make_driver('mate')
+        self.trip = make_trip(
+            self.me, co_driver=self.mate, vehicle=make_vehicle(make_country('US', 'United States')),
+        )
+        self.url = f'/api/trips/{self.trip.id}/duty/'
+        self.log_in(self.me.user)
+
+    def press(self, status, **extra):
+        return self.client.post(self.url, {'status': status, **extra}, format='json')
+
+    def test_needs_to_be_on_the_trip(self):
+        self.client.credentials()
+        self.assertEqual(self.press('driving').status_code, 401)
+        self.log_in(make_driver('stranger').user)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.press('driving').status_code, 404)
+        self.assertFalse(DutyChange.objects.exists())
+
+    def test_records_who_what_when_and_where(self):
+        City.objects.create(
+            name='Austin', country=self.trip.vehicle.registration_country, location=Point(-97.74, 30.27), population=1,
+        )
+        # Extra fields must not let a driver change the time or write for someone else
+        response = self.press('driving', lat=30.3, lng=-97.7, driver=self.mate.id, started_at='2020-01-01T00:00:00Z')
+        self.assertEqual(response.status_code, 201)
+        change = DutyChange.objects.get()
+        self.assertEqual((change.driver, change.trip, change.place), (self.me, self.trip, 'Austin'))
+        self.assertLess(timezone.now() - change.started_at, timedelta(minutes=1))
+        self.assertEqual(response.data['my_status'], 'driving')
+        self.assertEqual(response.data['hours']['rules'], 'USA')
+
+    def test_each_change_ends_when_that_drivers_next_one_starts(self):
+        self.press('driving')
+        self.log_in(self.mate.user)
+        self.press('sleeper')
+        self.log_in(self.me.user)
+        people = self.press('off_duty').json()['people']
+        self.assertEqual([(p['is_me'], [c['status'] for c in p['changes']]) for p in people],
+                         [(True, ['driving', 'off_duty']), (False, ['sleeper'])])
+        driving, off_duty = people[0]['changes']
+        self.assertEqual(driving['ended_at'], off_duty['started_at'])
+        self.assertIsNone(off_duty['ended_at'])
+        self.assertIsNone(people[1]['changes'][0]['ended_at'])
+
+    def test_a_change_on_another_trip_ends_this_one(self):
+        self.press('driving')
+        other = make_trip(self.me)
+        self.client.post(f'/api/trips/{other.id}/duty/', {'status': 'driving'}, format='json')
+        data = self.client.get(self.url).json()
+        self.assertIsNotNone(data['people'][0]['changes'][0]['ended_at'])
+        self.assertIsNone(data['my_status'])
+
+    def test_rejects_bad_or_repeated_changes(self):
+        self.press('driving')
+        for status, extra in (
+            ('driving', {}), ('flying', {}), ('off_duty', {'lat': 95, 'lng': 0}), ('off_duty', {'lat': 1}),
+            ('off_duty', {'lat': 'nan', 'lng': 0}),
+        ):
+            with self.subTest(status=status, extra=extra):
+                self.assertEqual(self.press(status, **extra).status_code, 400)
+        self.assertEqual(DutyChange.objects.count(), 1)
+
+    def test_a_closed_trip_can_be_read_but_not_changed(self):
+        self.press('driving')
+        self.trip.status = 'completed'
+        self.trip.save()
+        self.assertEqual(self.press('off_duty').status_code, 400)
+        data = self.client.get(self.url).json()
+        self.assertFalse(data['can_change'])
+        self.assertIsNone(data['hours'])
+        self.assertEqual(len(data['people'][0]['changes']), 1)
+
+    def test_no_hours_for_a_country_without_rules_or_a_trip_without_a_truck(self):
+        self.trip.vehicle = make_vehicle(make_country())
+        self.trip.save()
+        data = self.client.get(self.url).json()
+        self.assertEqual((data['country'], data['hours']), ('Kenya', None))
+        self.trip.vehicle = None
+        self.trip.save()
+        self.assertIsNone(self.client.get(self.url).json()['country'])
+
+    def test_driving_that_began_before_the_history_still_counts(self):
+        DutyChange.objects.create(
+            driver=self.me, status='driving', started_at=timezone.now() - timedelta(days=20))
+        self.assertEqual(self.client.get(self.url).data['hours']['driving_left_minutes'], 0)
+
+    def test_deleting_a_trip_keeps_the_hours_worked(self):
+        self.press('driving')
+        self.trip.delete()
+        self.assertEqual(self.me.duty_changes.count(), 1)
+
+
+class HoursRulesTests(TestCase):
+    now = datetime(2026, 12, 24, 12, tzinfo=dt_timezone.utc)  # a Thursday
+
+    def left(self, rules, *log):
+        """log is (status, hours), oldest first and ending now. Gives the hours left for each limit."""
+        start, changes = self.now - timedelta(hours=sum(length for _, length in log)), []
+        for status, length in log:
+            changes.append(DutyChange(status=status, started_at=start))
+            start += timedelta(hours=length)
+        return [item['left_minutes'] / 60 for item in rules(make_periods(changes, self.now), self.now)]
+
+    def test_everyone_starts_with_full_hours(self):
+        self.assertEqual(self.left(usa), [11, 14, 8, 70])
+        self.assertEqual(self.left(europe), [9, 13, 4.5, 56, 90])
+
+    def test_usa_shift(self):
+        self.assertEqual(self.left(usa, ('on_duty', 1), ('driving', 5)), [6, 8, 3, 64])
+        # A 9-hour rest doesn't start a new shift, and the 14 hours keep running through it
+        self.assertEqual(self.left(usa, ('driving', 4), ('off_duty', 9)), [7, 1, 8, 66])
+        # 10 hours does, even when split between sleeper and off duty
+        self.assertEqual(self.left(usa, ('driving', 4), ('sleeper', 7), ('off_duty', 3)), [11, 14, 8, 66])
+        self.assertEqual(self.left(usa, ('driving', 4), ('off_duty', 10), ('driving', 1)), [10, 13, 7, 65])
+
+    def test_usa_break_can_be_on_duty_but_must_be_30_minutes_in_a_row(self):
+        self.assertEqual(self.left(usa, ('driving', 5), ('on_duty', 0.5), ('driving', 1))[2], 7)
+        self.assertEqual(
+            self.left(usa, ('driving', 5), ('off_duty', 0.25), ('driving', 1), ('off_duty', 0.25))[2], 2)
+
+    def test_usa_eight_days_and_34_hour_restart(self):
+        week = [('on_duty', 10), ('off_duty', 14)] * 6
+        self.assertEqual(self.left(usa, *week)[3], 10)
+        self.assertEqual(self.left(usa, *week, ('off_duty', 20))[3], 70)  # 14 + 20 hours of rest
+        self.assertEqual(self.left(usa, ('on_duty', 40), ('off_duty', 14), *week)[3], 0)  # never below zero
+
+    def test_europe_day_and_break(self):
+        self.assertEqual(self.left(europe, ('on_duty', 1), ('driving', 4)), [5, 8, 0.5, 52, 86])
+        # Other work isn't a break in Europe, but 45 minutes of rest is
+        self.assertEqual(self.left(europe, ('driving', 4), ('on_duty', 1))[2], 0.5)
+        self.assertEqual(self.left(europe, ('driving', 4), ('off_duty', 0.75))[2], 4.5)
+        self.assertEqual(self.left(europe, ('driving', 4), ('off_duty', 10))[:2], [5, 0])
+        self.assertEqual(self.left(europe, ('driving', 4), ('off_duty', 11))[:2], [9, 13])
+
+    def test_europe_weeks_start_on_monday(self):
+        # 84 hours ago is the start of Monday, so the first 8 hours belong to last week
+        self.assertEqual(self.left(europe, ('driving', 8), ('off_duty', 20), ('driving', 6), ('off_duty', 58))[3:], [50, 76])
+
+    def test_which_rules_a_country_uses(self):
+        self.assertEqual([rules_for(code)[0] for code in ('US', 'DE', 'GB', 'KE')], ['USA', 'Europe', 'Europe', None])
+
+
 class ComplianceTests(TestCase):
     def test_expiry_status(self):
         for days, status in ((-1, 'expired'), (0, 'expires_soon'), (30, 'expires_soon'), (31, 'valid')):
@@ -301,7 +447,7 @@ class AdminTests(TestCase):
         self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
         trip = make_trip(make_driver('me'))
         pages = [f'/admin/myapp/trips/{trip.id}/change/']
-        for name in ('trips', 'vehicle', 'client', 'driver'):
+        for name in ('trips', 'vehicle', 'client', 'driver', 'dutychange'):
             pages += [f'/admin/myapp/{name}/', f'/admin/myapp/{name}/add/']
         for page in pages:
             with self.subTest(page=page):

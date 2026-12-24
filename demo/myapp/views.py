@@ -6,8 +6,9 @@ from django.views import View
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 # DRF Imports
 from rest_framework.decorators import api_view, permission_classes
@@ -16,10 +17,12 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework import status
 
-from .models import Driver, Trips
+from .hours import hours_left
+from .models import Driver, DutyChange, Trips
 from .forms import SignUpForm
 from .serializers import (
-    DriverSerializer, LoginSerializer, SignUpSerializer, TripDetailsSerializer, TripSerializer,
+    DriverSerializer, DutyChangeSerializer, LoginSerializer, NewDutyChangeSerializer,
+    SignUpSerializer, TripDetailsSerializer, TripSerializer,
 )
 # --- Basic Website Views ---
 
@@ -145,6 +148,56 @@ def api_trip_details(request, trip_id):
         'vehicle__registration_country', 'driver__licence_country', 'co_driver__licence_country', 'client',
     )
     return Response(TripDetailsSerializer(get_object_or_404(trips, id=trip_id)).data)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def api_trip_duty(request, trip_id):
+    """The trip's duty log. POST adds a change of duty for the person logged in, and nobody else."""
+    trips = trips_for(request.user).select_related('driver', 'co_driver', 'vehicle__registration_country')
+    trip = get_object_or_404(trips, id=trip_id)
+    me = trip.driver if trip.driver.user_id == request.user.id else trip.co_driver
+    is_open = trip.status not in (Trips.Status.COMPLETED, Trips.Status.CANCELLED)
+
+    if request.method == 'POST':
+        if not is_open:
+            return Response({'detail': 'This trip is closed, so its log can no longer change.'}, status=400)
+        serializer = NewDutyChangeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            # Locking the driver makes a double press wait, so it can't be saved twice
+            Driver.objects.select_for_update().get(id=me.id)
+            latest = me.duty_changes.last()
+            if latest and (latest.status, latest.trip_id) == (serializer.validated_data['status'], trip.id):
+                return Response({'detail': 'You are already recorded with that status.'}, status=400)
+            DutyChange.objects.create(driver=me, trip=trip, **serializer.validated_data)
+
+    now = timezone.now()
+    # A change ends at the same driver's next one, even if that was on another trip
+    next_change = DutyChange.objects.filter(
+        driver=OuterRef('driver'), started_at__gt=OuterRef('started_at'),
+    ).order_by('started_at').values('started_at')[:1]
+    changes = trip.duty_changes.annotate(ended_at=Subquery(next_change))
+    latest = me.duty_changes.last()
+    country = trip.vehicle.registration_country if trip.vehicle else None
+
+    return Response({
+        'now': now,
+        'can_change': is_open,
+        'my_status': latest.status if latest and latest.trip_id == trip.id else None,
+        'country': country.name if country else None,
+        # Hours left are about right now, so they mean nothing on a closed trip
+        'hours': hours_left(me, country.code, now) if is_open and country else None,
+        'people': [
+            {
+                'id': person.id,
+                'name': f'{person.firstname} {person.lastname}',
+                'is_me': person.id == me.id,
+                'changes': DutyChangeSerializer(changes.filter(driver=person), many=True).data,
+            }
+            for person in (trip.driver, trip.co_driver) if person
+        ],
+    }, status=201 if request.method == 'POST' else 200)
 
 
 @api_view(['POST'])
