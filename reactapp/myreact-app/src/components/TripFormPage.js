@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../components.css';
-import { addRecord, getOfficeTrip, getRecords, getUnits, saveRecord } from '../api';
+import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getUnits, saveRecord } from '../api';
 import { statuses } from '../tripText';
 import FormBox from './FormBox';
 import TownPicker from './TownPicker';
@@ -48,17 +48,47 @@ function CargoRows({ cargo, errors, onChange }) {
     );
 }
 
-function TripForm({ trip, choices, units, onLogout }) {
+const NEW_CLIENT = 'new';
+// Usual working hours on the days a client asked for. The office can change them.
+const atHour = (day, hour) => (day ? `${day}T${hour}` : '');
+
+// How far it is by road between the two towns chosen, to copy into the distance box
+function RoadHint({ start, end, onUse }) {
+    const [road, setRoad] = useState(null);
+    useEffect(() => {
+        setRoad(null);
+        if (!start || !end) return undefined;
+        let isCurrent = true;
+        getRoadBetween(start, end).then(({ data }) => { if (isCurrent) setRoad(data); }).catch(() => {}); // only a help
+        return () => { isCurrent = false; };
+    }, [start, end]);
+    if (!road) return null;
+    if (!road.distance) return <p className="trip-note" role="status">We found no road between these towns.</p>;
+    const { value, unit } = road.distance;
+    return (
+        <p className="trip-note road-hint" role="status">
+            About {value.toLocaleString()} {unit} along main roads{road.has_ferry && ', with a ferry'}.
+            {value > 0 && <button className="plain-button" type="button" onClick={() => onUse(value)}>Use this distance</button>}
+        </p>
+    );
+}
+
+// request is a client's load request to accept, when there is one (see RequestsPage.js)
+function TripForm({ trip, request, choices, units, onLogout }) {
     const navigate = useNavigate();
     const [form, setForm] = useState({
         status: trip?.status ?? 'planned',
-        pickup_time: toBox(trip?.pickup_time),
-        drop_off_time: toBox(trip?.drop_off_time),
+        pickup_time: request ? atHour(request.pickup_date, '08:00') : toBox(trip?.pickup_time),
+        drop_off_time: request ? atHour(request.drop_off_date, '17:00') : toBox(trip?.drop_off_time),
         distance: trip?.distance ?? '',
         ...Object.fromEntries(people.map((name) => [name, trip?.[name] ?? ''])),
+        ...(request && { client: request.client ?? NEW_CLIENT }),
     });
-    const [towns, setTowns] = useState({}); // only towns chosen now: { pickup_town: { id, name } }
-    const [cargo, setCargo] = useState(() => (trip?.cargo || []).map(withKey));
+    const [towns, setTowns] = useState(() => (request ? { // a town may have left the list since
+        pickup_town: request.pickup.id ? request.pickup : null, drop_off_town: request.drop_off.id ? request.drop_off : null,
+    } : {})); // only towns chosen now: { pickup_town: { id, name } }
+    const [cargo, setCargo] = useState(() => (request
+        ? [{ description: request.cargo, quantity: request.quantity, weight_kg: request.weight_kg, notes: request.notes }] : trip?.cargo || []).map(withKey));
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
     const [isSaving, setIsSaving] = useState(false);
@@ -82,11 +112,12 @@ function TripForm({ trip, choices, units, onLogout }) {
             ...Object.fromEntries(Object.entries(towns).map(([name, town]) => [name, town?.id])),
             cargo: cargo.map(({ key, ...item }) => ({ ...item, weight_kg: item.weight_kg === '' ? null : item.weight_kg })),
         };
+        if (form.client === NEW_CLIENT) Object.assign(details, { client: null, new_client: true });
         if (form.status) details.status = form.status; // trips from before statuses existed have none
 
         setIsSaving(true);
         try {
-            const response = await (trip ? saveRecord('trips', trip.id, details) : addRecord('trips', details));
+            const response = await (request ? acceptRequest(request.id, details) : trip ? saveRecord('trips', trip.id, details) : addRecord('trips', details));
             navigate(`/trips/${response.data.id}`);
         } catch (error) {
             setIsSaving(false);
@@ -102,7 +133,7 @@ function TripForm({ trip, choices, units, onLogout }) {
         id: `trip-${name}`, value: form[name], error: errors[name], onChange: (value) => setForm({ ...form, [name]: value }),
     });
     const town = (name) => ({
-        id: `trip-${name}`, error: errors[name],
+        id: `trip-${name}`, error: errors[name], initial: towns[name],
         onChoose: (chosen) => setTowns((old) => ({ ...old, [name]: chosen })),
     });
     // Someone whose access was removed stays on the trips they already have
@@ -122,6 +153,7 @@ function TripForm({ trip, choices, units, onLogout }) {
                     <FormBox label={`Distance (${units.distance})`} type="number" min="0.1" step="0.1" {...box('distance')} />
                     {trip && <FormBox label="Status" type="select" options={Object.entries(statuses)} required {...box('status')} />}
                 </div>
+                <RoadHint start={towns.pickup_town?.id} end={towns.drop_off_town?.id} onUse={(distance) => setForm({ ...form, distance })} />
                 <p className="trip-note">Times are in your own time zone.</p>
             </section>
 
@@ -131,7 +163,7 @@ function TripForm({ trip, choices, units, onLogout }) {
                     <FormBox label="Driver" type="select" options={drivers('driver')} required {...box('driver')} />
                     <FormBox label="Co-driver" type="select" options={drivers('co_driver')} optionalLabel="No co-driver" {...box('co_driver')} />
                     <FormBox label="Truck" type="select" options={choices.vehicles.map((truck) => [truck.id, `${truck.registration_number} (${truck.make} ${truck.model})`])} {...box('vehicle')} />
-                    <FormBox label="Client" type="select" options={choices.clients.map((client) => [client.id, client.company_name])} {...box('client')} />
+                    <FormBox label="Client" type="select" options={[...(request && !request.client ? [[NEW_CLIENT, `Add ${request.company_name} as a new client`]] : []), ...choices.clients.map((client) => [client.id, client.company_name])]} {...box('client')} />
                 </div>
             </section>
 
@@ -149,15 +181,21 @@ function TripForm({ trip, choices, units, onLogout }) {
 // /trips/new and /trips/3/edit
 function TripFormPage({ onLogout }) {
     const { tripId } = useParams();
-    const [loaded, setLoaded] = useState(null); // { trip, choices, units }
+    const requestId = useSearchParams()[0].get('request'); // /trips/new?request=7
+    const [loaded, setLoaded] = useState(null); // { trip, request, choices, units }
     const [message, setMessage] = useState('Loading...');
 
     useEffect(() => {
         const kinds = ['vehicles', 'clients', 'drivers'];
-        Promise.all([tripId ? getOfficeTrip(tripId) : null, getUnits(), ...kinds.map(getRecords)])
-            .then(([trip, units, vehicles, clients, drivers]) => {
+        Promise.all([tripId ? getOfficeTrip(tripId) : null, !tripId && requestId ? getLoadRequest(requestId) : null, getUnits(), ...kinds.map(getRecords)])
+            .then(([trip, request, units, vehicles, clients, drivers]) => {
+                if (request && request.data.status !== 'open') {
+                    setMessage('Someone has already answered this request.');
+                    return;
+                }
                 setLoaded({
                     trip: trip && trip.data,
+                    request: request && request.data,
                     units: units.data,
                     choices: { vehicles: vehicles.data, clients: clients.data, drivers: drivers.data.drivers },
                 });
@@ -165,16 +203,17 @@ function TripFormPage({ onLogout }) {
             })
             .catch((error) => {
                 if (error.response?.status === 401) onLogout();
-                else if (error.response?.status === 404) setMessage('We could not find this trip.');
+                else if (error.response?.status === 404) setMessage(requestId ? 'We could not find this request.' : 'We could not find this trip.');
                 else setMessage('We could not load this page. Please refresh it to try again.');
             });
-    }, [tripId, onLogout]);
+    }, [tripId, requestId, onLogout]);
 
     return (
         <div className="trips-page">
             <Link className="back-link" to={tripId ? `/trips/${tripId}` : '/trips'}>{tripId ? 'Back to this trip' : 'Back to trips'}</Link>
             <h1 className="info-title">{tripId ? `EDIT TRIP ${tripId}` : 'CREATE A TRIP'}</h1>
             <p role="status">{message}</p>
+            {loaded?.request && <p>From the request of {loaded.request.company_name}. Choose a driver and check the times. Saving it accepts the request.</p>}
             {loaded && <TripForm {...loaded} onLogout={onLogout} />}
         </div>
     );

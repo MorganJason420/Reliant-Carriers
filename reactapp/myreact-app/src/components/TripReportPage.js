@@ -57,7 +57,7 @@ function Report({ trip, data }) {
                         {steps.map((step) => (
                             <tr key={step.kind}>
                                 <th scope="row">{stepNames[step.kind]}</th>
-                                <td>{formatTime(step.happened_at)}</td>
+                                <td>{formatTime(step.happened_at)}{step.sent_at && ` (sent later, ${formatTime(step.sent_at)})`}</td>
                                 <td>{step.lat == null ? 'Location not shared' : `${step.place ? `Near ${step.place} ` : ''}(${step.lat.toFixed(4)}, ${step.lng.toFixed(4)})`}</td>
                                 <td>{step.by || 'Not known'}</td>
                             </tr>
@@ -73,7 +73,7 @@ function Report({ trip, data }) {
                     {delivery.signature.length > 0 ? <Signature lines={delivery.signature} label={`Signature of ${delivery.receiver_name}`} /> : <p>They could not sign.</p>}
                 </>
             )}
-            <p className="trip-note">Times were set by the server when the driver pressed each button. Places come from the driver's phone.</p>
+            <p className="trip-note">Times were set by the server when the driver pressed each button. For a step marked "sent later" the phone had no signal, and counted how long ago the button was pressed. Places come from the driver's phone.</p>
         </article>
     );
 }

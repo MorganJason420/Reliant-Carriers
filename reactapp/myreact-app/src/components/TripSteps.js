@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '../components.css';
-import { getSteps, saveStep, saveRecord } from '../api';
+import { getSteps, saveRecord } from '../api';
 import { formatMinutes } from '../dutyTime';
+import { keepAndSend, useWaiting } from '../outbox';
 import { stepNames, stopNames, waitingText } from '../stepText';
 import { formatTime } from '../tripText';
 import { useLive } from '../useLive';
@@ -60,15 +61,28 @@ function DeliveryForm({ isSaving, onSave, onCancel }) {
 // The steps of a trip. Drivers get one big button for the next one. Everyone sees the times and the waiting.
 function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = false, onChanged, onLogout }) {
     const getData = useCallback(() => getSteps(tripId), [tripId]);
-    const { data, message: loading, reload } = useLive(getData, onLogout, 'We could not load the steps of this trip. Please check your connection.');
+    const { data, message: loading, reload } = useLive(getData, onLogout, 'We could not load the steps of this trip. Please check your connection.', true, `steps-${tripId}`);
+    const waiting = useWaiting('step', tripId);
     const [message, setMessage] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [isDelivering, setIsDelivering] = useState(false);
 
+    // What waited was sent, so show what Django made of it
+    const before = useRef(0);
+    useEffect(() => {
+        if (waiting.length < before.current && !isSaving) {
+            setMessage('');
+            reload();
+            onChanged?.();
+        }
+        before.current = waiting.length;
+    }, [waiting.length, isSaving, reload, onChanged]);
+
     if (!data?.steps) return loading && loading !== 'Loading...' ? <p role="status">{loading}</p> : null;
     const { steps, left, stops } = data;
-    const [next, ...later] = left;
-    const running = stops.find((stop) => stop.is_running);
+    const kept = Object.fromEntries(waiting.map((item) => [item.data.kind, item])); // not at Django yet
+    const [next, ...later] = left.slice(Math.max(...Object.keys(kept).map((kind) => left.indexOf(kind)), -1) + 1);
+    const running = waiting.length === 0 && stops.find((stop) => stop.is_running);
     const isDelivered = steps.some(({ kind }) => kind === 'delivered');
     const saved = Object.fromEntries(steps.map((step) => [step.kind, step]));
 
@@ -76,8 +90,12 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
         setIsSaving(true);
         setMessage('Saving...');
         try {
-            await send();
+            const isSent = await send() !== false;
             setIsDelivering(false);
+            if (!isSent) {
+                setMessage('No signal. This step is kept on your phone and sent when the signal returns.');
+                return;
+            }
             await Promise.all([reload(), onChanged?.()]);
             setMessage(done);
         } catch (error) {
@@ -89,9 +107,10 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
             setIsSaving(false);
         }
     };
-    const handleStep = (kind, extra = {}) => run(
-        async () => saveStep(tripId, { kind, ...extra, ...await whereAmI() }), `Saved: ${stepNames[kind].toLowerCase()}.`,
-    );
+    const handleStep = (kind, extra = {}) => {
+        const at = Date.now(); // finding the place takes a moment
+        return run(async () => keepAndSend('step', tripId, { kind, ...extra, ...await whereAmI() }, at), `Saved: ${stepNames[kind].toLowerCase()}.`);
+    };
     const press = (kind) => (kind === 'delivered' ? setIsDelivering(true) : handleStep(kind));
 
     return (
@@ -130,9 +149,10 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
                         <li key={kind} className={saved[kind] ? 'done' : ''}>
                             <strong>{name}</strong>
                             <span>
-                                {saved[kind] ? formatTime(saved[kind].happened_at) : 'Not recorded'}
+                                {saved[kind] ? formatTime(saved[kind].happened_at) : kept[kind] ? `${formatTime(new Date(kept[kind].at).toISOString())}, kept on this phone` : 'Not recorded'}
                                 {saved[kind]?.place && `, near ${saved[kind].place}`}
                                 {saved[kind]?.receiver_name && `. Received by ${saved[kind].receiver_name}`}
+                                {saved[kind]?.sent_at && `. The phone had no signal and sent it ${formatTime(saved[kind].sent_at)}`}
                             </span>
                         </li>
                     ))}

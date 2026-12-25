@@ -28,6 +28,10 @@ import OfficeTripsPage from './components/OfficeTripsPage';
 import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
+import AskPage from './components/AskPage';
+import FollowPage from './components/FollowPage';
+import BordersPage from './components/BordersPage';
+import RequestsPage from './components/RequestsPage';
 import AgentPage from './components/AgentPage';
 import InvoicePage from './components/InvoicePage';
 import InvoicesPage from './components/InvoicesPage';
@@ -35,8 +39,10 @@ import MoneyPage from './components/MoneyPage';
 import TripReportPage from './components/TripReportPage';
 import NotificationsPage, { Bell } from './components/NotificationsPage';
 import { DemoPage, PlanBanner } from './components/DemoPages';
+import OutboxBanner from './components/OutboxBanner';
 import Footer from './components/Footer';
 import { getEmail, getNotifications, getPlan } from './api';
+import { forgetPages } from './lastPages';
 import { useLive } from './useLive';
 import { showPageInfo } from './pageInfo';
 import { homePathFor, isDriver, isKnownUser, isOffice } from './homePath';
@@ -63,6 +69,7 @@ function App() {
     if (user) {
       localStorage.setItem('user', JSON.stringify(user));
     } else {
+      forgetPages();
       localStorage.removeItem('user');
       localStorage.removeItem('token');
     }
@@ -124,6 +131,7 @@ function App() {
             {user && (
               <div className="top-row">
                 <div className="banners">
+                  <OutboxBanner onLogout={handleLogout} />
                   <PlanBanner plan={plan} user={user} onStart={handleNewSeat} onLogout={handleLogout} />
                   {plan && !plan.is_demo && <EmailBanner account={emailAccount} />}
                 </div>
@@ -155,6 +163,9 @@ function App() {
               <Route path="/demo" element={user ? goHome : <DemoPage onStart={setUser} />} />
               <Route path="/security" element={<SecurityPage />} />
               <Route path="/faq" element={<FaqPage />} />
+              {/* For clients of a trucking company, with a private link and no account */}
+              <Route path="/request" element={<AskPage />} />
+              <Route path="/follow" element={<FollowPage />} />
               <Route path="/forgot-password" element={user ? goHome : <ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage onConfirmed={loadEmail} />} />
               <Route path="/reset-password" element={<ResetPasswordPage onLogout={handleLogout} />} />
@@ -169,6 +180,8 @@ function App() {
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 
               <Route path="/agent" element={isOffice(user) ? <AgentPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/borders" element={isOffice(user) ? <BordersPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/requests" element={isOffice(user) ? <RequestsPage onLogout={handleLogout} /> : goHome} />
               <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices" element={user?.role === 'owner' ? <InvoicesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />

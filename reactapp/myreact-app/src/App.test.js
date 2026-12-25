@@ -9,7 +9,8 @@ jest.mock('react-leaflet', () => {
   const { createElement } = require('react');
   return {
     MapContainer: ({ children }) => createElement('div', null, children),
-    TileLayer: () => null, Marker: () => null, Popup: () => null, Polyline: () => null,
+    TileLayer: () => null, Marker: () => null, Popup: () => null,
+    Polyline: ({ positions, pathOptions }) => createElement('i', null, `${pathOptions.color} line of ${positions.length}`),
     CircleMarker: ({ center, children }) => createElement('div', null, children, ` at ${center.lat}, ${center.lng}`),
     Tooltip: ({ children }) => children,
   };
@@ -92,7 +93,8 @@ describe('everyone lands on the right page', () => {
     [null, '/trips', '/login'],
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
-    ...['/agent', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/request', '/follow'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
+    ...['/agent', '/requests', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -111,6 +113,7 @@ describe('everyone lands on the right page', () => {
     [null, '/team', '/login'],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     axios.get.mockReturnValue(new Promise(() => {})); // only the address matters here, so pages stay loading
+    axios.post.mockReturnValue(new Promise(() => {}));
     openAs(role, path);
     await expectPath(expected);
     expect(window.location.pathname).toBe(expected);
@@ -396,7 +399,7 @@ describe('my trips', () => {
     expect(screen.getByText('Weight: 2,000 kg')).toBeInTheDocument();
     expect(screen.getByText('Keep dry')).toBeInTheDocument();
     expect(screen.getByText('Pickup at -1.1, 37.02')).toBeInTheDocument();
-    expect(screen.getByText('Current location at -0.8, 37.2')).toBeInTheDocument();
+    expect(screen.getByText('Drop-off at -0.57, 37.5')).toBeInTheDocument();
   });
 
   test('details of a trip with nothing filled in say so', async () => {
@@ -1234,6 +1237,382 @@ describe('trip steps', () => {
   test('a missed step says so', async () => {
     open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
     expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
+  });
+});
+
+describe('the road on the map', () => {
+  const road = {
+    points: [[-1.1, 37.02], [-0.9, 37.1], [-0.7, 37.3], [-0.57, 37.5]], done: 1, has_ferry: false,
+    distance: { value: 1195, unit: 'km' }, left: { value: 60, unit: 'km' },
+  };
+  const open = (answer, trip = bareTrip) => {
+    giveTrip(trip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/route/') ? answer() : others(url)));
+    openAs('driver', '/trips/3');
+  };
+
+  test('shows the way by road, with the part behind the truck', async () => {
+    open(() => Promise.resolve({ data: road }));
+    expect(await screen.findByText('#1a1a1a line of 4')).toBeInTheDocument();
+    expect(screen.getByText('#ff9800 line of 3')).toBeInTheDocument();
+    expect(screen.getByText('#9e9e9e line of 2')).toBeInTheDocument();
+    expect(screen.getByText('1,195 km').closest('li')).toHaveTextContent('1,195 km by road, about 60 km left');
+    expect(screen.getByText(/does not know traffic/)).toBeInTheDocument();
+  });
+
+  test('a ferry is named, and an unknown place of the truck draws one line', async () => {
+    open(() => Promise.resolve({ data: { ...road, done: null, left: null, has_ferry: true } }));
+    expect(await screen.findByText('#ff9800 line of 4')).toBeInTheDocument();
+    expect(screen.getByText('1,195 km').closest('li')).toHaveTextContent('1,195 km by road, with a ferry');
+    expect(screen.queryByText('Road behind the truck')).toBeNull();
+  });
+
+  test.each([
+    [() => Promise.resolve({ data: { points: [] } }), /found no road between/],
+    [() => Promise.reject(new Error('Network Error')), /could not load the road/],
+  ])('says so when there is no road to show', async (answer, message) => {
+    open(answer);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText('#1a1a1a line of 2')).toBeInTheDocument();
+  });
+});
+
+describe('without a signal', () => {
+  const API = 'http://localhost:8000/api/trips/3';
+  const none = { now: '2026-02-05T12:00:00Z', company: 'Asha Haulage', left: ['arrived_pickup', 'loaded', 'left_pickup'], steps: [], stops: [] };
+  const offline = new Error('Network Error');
+  const serve = (steps, border = { countries: [] }) => {
+    giveTrip(bareTrip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/steps/') ? Promise.resolve({ data: steps() })
+      : url.endsWith('/border/') ? Promise.resolve({ data: border }) : others(url)));
+  };
+  const kept = () => JSON.parse(localStorage.getItem('outbox') || '[]');
+  const signalReturns = () => act(async () => { window.dispatchEvent(new Event('online')); });
+  beforeEach(() => axios.post.mockReset());
+
+  test('steps are kept, and sent in order with how long ago they were', async () => {
+    let now = none;
+    serve(() => now);
+    axios.post.mockRejectedValue(offline);
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrived at pickup' }));
+    expect(await screen.findByText(/No signal. This step is kept/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Loaded' })); // the next step can be pressed
+    expect(await screen.findByText(/2 records are kept on this phone/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Left pickup' })).toHaveClass('next-step');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Left pickup' })).toBeEnabled());
+
+    localStorage.setItem('outbox', JSON.stringify(kept().map((item, index) => ({ ...item, at: Date.now() - (index ? 60 : 3600) * 1000 }))));
+    axios.post.mockReset().mockImplementation(() => { now = { ...none, left: ['left_pickup'] }; return Promise.resolve({ data: now }); });
+    await signalReturns();
+    await waitFor(() => expect(kept()).toEqual([]));
+    const sent = axios.post.mock.calls.filter(([url]) => url === `${API}/steps/`).map((call) => call[1]);
+    expect(sent.map(({ kind }) => kind)).toEqual(['arrived_pickup', 'loaded']);
+    expect(Math.round(sent[0].seconds_ago / 10)).toBe(360);
+    await waitFor(() => expect(screen.queryByText(/kept on this phone/)).toBeNull());
+  });
+
+  test('a refused step is shown until the driver removes it', async () => {
+    localStorage.setItem('outbox', JSON.stringify([
+      { id: 'a', user: 'asha', type: 'step', tripId: 3, at: Date.now() - 60000, data: { kind: 'loaded' } },
+      { id: 'b', user: 'someone-else', type: 'step', tripId: 9, at: Date.now(), data: { kind: 'loaded' } },
+    ]));
+    serve(() => none);
+    axios.post.mockRejectedValue({ response: { status: 400, data: { detail: 'This trip is closed.' } } });
+    openAs('driver', '/trips/3');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Loaded on trip 3');
+    expect(screen.getByRole('alert')).toHaveTextContent('This trip is closed.');
+    clickButton('Remove');
+    await waitFor(() => expect(kept().map(({ id }) => id)).toEqual(['b'])); // another person's record is left alone
+    expect(axios.post).toHaveBeenCalledTimes(1);
+  });
+
+  test('an ended login keeps the record and asks to log in', async () => {
+    localStorage.setItem('outbox', JSON.stringify([{ id: 'a', user: 'asha', type: 'step', tripId: 3, at: Date.now(), data: { kind: 'loaded' } }]));
+    serve(() => none);
+    axios.post.mockRejectedValue({ response: { status: 401 } });
+    openAs('driver', '/trips/3');
+    await expectPath('/login');
+    expect(kept()).toHaveLength(1);
+  });
+
+  test('a border is kept and the next button follows', async () => {
+    serve(() => none, {
+      now: '2026-02-05T10:00:00Z', countries: [{ code: 'KE', name: 'Kenya' }, { code: 'UG', name: 'Uganda' }], is_saved: true, is_well_known: true,
+      checked: '2026-12-25', can_change: false, can_change_route: false, papers: [], ready: 0, counted: 0, next: { position: 0, moment: 'arrived' },
+      crossings: [{ position: 0, leaves: 'Kenya', enters: 'Uganda', arrived_at: null, left_at: null, minutes: null, place: '', was_late: false }],
+    });
+    axios.post.mockRejectedValue(offline);
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrived at the Uganda border' }));
+    const left = await screen.findByRole('button', { name: 'Left the border, now in Uganda' });
+    await waitFor(() => expect(left).toBeEnabled());
+    fireEvent.click(left);
+    expect(await screen.findByText(/at the border. Arrived .* Kept on this phone/)).toBeInTheDocument();
+    expect(kept().map(({ type, data }) => [type, data.position, data.moment])).toEqual([['border', 0, 'arrived'], ['border', 0, 'left']]);
+  });
+
+  test('a trip inside one country says nothing about borders', async () => {
+    serve(() => none);
+    openAs('driver', '/trips/3');
+    await screen.findByRole('button', { name: 'Arrived at pickup' });
+    cleanup();
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (/border|steps/.test(url) ? Promise.reject(offline) : others(url)));
+    openAs('driver', '/trips/3');
+    expect(await screen.findByText(/could not load the steps/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arrived at pickup' })).toBeInTheDocument();
+    expect(screen.queryByText(/could not load the border papers/)).toBeNull();
+  });
+
+  test("the driver's home opens with the last answer, which logging out removes", async () => {
+    openAs('driver', DRIVER_HOME);
+    expect(await screen.findByText(/No trips are waiting for you/)).toBeInTheDocument();
+    cleanup();
+    axios.get.mockRejectedValue(offline);
+    openAs('driver', DRIVER_HOME);
+    expect(await screen.findByText(/No trips are waiting for you/)).toBeInTheDocument();
+    expect(screen.getByText(/could not load your latest details/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /log ?out/i })[0]);
+    await waitFor(() => expect(Object.keys(localStorage).filter((key) => key.startsWith('last:'))).toEqual([]));
+  });
+});
+
+describe('client requests and shared trips', () => {
+  const API = 'http://localhost:8000/api';
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const request = {
+    id: 7, status: 'open', company_name: 'Tea Exports', contact_person: 'Mary', phone: '+254 711 000 111', email: 'mary@example.com',
+    pickup_date: '2030-01-05', drop_off_date: '2030-01-06', cargo: 'Tea chests', quantity: 40, weight_kg: 9000, notes: 'Keep dry',
+    created_at: '2026-02-05T08:00:00Z', decided_at: null, decided_by: null, trip: null, client: null, same_name: true,
+    pickup: { id: 11, name: 'Embu' }, drop_off: { id: 12, name: 'Voi' },
+  };
+  const office = (extra = {}) => {
+    const pages = {
+      '/requests/link/': { code: null }, '/requests/7/': request, '/requests/?show=open&page=1': { requests: [request], more: false },
+      '/units/': { distance: 'km' }, '/vehicles/': [], '/clients/': [], '/share/': { code: null },
+      '/drivers/': { drivers: [{ id: 1, name: 'Asha Test', can_drive: true }], without_profile: [] }, ...extra,
+    };
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      const page = Object.keys(pages).find((end) => url.endsWith(end));
+      return page ? Promise.resolve({ data: pages[page] }) : others(url);
+    });
+  };
+  const followed = {
+    company: 'Asha Haulage', trip: 3, status: 'in_progress', now: '2026-02-05T10:00:00Z', pickup: 'Embu', drop_off: 'Voi', progress: 0.4,
+    pickup_time: '2026-02-05T06:00:00Z', drop_off_time: '2026-02-05T14:00:00Z', is_late: false, truck: 'KDA 123A',
+    last_seen: { place: 'Thika', at: '2026-02-05T09:00:00Z' }, cargo: [{ description: 'Tea chests', quantity: 40 }],
+    steps: [{ kind: 'left_pickup', happened_at: '2026-02-05T07:00:00Z', place: 'Embu' }], delivery: null,
+  };
+  beforeEach(() => { axios.post.mockReset(); axios.delete.mockReset(); });
+
+  test('a client asks for a truck without logging in', async () => {
+    axios.post.mockImplementation((url, body) => Promise.resolve({ data: url.endsWith('/towns/')
+      ? [{ id: body.q === 'Emb' ? 11 : 12, name: body.q === 'Emb' ? 'Embu, Kenya' : 'Voi, Kenya' }]
+      : body.cargo ? { company: 'Asha Haulage', reference: 7 } : { company: 'Asha Haulage' } }));
+    openAs(null, '/request#secret-code');
+    expect(await screen.findByText(/Your request goes to Asha Haulage/)).toBeInTheDocument();
+    type('Pickup town', 'Emb');
+    fireEvent.click(await screen.findByRole('button', { name: 'Embu, Kenya' }));
+    type('Pickup day', '2030-01-05');
+    type('What is the cargo?', 'Tea chests');
+    type('Your company', 'Tea Exports');
+    type('Your name', 'Mary');
+    clickButton('Send request');
+    expect(await screen.findByText(/Give a phone number or an email, so/)).toBeInTheDocument();
+    expect(screen.getByText('Choose a town from the list.')).toBeInTheDocument();
+    type('Drop-off town', 'Voi');
+    fireEvent.click(await screen.findByRole('button', { name: 'Voi, Kenya' }));
+    type('Email', 'mary@example.com');
+    clickButton('Send request');
+    expect(await screen.findByText(/has it as request 7/)).toBeInTheDocument();
+    const [url, body, config] = axios.post.mock.calls.pop();
+    expect([url, config]).toEqual([`${API}/ask/`, undefined]);
+    expect(body).toMatchObject({ code: 'secret-code', pickup_town: 11, drop_off_town: 12, pickup_date: '2030-01-05', drop_off_date: null, weight_kg: null });
+  });
+
+  test.each([['/request#old', 'ASK FOR A TRUCK'], ['/follow#old', 'FOLLOW A DELIVERY']])('%s says when the link is off', async (path, title) => {
+    axios.post.mockRejectedValue({ response: { status: 404, data: { detail: 'This link does not work any more.' } } });
+    openAs(null, path);
+    expect(await screen.findByText('This link does not work any more.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+  });
+
+  test('the office accepts a request on a filled-in trip form', async () => {
+    office();
+    openAs('dispatcher', '/requests');
+    expect(await screen.findByText(/already have a client called Tea Exports/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Accept and plan the trip' }));
+    expect(await screen.findByLabelText('Pickup town')).toHaveValue('Embu');
+    expect(screen.getByLabelText('Pickup time')).toHaveValue('2030-01-05T08:00');
+    expect(screen.getByRole('option', { name: 'Add Tea Exports as a new client' }).selected).toBe(true);
+    type('Driver', '1');
+    axios.post.mockResolvedValue({ data: { id: 3 } });
+    clickButton('Save trip');
+    await expectPath('/trips/3');
+    const [url, body] = axios.post.mock.calls[0];
+    expect(url).toBe(`${API}/office/requests/7/accept/`);
+    expect(body).toMatchObject({
+      pickup_town: 11, drop_off_town: 12, driver: 1, client: null, new_client: true,
+      cargo: [{ description: 'Tea chests', quantity: 40, weight_kg: 9000, notes: 'Keep dry' }],
+    });
+  });
+
+  test('a known client is already chosen, and an answered request cannot be accepted again', async () => {
+    office({ '/requests/7/': { ...request, client: 5, same_name: false }, '/clients/': [{ id: 5, company_name: 'Tea Exports' }] });
+    openAs('owner', '/trips/new?request=7');
+    expect(await screen.findByLabelText('Client')).toHaveValue('5');
+    expect(screen.queryByRole('option', { name: /as a new client/ })).toBeNull();
+    cleanup();
+    office({ '/requests/7/': { ...request, status: 'accepted' } });
+    openAs('owner', '/trips/new?request=7');
+    expect(await screen.findByText(/already answered this request/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save trip' })).toBeNull();
+  });
+
+  test('declining asks first', async () => {
+    office();
+    window.confirm = jest.fn(() => false);
+    openAs('owner', '/requests');
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    expect(axios.post).not.toHaveBeenCalled();
+    window.confirm.mockReturnValue(true);
+    axios.post.mockResolvedValue({ data: {} });
+    office({ '/requests/?show=open&page=1': { requests: [], more: false } });
+    clickButton('Decline');
+    expect(await screen.findByText(/No requests to answer/)).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][0]).toBe(`${API}/office/requests/7/decline/`);
+  });
+
+  test('the office shares a trip and stops again, and drivers cannot', async () => {
+    giveTrip(bareTrip);
+    office();
+    openAs('dispatcher', '/trips/3');
+    axios.post.mockResolvedValue({ data: { code: 'abc' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create a share link' }));
+    expect(await screen.findByLabelText(/Private link for this trip/)).toHaveValue('http://localhost/follow#abc');
+    expect(screen.getByRole('link', { name: 'Open in WhatsApp' }).getAttribute('href')).toContain(encodeURIComponent('/follow#abc'));
+    window.confirm = jest.fn(() => true);
+    axios.delete.mockResolvedValue({ data: { code: null } });
+    clickButton('Stop sharing');
+    expect(await screen.findByText(/old link no longer works/)).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toBe(`${API}/office/trips/3/share/`);
+    cleanup();
+    openAs('driver', '/trips/3');
+    await screen.findByRole('heading', { name: 'FUEL' });
+    expect(screen.queryByText('SHARE WITH THE CLIENT')).toBeNull();
+  });
+
+  test('a client follows a trip to its signature', async () => {
+    axios.post.mockResolvedValue({ data: followed });
+    openAs(null, '/follow#abc');
+    expect(await screen.findByRole('heading', { name: 'Embu to Voi' })).toBeInTheDocument();
+    expect(axios.post).toHaveBeenCalledWith(`${API}/follow/`, { code: 'abc' });
+    expect(screen.getByText('On the way')).toBeInTheDocument();
+    expect(screen.getByText('Thika')).toBeInTheDocument();
+    cleanup();
+    axios.post.mockResolvedValue({ data: { ...followed, progress: 1, last_seen: null, delivery: { receiver_name: 'John', happened_at: '2026-02-05T13:00:00Z', signature: [[[1, 1], [5, 5]]] } } });
+    openAs(null, '/follow#abc');
+    expect(await screen.findByText('Proof of delivery')).toBeInTheDocument();
+    expect(screen.getByLabelText('Signature of John')).toBeInTheDocument();
+  });
+});
+
+describe('border papers', () => {
+  const API = 'http://localhost:8000/api';
+  const passport = {
+    key: 'passport@driver1', who: 'driver', owner: 'Asha Test', name: 'Passport', why: 'Valid for the whole trip.', depends: false,
+    source: 'GOV.UK', url: 'https://www.gov.uk/x', is_official: true, status: null, runs_out: null, is_own: false, is_open: true,
+  };
+  const fuel = { ...passport, key: 'dangerous', who: 'cargo', owner: '', name: 'Dangerous goods papers', depends: true, source: '', url: '', is_official: false, is_open: false };
+  const pack = {
+    now: '2026-02-05T10:00:00Z', countries: [{ code: 'KE', name: 'Kenya' }, { code: 'UG', name: 'Uganda' }],
+    is_saved: false, is_well_known: true, checked: '2026-12-25', can_change: true, can_change_route: true,
+    crossings: [{ position: 0, leaves: 'Kenya', enters: 'Uganda', arrived_at: null, left_at: null, minutes: null, place: '' }],
+    next: null, papers: [passport, fuel], ready: 0, counted: 1,
+  };
+  const give = (border) => {
+    giveTrip(bareTrip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      if (url.endsWith('/border/')) return Promise.resolve({ data: border });
+      if (url.endsWith('/share/')) return Promise.resolve({ data: { code: null } });
+      if (url.endsWith('/countries/')) return Promise.resolve({ data: [{ code: 'KE', name: 'Kenya' }, { code: 'UG', name: 'Uganda' }, { code: 'TZ', name: 'Tanzania' }] });
+      return others(url);
+    });
+  };
+  beforeEach(() => { axios.post.mockReset(); axios.put.mockReset(); });
+
+  test('the office marks a paper, adds one and changes the route', async () => {
+    give(pack);
+    openAs('dispatcher', '/trips/3');
+    expect(await screen.findByText('0 of 1 ready')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'GOV.UK' })).toHaveAttribute('href', 'https://www.gov.uk/x');
+    expect(screen.getByText('Only for some trips (1)')).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: {} });
+    give({ ...pack, ready: 1, papers: [{ ...passport, status: 'ready', is_open: false }] });
+    fireEvent.change(screen.getByLabelText('Passport, Asha Test'), { target: { value: 'ready' } });
+    expect(await screen.findByText('1 of 1 ready')).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual([`${API}/office/trips/3/border/papers/`, { key: 'passport@driver1', status: 'ready' }]);
+    fireEvent.change(screen.getByLabelText(/ask for something else/), { target: { value: 'Tea letter' } });
+    clickButton('Add this paper');
+    expect(await screen.findByText('The paper was added.')).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop()[1]).toEqual({ name: 'Tea letter' });
+    clickButton('Change the route');
+    clickButton('Add a country');
+    await screen.findByRole('option', { name: 'Tanzania' });
+    fireEvent.change(screen.getByLabelText('Country 1 on the way'), { target: { value: 'TZ' } });
+    axios.put.mockResolvedValue({ data: {} });
+    clickButton('Save the route');
+    expect(await screen.findByText('The route was saved.')).toBeInTheDocument();
+    expect(axios.put.mock.calls[0].slice(0, 2)).toEqual([`${API}/office/trips/3/border/route/`, { countries: ['KE', 'TZ', 'UG'] }]);
+  });
+
+  test('a driver records the border and cannot mark papers', async () => {
+    give({ ...pack, can_change: false, can_change_route: false, next: { position: 0, moment: 'arrived' }, papers: [{ ...passport, runs_out: '2026-02-05' }] });
+    openAs('driver', '/trips/3');
+    const button = await screen.findByRole('button', { name: 'Arrived at the Uganda border' });
+    expect(screen.getByText(/runs out on Feb 5, 2026/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Passport, Asha Test')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change the route' })).toBeNull();
+    axios.post.mockResolvedValue({ data: {} });
+    give({
+      ...pack, can_change: false, can_change_route: false, next: { position: 0, moment: 'left' },
+      crossings: [{ ...pack.crossings[0], arrived_at: '2026-02-05T08:00:00Z', minutes: 120, place: 'Malaba' }],
+    });
+    fireEvent.click(button);
+    expect(await screen.findByRole('button', { name: 'Left the border, now in Uganda' })).toBeInTheDocument();
+    expect(screen.getByText(/near Malaba. Waiting for 2h 0m/)).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][1]).toMatchObject({ position: 0, moment: 'arrived' });
+  });
+
+  test('a trip inside one country shows no border papers', async () => {
+    give({ countries: [], now: pack.now });
+    openAs('owner', '/trips/3');
+    await screen.findByRole('heading', { name: 'FUEL' });
+    expect(screen.queryByText(/BORDER PAPERS/)).toBeNull();
+  });
+
+  test('any two countries can be looked up', async () => {
+    give(pack);
+    openAs('owner', '/borders');
+    await screen.findAllByRole('option', { name: 'Kenya' });
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: 'KE' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'UG' } });
+    const { status, ...paper } = passport;
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.includes('/office/borders/') ? Promise.resolve({ data: {
+      countries: pack.countries, truck: 'KE', checked: '2026-12-25', is_well_known: false, papers: [{ ...paper, is_open: undefined }],
+      crossings: [{ leaves: 'Kenya', enters: 'Uganda', times: 2, minutes: 300, is_neighbour: true }],
+    } }) : others(url)));
+    clickButton('Show the papers');
+    expect(await screen.findByRole('heading', { name: 'Kenya to Uganda' })).toBeInTheDocument();
+    expect(screen.getByText(/5h 0m on average, over 2 crossings/)).toBeInTheDocument();
+    expect(screen.getByText(/not found one official list/)).toBeInTheDocument();
+    expect(axios.get.mock.calls.map(([url]) => url)).toContain(`${API}/office/borders/?from=KE&to=UG&truck=KE`);
   });
 });
 

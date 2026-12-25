@@ -160,7 +160,7 @@ function Overview({ overview, isOwner, onLogout }) {
                     <section className="trip-section">
                         <h2>MAP</h2>
                         <MapDashboard trips={onRoad} />
-                        <p className="trip-note">Dots show where a driver last recorded their duty or a step, or the pickup before that. This is not live tracking.</p>
+                        <p className="trip-note">Each line is the shortest way along main roads. Dots show where a driver last recorded their duty or a step, or the pickup before that. This is not live tracking.</p>
                     </section>
                 )}
                 <section className="trip-section">

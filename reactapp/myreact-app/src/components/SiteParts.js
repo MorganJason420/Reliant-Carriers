@@ -125,6 +125,25 @@ const example = {
             <p><span className="chip completed">Approve</span> <span className="chip">Change</span> <span className="chip">Dismiss</span></p>
         </>
     ),
+    'client-links': (
+        <>
+            <p><strong>Mombasa to Nairobi</strong> <span className="chip in_progress">On the way</span></p>
+            <Road from="Mombasa" to="Nairobi" progress={0.6} isMoving />
+            <ul className="money-list">
+                {[['Left pickup', '08:10, near Mombasa'], ['Last recorded', '12:45, near Mtito Andei']].map(([name, text]) => <li key={name}><span><strong>{name}</strong><small>{text}</small></span></li>)}
+            </ul>
+        </>
+    ),
+    borders: (
+        <>
+            <p><strong>Mombasa to Kampala</strong> <span className="chip late">3 of 5 ready</span></p>
+            <ul className="money-list">
+                {[['Passport', 'Driver', true], ['COMESA Yellow Card', 'Truck', true], ['Customs entry in Uganda', 'Cargo', true], ['Exit note or T1', 'Cargo', false], ['Transit goods licence', 'Truck', false]].map(([name, who, isReady]) => (
+                    <li key={name}><span><strong>{name}</strong><small>{who}</small></span><span className={`chip ${isReady ? 'completed' : 'late'}`}>{isReady ? 'Ready' : 'Missing'}</span></li>
+                ))}
+            </ul>
+        </>
+    ),
     profit: (
         <>
             <p className="big-number">KES 41,300 <small>profit on this trip</small></p>

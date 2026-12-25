@@ -1,20 +1,31 @@
-import { CircleMarker, MapContainer, TileLayer, Tooltip } from 'react-leaflet';
+import { useEffect, useState } from 'react';
+import { CircleMarker, MapContainer, Tooltip } from 'react-leaflet';
+import { getRoutes } from '../api';
 import { formatTime, tripTitle } from '../tripText';
+import { RoadLine, Tiles } from './RoadLine';
 
-// Where each trip on the road was last recorded. Orange, or red when its drop-off time has passed.
+// The road of every trip on its way, with each truck where it was last recorded.
+// The truck is orange, or red when its drop-off time has passed.
 function MapDashboard({ trips }) {
+    const [roads, setRoads] = useState([]);
+
+    useEffect(() => { // again when the board changes, because the trucks may have moved
+        let isCurrent = true;
+        getRoutes().then(({ data }) => { if (isCurrent) setRoads(data.filter((road) => road.points.length > 0)); })
+            .catch(() => {}); // the trucks still show
+        return () => { isCurrent = false; };
+    }, [trips]);
+
     return (
-        // Leaflet only reads bounds once, so the key makes a new map when the trips change
+        // Leaflet only reads bounds once, so the key makes a new map when the trips or roads change
         <MapContainer
-            key={trips.map((trip) => trip.id).join()}
+            key={[...trips, 'roads', ...roads].map((one) => one.id || one).join()}
             className="trip-map"
-            bounds={trips.map((trip) => trip.last_seen)}
-            boundsOptions={{ padding: [50, 50], maxZoom: 9 }}
+            bounds={[...trips.map((trip) => trip.last_seen), ...roads.flatMap((road) => road.points)]}
+            boundsOptions={{ padding: [30, 30], maxZoom: 9 }}
         >
-            <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
+            <Tiles />
+            {roads.map((road) => <RoadLine key={road.id} road={road} />)}
             {trips.map((trip) => (
                 <CircleMarker
                     key={trip.id}

@@ -3,31 +3,14 @@ import '../components.css';
 import { cancelInvite, getTeam, inviteToTeam, setAccess } from '../api';
 import { roleNames } from '../homePath';
 import { formatDate } from '../tripText';
+import { LinkBox } from './SendButtons';
 
 // After the # so it is never sent to a web server, where it could end up in a log
 const inviteLink = (token) => `${window.location.origin}/signup#invite=${token}`;
 
-function NewInvite({ invite }) {
-    const [copied, setCopied] = useState(false);
-    const link = inviteLink(invite.token);
-
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(link);
-            setCopied(true);
-        } catch {
-            setCopied(false); // some browsers refuse, but the link can still be selected
-        }
-    };
-
-    return (
-        <div className="new-invite">
-            <label htmlFor="invite-link">Send this link to {invite.name}. It works once, for 7 days, and is only shown now.</label>
-            <input id="invite-link" type="text" readOnly value={link} onFocus={(e) => e.target.select()} />
-            <button type="button" className="profile-save" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
-        </div>
-    );
-}
+const NewInvite = ({ invite }) => (
+    <LinkBox id="invite-link" label={`Send this link to ${invite.name}. It works once, for 7 days, and is only shown now.`} link={inviteLink(invite.token)} />
+);
 
 function TeamPage({ onLogout }) {
     const [team, setTeam] = useState(null);

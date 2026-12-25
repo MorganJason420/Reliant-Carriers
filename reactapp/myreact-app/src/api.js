@@ -31,11 +31,24 @@ export const getTrip = (id) => axios.get(`${API_URL}/api/trips/${encodeURICompon
 export const getDuty = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, withToken());
 export const changeDuty = (id, change) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, change, withToken());
 export const getSteps = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, withToken());
-export const saveStep = (id, step) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, step, withToken());
+// A poor signal can leave a request hanging. After this long the phone keeps it and tries again (see outbox.js).
+const notForever = () => ({ ...withToken(), timeout: 20000 });
+export const saveStep = (id, step) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, step, notForever());
 const trip = (id, path) => `${API_URL}/api/trips/${encodeURIComponent(id)}/${path}`;
+export const getRoute = (id) => axios.get(trip(id, 'route/'), withToken());
+export const getRoutes = () => axios.get(`${API_URL}/api/office/routes/`, withToken());
+export const getRoadBetween = (start, end) => axios.get(`${API_URL}/api/office/road/?${new URLSearchParams({ start, end })}`, withToken());
 export const getExpenses = (id) => axios.get(trip(id, 'expenses/'), withToken());
 export const addExpense = (id, expense) => axios.post(trip(id, 'expenses/'), expense, withToken());
 export const removeExpense = (id, expenseId) => axios.delete(trip(id, `expenses/${expenseId}/`), withToken());
+// Borders: papers, route and times
+const officeBorder = (id, path) => `${API_URL}/api/office/trips/${encodeURIComponent(id)}/border/${path}/`;
+export const getBorder = (id) => axios.get(trip(id, 'border/'), withToken());
+export const saveBorderMoment = (id, moment) => axios.post(trip(id, 'border/'), moment, notForever());
+export const saveBorderRoute = (id, countries) => axios.put(officeBorder(id, 'route'), { countries }, withToken());
+export const saveBorderPaper = (id, paper) => axios.post(officeBorder(id, 'papers'), paper, withToken());
+export const lookUpBorders = (question) => axios.get(`${API_URL}/api/office/borders/?${new URLSearchParams(question)}`, withToken());
+
 export const getFuel = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, withToken());
 export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, withToken());
 
@@ -48,6 +61,21 @@ export const setAccess = (id, isActive) => axios.patch(`${API_URL}/api/team/${id
 export const getTripMoney = (id) => axios.get(trip(id, 'money/'), withToken());
 export const setPrice = (id, price) => axios.patch(trip(id, 'money/'), price, withToken());
 export const makeInvoice = (id, details) => axios.post(trip(id, 'invoice/'), details, withToken());
+const share = (id) => `${API_URL}/api/office/trips/${encodeURIComponent(id)}/share/`;
+const requests = (path = '') => `${API_URL}/api/office/requests/${path}`;
+export const getShareLink = (id) => axios.get(share(id), withToken());
+export const switchShareLink = (id, isOn) => (isOn ? axios.post(share(id), {}, withToken()) : axios.delete(share(id), withToken()));
+export const getRequestLink = () => axios.get(requests('link/'), withToken());
+export const switchRequestLink = (isOn) => (isOn ? axios.post(requests('link/'), {}, withToken()) : axios.delete(requests('link/'), withToken()));
+export const getLoadRequests = (show, page) => axios.get(requests(`?show=${show}&page=${page}`), withToken());
+export const getLoadRequest = (id) => axios.get(requests(`${encodeURIComponent(id)}/`), withToken());
+export const acceptRequest = (id, trip) => axios.post(requests(`${encodeURIComponent(id)}/accept/`), trip, withToken());
+export const declineRequest = (id) => axios.post(requests(`${encodeURIComponent(id)}/decline/`), {}, withToken());
+// For clients without an account, so without a token. The code from the link goes in the body.
+export const followTrip = (code) => axios.post(`${API_URL}/api/follow/`, { code });
+export const checkAskLink = (code) => axios.post(`${API_URL}/api/ask/`, { code });
+export const askForTruck = (request) => axios.post(`${API_URL}/api/ask/`, request);
+export const findAskTowns = (code, q) => axios.post(`${API_URL}/api/ask/towns/`, { code, q });
 export const getAgent = () => axios.get(`${API_URL}/api/agent/`, withToken());
 export const getAgentHistory = (page) => axios.get(`${API_URL}/api/agent/?show=history&page=${page}`, withToken());
 export const decideSuggestion = (id, decision) => axios.post(`${API_URL}/api/agent/${encodeURIComponent(id)}/`, decision, withToken());

@@ -12,6 +12,8 @@ function AdminSidebar({ user, unread, onLogout }) {
                 <small className="section-title">OPERATIONS</small>
                 <MenuLink to="/agent" icon="agent">Agent</MenuLink>
                 <MenuLink to="/trips" icon="trips">Trips</MenuLink>
+                <MenuLink to="/requests" icon="inbox">Requests</MenuLink>
+                <MenuLink to="/borders" icon="border">Borders</MenuLink>
                 <MenuLink to="/fleet" icon="truck">Fleet</MenuLink>
                 <MenuLink to="/drivers" icon="person">Drivers</MenuLink>
                 <MenuLink to="/clients" icon="building">Clients</MenuLink>

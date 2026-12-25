@@ -8,6 +8,9 @@ export const whereAmI = () => new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
         ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude }),
         () => resolve({}),
-        { timeout: 8000, maximumAge: 60000 },
+        // Without a signal only the satellites can answer, and they take longer
+        navigator.onLine === false
+            ? { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
+            : { timeout: 8000, maximumAge: 60000 },
     );
 });

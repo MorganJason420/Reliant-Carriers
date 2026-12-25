@@ -7,6 +7,7 @@ import { useLive } from '../useLive';
 import { whereAmI } from '../whereAmI';
 import Expiry from './Expiry';
 import { TripCards } from './TripCard';
+import BorderPapers from './BorderPapers';
 import TripSteps from './TripSteps';
 import { Columns, Gauge, Lamp, Meter, Road } from './TruckParts';
 
@@ -89,7 +90,7 @@ function CurrentTrip({ trip }) {
                 <div><dt>Truck</dt><dd>{trip.vehicle || 'Not set'}</dd></div>
                 <div><dt>Client</dt><dd>{trip.client || 'Not set'}</dd></div>
             </dl>
-            {isMoving && <p className="trip-note">The truck shows where you last recorded your duty or a step, in a straight line. It is not live tracking.</p>}
+            {isMoving && <p className="trip-note">The truck shows where you last recorded your duty or a step, as a share of the way. It is not live tracking.</p>}
             <Link className="profile-save button-link" to={`/trips/${trip.id}`}>Open this trip</Link>
         </section>
     );
@@ -114,7 +115,7 @@ function Week({ cab }) {
 
 // The driver's home page
 function UserHomePage({ user, onLogout }) {
-    const { data: cab, message, reload } = useLive(getCab, onLogout, 'We could not load your latest details. Please check your connection.');
+    const { data: cab, message, reload } = useLive(getCab, onLogout, 'We could not load your latest details. Please check your connection.', true, 'cab');
 
     return (
         <div className="trips-page">
@@ -136,6 +137,7 @@ function UserHomePage({ user, onLogout }) {
                 <>
                     <Cluster cab={cab} onChanged={reload} onLogout={onLogout} />
                     {cab.trip && <TripSteps key={cab.trip.id} tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
+                    {cab.trip && <BorderPapers key={`border-${cab.trip.id}`} isShort tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
                     {cab.trip ? <CurrentTrip trip={cab.trip} /> : (
                         <section className="trip-section">
                             <h2>NEXT TRIP</h2>

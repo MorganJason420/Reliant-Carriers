@@ -51,6 +51,8 @@ const pages = {
     title: 'Questions and Answers | Reliant Carriers',
     description: 'Answers about the free trial, driving hours, ELDs and tachographs, countries, devices and your data.',
   },
+  '/request': { title: 'Ask for a Truck | Reliant Carriers' },
+  '/follow': { title: 'Follow a Delivery | Reliant Carriers' },
   '/login': { title: 'Log In | Reliant Carriers' },
   '/signup': { title: 'Create a Company Account | Reliant Carriers' },
 };

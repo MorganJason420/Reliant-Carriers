@@ -1,48 +1,61 @@
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from 'react-leaflet';
+import { useEffect, useState } from 'react';
+import { CircleMarker, MapContainer, Polyline, Tooltip } from 'react-leaflet';
+import { getRoute } from '../api';
+import { RoadLine, roadColours, Tiles } from './RoadLine';
 
-// Shows one trip. Each location is { lat, lng, place }, as sent by Django.
+const amount = ({ value, unit }) => `${value.toLocaleString()} ${unit}`;
+
+// Shows the way of one trip by road. Django finds it with Dijkstra's algorithm (see roads.py).
 function TripMap({ trip }) {
-    const stops = [
-        { label: 'Pickup', position: trip.pickup_location, color: '#000000' },
-        { label: 'Drop-off', position: trip.drop_off_location, color: '#c62828' },
-        { label: 'Current location', position: trip.current_location, color: '#ff9800' },
-    ];
+    const [road, setRoad] = useState(null); // null while loading. No points means no road was found.
+    const [hasFailed, setHasFailed] = useState(false);
+
+    useEffect(() => { // again when the trip changes, because the truck may have moved
+        let isCurrent = true;
+        getRoute(trip.id)
+            .then(({ data }) => { if (isCurrent) { setRoad(data); setHasFailed(false); } })
+            .catch(() => { if (isCurrent) setHasFailed(true); }); // a route that is already shown stays
+        return () => { isCurrent = false; };
+    }, [trip]);
+
+    const points = road?.points || [];
+    const hasRoad = points.length > 0;
+    const isOnTheWay = hasRoad && road.done > 0 && road.done < points.length - 1;
+    const ends = [trip.pickup_location, trip.drop_off_location];
 
     return (
         <>
-            {/* Leaflet only reads bounds when the map is created, so the key makes a
-                new map, zoomed to the right place, for each trip. */}
+            {/* Leaflet only reads bounds when the map is created, so the key makes a new map,
+                zoomed to the right place, for each trip and when its road arrives. */}
             <MapContainer
-                key={trip.id}
-                className="trip-map"
-                bounds={stops.map((stop) => stop.position)}
-                boundsOptions={{ padding: [50, 50], maxZoom: 13 }}
+                key={`${trip.id}-${points.length}`} className="trip-map"
+                bounds={hasRoad ? points : ends} boundsOptions={{ padding: [40, 40], maxZoom: 13 }}
             >
-                <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
-                <Polyline
-                    positions={[trip.pickup_location, trip.drop_off_location]}
-                    pathOptions={{ color: '#1a1a1a', weight: 3, dashArray: '8 8' }}
-                />
-                {stops.map(({ label, position, color }) => (
+                <Tiles />
+                {hasRoad && <RoadLine road={road} />}
+                {!hasRoad && (road || hasFailed) && <Polyline positions={ends} pathOptions={{ color: '#1a1a1a', weight: 3, dashArray: '8 8' }} />}
+                {ends.map((position, index) => (
                     <CircleMarker
-                        key={label}
-                        center={position}
-                        radius={9}
-                        pathOptions={{ color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1 }}
+                        key={index ? 'end' : 'start'} center={position} radius={5}
+                        pathOptions={{ color: '#1a1a1a', weight: 3, fillColor: '#ffffff', fillOpacity: 1 }}
                     >
-                        <Tooltip>{label}</Tooltip>
+                        <Tooltip>{index ? 'Drop-off' : 'Pickup'}</Tooltip>
                     </CircleMarker>
                 ))}
             </MapContainer>
-            {/* The key is under the map because labels on it cover each other when stops are close */}
-            <ul className="map-key">
-                {stops.map(({ label, color }) => (
-                    <li key={label}><span style={{ backgroundColor: color }} />{label}</li>
-                ))}
-            </ul>
+            {hasRoad && (
+                <ul className="map-key">
+                    {road.done > 0 && <li><span className="line" style={{ backgroundColor: roadColours.done }} />Road behind the truck</li>}
+                    {road.done !== points.length - 1 && <li><span className="line" style={{ backgroundColor: roadColours.ahead }} />{road.done > 0 ? 'Road ahead' : 'Road route'}</li>}
+                    <li><strong>{amount(road.distance)}</strong>&nbsp;by road{road.has_ferry && ', with a ferry'}{isOnTheWay && `, about ${amount(road.left)} left`}</li>
+                </ul>
+            )}
+            <p className="trip-note">
+                {!road && !hasFailed && 'Finding the road...'}
+                {hasRoad && `The shortest way along main roads.${isOnTheWay ? ' The colour changes where the driver last recorded something, not live.' : ''} It does not know traffic, closed roads, or height and weight limits.`}
+                {!hasRoad && road && 'We found no road between these places, so the dashed line only joins pickup and drop-off.'}
+                {!road && hasFailed && 'We could not load the road, so the dashed line only joins pickup and drop-off.'}
+            </p>
         </>
     );
 }

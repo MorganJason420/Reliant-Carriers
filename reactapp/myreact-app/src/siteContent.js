@@ -31,10 +31,44 @@ export const features = [
       ['List the cargo', 'Add each item with its quantity, weight and notes.'],
       ['See clashes early', 'The app warns you if a driver or truck is already on another trip at that time.'],
       ['Check the papers', 'You are warned when a licence or truck paper runs out before the trip ends.'],
-      ['Follow it on a map', 'See the pickup, the drop-off and where the driver last recorded their duty.'],
+      ['See the road', 'The map draws the shortest way along main roads, with its distance and about how much is left.'],
     ],
     steps: ['The office creates the trip.', 'The driver gets a notification and opens it.', 'Duty and fuel are added on the road.', 'The full record stays with the trip.'],
-    note: 'The map shows the last place a driver recorded. It is not live tracking.',
+    note: 'The map knows main roads, not traffic, closed roads, or height and weight limits. It shows the last place a driver recorded, not live tracking.',
+  },
+  {
+    slug: 'client-links', icon: 'inbox', name: 'Client requests and trip sharing',
+    title: 'Clients ask for a truck and follow it, without an account',
+    summary: 'Your own request form, and a private link that shows a client where their delivery is.',
+    description: 'Give clients a form to request a truck, and a private link to follow their delivery with steps and proof of delivery. No account needed.',
+    problem: 'Clients call to ask for a truck, then call again to ask where it is. Each call is written down somewhere else, and someone stops working to answer.',
+    points: [
+      ['A form of your own', 'Send one link to all your clients, or put it on your website.'],
+      ['Typed once', 'The towns, days and cargo of a request fill in the trip form for you.'],
+      ['You decide', 'Nothing is booked until you accept a request.'],
+      ['A link for each trip', 'The client sees each step, the last town and whether it is late.'],
+      ['Proof at the end', 'The name and signature of the receiver show on the same page.'],
+      ['Private', 'Clients never see prices, phone numbers or driver names. Switch a link off at any time.'],
+    ],
+    steps: ['The client sends a request.', 'You accept it and choose a truck and driver.', 'You send the client a link to the trip.', 'They follow it until it is signed for.'],
+    note: 'The link shows what the driver last recorded. It is not live tracking.',
+  },
+  {
+    slug: 'borders', icon: 'border', name: 'Border papers',
+    title: 'Know every border paper before the truck leaves',
+    summary: 'A checklist of papers for the driver, truck and cargo on every trip abroad, with a warning if one is missing.',
+    description: 'A border paper checklist for trucks: driver, truck and cargo papers between any two countries, with warnings before departure and border times.',
+    problem: 'One missing paper can hold a truck at a border for days. The rules differ for each country, and people remember them from the last trip.',
+    points: [
+      ['Any two countries', 'Look up a route anywhere, and change the countries on the way.'],
+      ['Three lists', 'What the driver, the truck and the cargo need, each marked ready, missing or not needed.'],
+      ['Where the rule comes from', 'Each paper links to its source, or says that it is general practice.'],
+      ['A warning in time', 'The agent and the bell speak up before a truck leaves without its papers.'],
+      ['Add your own', 'If a clearing agent asks for something else, put it on the list.'],
+      ['Border times', 'Drivers record when they arrive and leave, so you know how long each crossing takes.'],
+    ],
+    steps: ['Plan a trip to another country.', 'The app works out the countries and the papers.', 'You mark each paper.', 'The driver records the border times.'],
+    note: 'Rules change, and for many borders there is no single official list. Always confirm with your clearing agent.',
   },
   {
     slug: 'driving-hours', icon: 'clock', name: 'Driving hours and duty log',
@@ -68,7 +102,7 @@ export const features = [
       ['A report to send', 'Times, places, waiting and the signature together, to print or save as a PDF.'],
     ],
     steps: ['The driver presses "Arrived".', 'The clock counts the wait.', 'The receiver signs.', 'You send the report with your invoice.'],
-    note: 'Buttons need an internet connection. If a step is missed, the report says so and never guesses.',
+    note: 'Without a signal, a step is kept on the phone and sent later, and the report says so. If a step is missed, the report says so and never guesses.',
   },
   {
     slug: 'compliance', icon: 'shield', name: 'Papers and compliance',
@@ -164,6 +198,7 @@ export const faqs = [
       ['What is Reliant Carriers?', 'Software for trucking companies. It keeps trips, driving hours, fuel, trucks, papers, drivers and clients together, so the office and the drivers work from the same record. We are not a transport company.'],
       ['Who should sign up?', 'The owner or manager of the company. You then invite dispatchers and drivers with a link, and they join your company from there.'],
       ['Do I need to install anything?', 'No. It opens in the web browser on a phone, tablet or computer. You need an internet connection.'],
+      ['What if the driver has no signal?', 'Trip steps, signatures and border times are kept on the phone and sent when the signal returns, with the time the button was pressed. The office can see they were sent later. The duty log, fuel and expenses still need a connection.'],
       ['Do I need to buy trackers or other devices?', 'No. Everything on this website works without any device. Trackers, dashcams and fuel sensors are planned for later, as optional extras.'],
     ],
   },
@@ -241,7 +276,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Road routes and distances', 'Steps and border times without a signal', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

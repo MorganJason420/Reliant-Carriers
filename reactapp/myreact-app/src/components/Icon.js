@@ -10,6 +10,8 @@ const shapes = {
     shield: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
     pen: 'M4 20l1-4L16 5l3 3L8 19zM4 20h16M14 7l3 3',
     agent: 'M5 8h14v11H5zM12 8V4M9 12.5v1.5M15 12.5v1.5M9 19v2M15 19v2M2 12v3M22 12v3',
+    border: 'M5 21V5M5 7h15v4H5M9 7l-2 4M14 7l-2 4M19 7l-2 4M3 21h5M11 16h9M17 13l3 3-3 3',
+    inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5',
     money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 9v.5M17.5 14.5v.5',
     bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
     fuel: 'M5 21V4h9v17M3 21h13M8 8h3M14 11h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3',

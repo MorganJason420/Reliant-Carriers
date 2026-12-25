@@ -6,7 +6,7 @@ export function FeaturesPage() {
     return (
         <div className="landing">
             <PageHero eyebrow="Features" title="Everything a trucking company needs to stay on top of the day">
-                <p>Nine tools share the same records. Add something once, and it shows up wherever it is needed.</p>
+                <p>Eleven tools share the same records. Add something once, and it shows up wherever it is needed.</p>
             </PageHero>
             {features.map(({ slug, name, title, summary }, i) => (
                 <section className={`split ${i % 2 ? 'flipped' : ''}`} key={slug}>
@@ -19,7 +19,7 @@ export function FeaturesPage() {
                     <Example of={slug} />
                 </section>
             ))}
-            <TrialBand title="Try all nine" />
+            <TrialBand title="Try all eleven" />
         </div>
     );
 }

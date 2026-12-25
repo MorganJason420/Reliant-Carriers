@@ -6,9 +6,10 @@ const WAIT = 300; // milliseconds after the last key, so we don't search on ever
 // Search for a town and choose it from the list. onChoose gets { id, name },
 // null while something is typed but not chosen, or undefined when the box is empty.
 // current is the name of the place already saved on this trip, if there is one.
-function TownPicker({ id, label, current, error, onChoose }) {
-    const [typed, setTyped] = useState('');
-    const [chosen, setChosen] = useState(null);
+// initial is a town that is already chosen, and search asks Django for towns.
+function TownPicker({ id, label, current, initial, search = findTowns, error, onChoose }) {
+    const [typed, setTyped] = useState(initial?.name || '');
+    const [chosen, setChosen] = useState(initial?.id ? initial : null);
     const [towns, setTowns] = useState(null);
     const [failed, setFailed] = useState(false);
 
@@ -18,7 +19,7 @@ function TownPicker({ id, label, current, error, onChoose }) {
         if (chosen || typed.trim().length < 2) return undefined;
         let isCurrent = true; // ignores answers to an older search
         const timer = setTimeout(() => {
-            findTowns(typed.trim())
+            search(typed.trim())
                 .then((response) => isCurrent && setTowns(response.data))
                 .catch(() => isCurrent && setFailed(true));
         }, WAIT);
@@ -26,7 +27,7 @@ function TownPicker({ id, label, current, error, onChoose }) {
             isCurrent = false;
             clearTimeout(timer);
         };
-    }, [typed, chosen]);
+    }, [typed, chosen, search]);
 
     const handleType = (e) => {
         setTyped(e.target.value);

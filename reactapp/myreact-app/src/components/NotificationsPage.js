@@ -12,6 +12,7 @@ const tripKinds = {
     late_start: { title: 'Not started yet', time: 'Pickup was planned for', lamp: 'expires_soon' },
     late_finish: { title: 'Past its drop-off time', time: 'Drop-off was planned for', lamp: 'expired' },
     waiting: { title: 'Truck held too long', time: 'Waiting since', lamp: 'expires_soon' },
+    border: { title: 'Border papers not ready', time: 'Pickup', lamp: 'expires_soon' },
     delivered: { title: 'Delivered, ready to close', time: 'Signed for on', lamp: 'valid' },
 };
 
@@ -21,10 +22,11 @@ function Details({ item }) {
         return (
             <>
                 <strong>{trip.title}: {item.pickup || 'Unnamed place'} to {item.drop_off || 'Unnamed place'}</strong>
-                <span>{trip.time} {formatTime(item.time)}</span>
+                <span>{trip.time} {formatTime(item.time)}{item.missing ? `. ${item.missing} still to check` : ''}</span>
             </>
         );
     }
+    if (item.kind === 'load_request') return <><strong>{item.name} asks for a truck: {item.pickup} to {item.drop_off}</strong><span>Sent {formatTime(item.time)}</span></>;
     if (item.kind === 'overdue') return <><strong>{item.name}, {item.client}: payment is overdue</strong><span>Was due {formatDate(item.date)}</span></>;
     return (
         <>
@@ -79,7 +81,7 @@ function NotificationsPage({ notifications, onLogout }) {
                     {items.map((item) => (
                         <li key={item.id}>
                             <Link className={item.is_read ? 'read' : undefined} to={item.link} onClick={() => !item.is_read && markRead([item.id])}>
-                                <Lamp status={tripKinds[item.kind]?.lamp || item.expiry?.status || 'expired'} />
+                                <Lamp status={item.kind === 'load_request' ? 'new' : tripKinds[item.kind]?.lamp || item.expiry?.status || 'expired'} />
                                 <span className="notice-text"><Details item={item} /></span>
                                 {!item.is_read && <span className="chip in_progress">Unread</span>}
                             </Link>
