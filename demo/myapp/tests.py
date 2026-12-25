@@ -29,8 +29,8 @@ from rest_framework.test import APITestCase
 
 from .hours import europe, kenya, make_periods, rules_for, usa
 from .models import (
-    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, Membership, Notification, Trips,
-    TripStep, Vehicle,
+    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, Membership, Notification, Suggestion,
+    Trips, TripStep, Vehicle,
 )
 from .serializers import ExpiryField
 
@@ -1204,6 +1204,255 @@ class MoneyTests(LoggedInTestCase):
         self.assertEqual(self.client.patch(url, none, format='json').status_code, 200)
 
 
+class AgentTests(LoggedInTestCase):
+    url = '/api/agent/'
+
+    def setUp(self):
+        self.kenya, self.now = make_country(), timezone.now()
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.customer = Client.objects.create(
+            company=self.company, company_name='Tea', contact_person='Mary', phone='+254 711 000 111', email='mary@example.com',
+            free_waiting_minutes=60, waiting_rate=1000, waiting_currency='KES',
+        )
+        self.log_in(self.boss)
+
+    def hours(self, number):
+        return self.now + timedelta(hours=number)
+
+    def trip(self, start, end, **fields):
+        return make_trip(self.me, pickup_time=self.hours(start), drop_off_time=self.hours(end), **{'client': self.customer, **fields})
+
+    def step(self, trip, kind, hours, **fields):
+        planned = {'planned_at': trip.drop_off_time, 'free_minutes': 60} if kind == 'arrived_drop_off' else {}
+        return TripStep.objects.create(trip=trip, driver=self.me, kind=kind, happened_at=self.hours(hours), **planned, **fields)
+
+    def found(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response.data['suggestions']
+
+    def one(self):
+        found = self.found()
+        self.assertEqual(len(found), 1, [line['title'] for line in found])
+        return found[0]
+
+    def decide(self, line, decision='approve', **details):
+        return self.client.post(
+            f"{self.url}{line['id']}/", {'decision': decision, 'version': line['version'], 'message': line['message'], **details},
+            format='json')
+
+    def history(self):
+        return self.client.get(self.url + '?show=history').data['suggestions']
+
+    def full_truck(self, number, days=300, **fields):
+        dates = {f'{name}_expiry': timezone.localdate() + timedelta(days=days) for name in ('registration', 'insurance', 'inspection')}
+        return make_vehicle(self.kenya, registration_number=number, **{**dates, **fields})
+
+    # --- What it finds ---
+
+    def test_a_quiet_company_has_nothing_to_decide(self):
+        self.trip(5, 9)
+        self.trip(-2, 5, status='in_progress')
+        self.assertEqual(self.client.get(self.url).data, {'suggestions': [], 'total': 0})
+
+    def test_only_the_office_can_use_it(self):
+        self.client.credentials()
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.post(self.url + '1/', {}).status_code, 403)
+
+    def test_a_held_truck_gets_one_message_with_the_time_where_it_happens(self):
+        make_town(self.kenya, 'Mombasa', -4.04, 39.66)
+        City.objects.update(timezone='Africa/Nairobi')
+        trip = self.trip(-12, -4, status='in_progress')
+        self.step(trip, 'arrived_drop_off', -5)
+        line = self.one()  # not a second one for being late
+        self.assertEqual((line['action'], line['urgent']), ('message', True))
+        self.assertIn('ended 3h 0m ago', line['reason'])
+        there = trip.drop_off_time + timedelta(hours=3)
+        self.assertIn(f'{there:%H:%M} (Mombasa time)', line['message'])
+        self.assertIn('Hello Mary', line['message'])
+        self.assertEqual(line['offer']['contact'], {'name': 'Mary', 'phone': '+254 711 000 111', 'email': 'mary@example.com'})
+        self.log_in(self.office)
+        self.assertNotRegex(str(self.found()), '1000|1,000|KES')
+
+    def test_a_late_trip_writes_to_the_client_or_else_the_driver(self):
+        trip = self.trip(-12, -4, status='in_progress')
+        DutyChange.objects.create(driver=self.me, trip=trip, status='driving', started_at=self.hours(-2), location=Point(37, -1), place='Voi')
+        line = self.one()
+        self.assertIn('was planned 4h 0m ago. Asha Test was last seen near Voi, 2h 0m ago.', line['reason'])
+        self.assertIn('send you a new time', line['message'])
+        Trips.objects.update(client=None)
+        self.assertEqual(self.one()['offer']['contact']['email'], 'me@example.com')
+
+    def test_a_forgotten_trip_is_not_a_reason_to_write_to_a_client(self):
+        self.trip(-24 * 60, -24 * 59)
+        line = self.one()
+        self.assertEqual((line['action'], line['message']), ('check', ''))
+        self.assertIn('60 days ago', line['reason'])
+
+    def test_money_is_only_for_owners(self):
+        self.trip(-30, -20, status='completed', price=500, price_currency='KES')
+        lost = self.trip(-40, -30, status='completed', price=100, price_currency='KES')
+        Expense.objects.create(trip=lost, kind='repair', amount=900, currency='KES')
+        Invoice.objects.create(company=self.company, trip=lost, number=1, due_on=timezone.localdate() - timedelta(days=1),
+                               client_name='Tea', description='x', currency='KES', price=100)
+        found = self.found()
+        self.assertEqual([line['title'].split(':')[0] for line in found], ['INV-0001 is overdue', 'This trip lost money', 'No invoice yet'])
+        self.assertIn('lost KES 800.00. The biggest cost was repair, KES 900.00', found[1]['reason'])
+        self.log_in(self.office)
+        self.assertEqual(self.found(), [])
+        self.assertEqual(self.decide(found[0]).status_code, 404)
+        self.log_in(self.boss)
+        # A dispatcher looking must not settle what only the owner sees
+        self.assertEqual({line['status'] for line in self.found()}, {'open'})
+        self.assertEqual(self.history(), [])
+        self.decide(found[1])
+        self.log_in(self.office)
+        self.assertEqual(self.history(), [])
+
+    # --- What Approve does ---
+
+    def test_approving_a_message_saves_the_words_and_sends_nothing(self):
+        self.trip(-12, -4, status='in_progress')
+        line = self.one()
+        self.assertEqual(self.decide(line, message='  ').status_code, 400)
+        done = self.decide(line, message='My own words').data
+        self.assertEqual((done['status'], done['message'], done['decided_by']), ('approved', 'My own words', 'boss'))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(self.found(), [])  # still late, but decided
+        self.assertEqual([one['message'] for one in self.history()], ['My own words'])
+        self.assertEqual(self.decide(line).status_code, 400)  # once only
+
+    def test_closing_a_delivered_trip_then_offers_its_invoice(self):
+        old = self.trip(-24 * 90, -24 * 89, status='completed', price=1, price_currency='KES')
+        Invoice.objects.create(
+            company=self.company, trip=old, number=7, due_on=timezone.localdate(), paid_on=timezone.localdate(), client_name='Tea',
+            description='x', currency='KES', price=1, tax_percent=16, notes='Pay by bank',
+        )
+        trip = self.trip(-12, -4, status='in_progress', price=50000, price_currency='KES')
+        self.step(trip, 'arrived_drop_off', -4)
+        self.step(trip, 'delivered', -1, receiver_name='John', signature=[[[1, 1]]])
+        line = self.one()
+        self.assertIn('signed for by John 1h 0m ago', line['reason'])
+        self.assertEqual(self.decide(line).data['result'], 'The trip was marked as completed.')
+        trip.refresh_from_db()
+        self.assertEqual(trip.status, 'completed')
+
+        line = self.one()
+        offer = line['offer']['invoice']
+        self.assertEqual((line['action'], offer['waiting_fee'], offer['subtotal'], offer['tax_percent']), ('invoice', '2000.00', '52000.00', '16.00'))
+        done = self.decide(line).data
+        invoice = trip.invoices.get()
+        self.assertEqual((invoice.name, invoice.total, invoice.notes), ('INV-0008', 60320, 'Pay by bank'))
+        self.assertEqual((done['result'], done['link']), ('Invoice INV-0008 was made, for KES 60,320.00.', f'/invoices/{invoice.id}'))
+
+    def test_an_invoice_that_can_not_be_prepared_says_what_is_missing(self):
+        trip = self.trip(-12, -4, status='completed', client=None)
+        for fields, words in (
+            ({}, 'needs a client'), ({'client': self.customer}, 'needs a price'),
+            ({'price': 5, 'price_currency': 'KES'}, 'first invoice yourself'),
+        ):
+            Trips.objects.filter(id=trip.id).update(**fields)
+            line = self.one()
+            self.assertEqual(line['action'], 'check')
+            self.assertIn(words, line['reason'])
+        self.decide(line)
+        self.assertFalse(Invoice.objects.exists())
+        self.assertEqual(self.history()[0]['result'], 'Marked as handled.')
+
+    def test_nobody_approves_something_other_than_what_they_saw(self):
+        old = self.trip(-24 * 90, -24 * 89, status='completed')
+        Invoice.objects.create(company=self.company, trip=old, number=1, due_on=timezone.localdate(), client_name='Tea',
+                               description='x', currency='KES', price=1, paid_on=timezone.localdate())
+        trip = self.trip(-12, -4, status='completed', price=500, price_currency='KES')
+        line = self.one()
+        Trips.objects.filter(id=trip.id).update(price=5)
+        self.assertIn('has changed', self.decide(line).data['detail'])
+        self.assertIn('has changed', self.client.post(f"{self.url}{line['id']}/", {'decision': 'approve'}).data['detail'])
+        # A colleague's page brings the saved suggestion up to date, but this one is still the old one
+        self.one()
+        self.assertEqual(self.decide(line).status_code, 400)
+        self.assertFalse(trip.invoices.exists())
+        self.assertEqual(self.decide(self.one()).status_code, 200)
+        self.assertEqual(trip.invoices.get().price, 5)
+
+    def test_it_offers_another_truck_only_when_that_one_is_ready(self):
+        bad = self.full_truck('BAD', insurance_expiry=timezone.localdate() - timedelta(days=1))
+        trip = self.trip(24, 30, vehicle=bad)
+        Cargo.objects.create(trip=trip, description='Tea', quantity=1, weight_kg=5000)
+
+        def swap():
+            return next(line for line in self.found() if 'should not take' in line['title'])
+        self.full_truck('A1', days=-1)
+        self.full_truck('A2', capacity_kg=100)
+        self.full_truck('A3', vehicle_type='van', capacity_kg=9000)
+        self.full_truck('A4', capacity_kg=9000, inspection_expiry=None)
+        self.trip(25, 26, vehicle=self.full_truck('A5', capacity_kg=9000))
+        self.full_truck('A6', capacity_kg=9000, company=make_company('Other'))
+        self.assertEqual(swap()['action'], 'check')
+        good = self.full_truck('B1', capacity_kg=9000)
+        line = swap()
+        self.assertEqual((line['action'], line['offer']['truck']['to']), ('swap_truck', 'B1'))
+        Vehicle.objects.filter(id=good.id).update(insurance_expiry=timezone.localdate())
+        self.assertEqual(self.decide(line).status_code, 400)
+        Vehicle.objects.filter(id=good.id).update(insurance_expiry=timezone.localdate() + timedelta(days=90))
+        self.assertEqual(self.decide(swap()).data['result'], 'The truck was changed from BAD to B1.')
+        trip.refresh_from_db()
+        self.assertEqual(trip.vehicle, good)
+
+    def test_papers_are_for_the_driver_or_the_office(self):
+        today = timezone.localdate()
+        Driver.objects.filter(id=self.me.id).update(licence_expiry=today + timedelta(days=5))
+        self.full_truck('KDA 1', insurance_expiry=today - timedelta(days=1))
+        truck, licence = self.found()
+        self.assertEqual((truck['title'], truck['action'], truck['link']), ('KDA 1: insurance has expired', 'check', '/fleet'))
+        self.assertEqual((licence['action'], licence['offer']['contact']['name']), ('message', 'Asha'))
+
+    # --- The record ---
+
+    def test_dismissed_ones_stay_away_but_a_new_problem_does_not(self):
+        trip = self.trip(-12, -4, status='in_progress')
+        self.assertEqual(self.decide(self.one(), 'dismiss').data['status'], 'dismissed')
+        self.assertEqual(self.found(), [])
+        Trips.objects.filter(id=trip.id).update(drop_off_time=self.hours(-1))
+        self.assertIn('1h 0m ago', self.one()['reason'])
+
+    def test_problems_that_go_away_are_kept_in_the_record_and_can_come_back(self):
+        trip = self.trip(-12, -4, status='in_progress')
+        line = self.one()
+        Trips.objects.filter(id=trip.id).update(status='completed', price=0, price_currency='KES')
+        self.assertIn('already solved', self.decide(line).data['detail'])
+        self.assertEqual(self.found(), [])
+        self.assertEqual([(one['status'], one['decided_by']) for one in self.history()], [('settled', None)])
+        self.assertEqual(self.decide(line, 'dismiss').status_code, 400)
+        Trips.objects.filter(id=trip.id).update(status='in_progress')
+        self.assertEqual(self.one()['id'], line['id'])
+        self.assertEqual(self.history(), [])
+
+    def test_the_record_outlives_the_trip(self):
+        trip = self.trip(-12, -4, status='in_progress')
+        self.decide(self.one())
+        trip.delete()
+        self.assertEqual(len(self.history()), 1)
+
+    def test_a_long_list_is_cut_short_but_counted(self):
+        for number in range(32):
+            self.trip(-12 - number, -4, status='in_progress')
+        data = self.client.get(self.url).data
+        self.assertEqual((len(data['suggestions']), data['total']), (30, 32))
+        self.assertEqual({line['status'] for line in self.found()}, {'open'})
+
+    def test_wrong_decisions_are_refused(self):
+        self.trip(-12, -4, status='in_progress')
+        line = self.one()
+        for wrong in ({'decision': 'maybe'}, {'decision': ''}, {'message': 'x' * 2001}):
+            self.assertEqual(self.client.post(f"{self.url}{line['id']}/", {'decision': 'approve', **wrong}).status_code, 400)
+        self.assertEqual(self.client.post(f'{self.url}999999/', {'decision': 'approve'}).status_code, 404)
+
+
 class DutyLogTests(LoggedInTestCase):
     def setUp(self):
         self.me, self.mate = make_driver('me'), make_driver('mate')
@@ -1551,7 +1800,9 @@ class CompanySeparationTests(LoggedInTestCase):
             client_name='Theirs', description='Theirs', currency='KES', price=9,
         )
         Trips.objects.filter(id=trip).update(status='completed', drop_off_time=timezone.now(), price=9, price_currency='KES')
+        theirs = Suggestion.objects.create(company=self.theirs, key='x', title='Theirs', reason='Theirs', action='check')
         attempts = [
+            ('post', f'/api/agent/{theirs.id}/'),
             ('get', f'/api/trips/{trip}/'), ('get', f'/api/trips/{trip}/duty/'), ('get', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/trips/{trip}/steps/'), ('post', f'/api/trips/{trip}/steps/'),
             ('get', f'/api/trips/{trip}/expenses/'), ('post', f'/api/trips/{trip}/expenses/'),
@@ -1573,6 +1824,9 @@ class CompanySeparationTests(LoggedInTestCase):
             for name in ('vehicles', 'clients', 'drivers', 'trips', 'overview'):
                 data = self.client.get(f'/api/office/{name}/').data
                 self.assertNotRegex(str(data), 'rival|KDA|Theirs')
+            if user.membership.is_office:
+                self.assertEqual(self.client.get('/api/agent/').data['suggestions'], [])
+                self.assertEqual(self.client.get('/api/agent/?show=history').data['suggestions'], [])
             if user.membership.is_owner:
                 self.assertEqual(self.client.get('/api/invoices/').data['invoices'], [])
                 money = self.client.get('/api/money/').data
@@ -1994,7 +2248,9 @@ class AdminTests(TestCase):
         for page in pages:
             with self.subTest(page=page):
                 self.assertEqual(self.client.get(page).status_code, 200)
-
+        # The record of approvals can be read, but not added to or changed
+        self.assertEqual(self.client.get('/admin/myapp/suggestion/').status_code, 200)
+        self.assertEqual(self.client.get('/admin/myapp/suggestion/add/').status_code, 403)
 
     def test_free_use_can_be_extended_or_ended_by_paying(self):
         self.client.force_login(User.objects.create_superuser('boss', password=PASSWORD))
@@ -2046,7 +2302,7 @@ class TrialTests(LoggedInTestCase):
         client = Client.objects.create(company=self.company, company_name='Tea')
         self.end_trial()
         office = ['team/', 'office/overview/', 'office/vehicles/', 'office/clients/', 'office/drivers/', 'office/trips/',
-                  f'office/trips/{trip.id}/', 'notifications/', 'email/', 'plan/']
+                  f'office/trips/{trip.id}/', 'notifications/', 'agent/', 'email/', 'plan/']
         cab = ['cab/', 'profile/', 'trips/', f'trips/{trip.id}/', f'trips/{trip.id}/duty/', f'trips/{trip.id}/fuel/', f'trips/{trip.id}/steps/']
         for user, pages in ((self.boss, office), (self.driver.user, cab)):
             self.log_in(user)
@@ -2062,6 +2318,7 @@ class TrialTests(LoggedInTestCase):
             (self.driver.user, 'post', f'trips/{trip.id}/duty/'), (self.driver.user, 'post', f'trips/{trip.id}/fuel/'),
             (self.driver.user, 'post', f'trips/{trip.id}/steps/'), (self.driver.user, 'post', f'trips/{trip.id}/expenses/'),
             (self.boss, 'patch', f'trips/{trip.id}/money/'), (self.boss, 'post', f'trips/{trip.id}/invoice/'),
+            (self.boss, 'post', 'agent/1/'),
             (self.driver.user, 'put', 'profile/'),
         ]
         for user, method, page in changes:
@@ -2114,11 +2371,13 @@ class DemoTests(LoggedInTestCase):
                         continue
                     day = self.client.get('/api/office/overview/').data
                     counts = day['counts']
-                    self.assertEqual((counts['on_road'], counts['late'], counts['trucks']), (2, 1, 5))
+                    self.assertEqual((counts['on_road'], counts['late'], counts['trucks']), (3, 1, 5))
                     self.assertGreater(counts['papers'], 0)
                     waits = [trip['stage']['waiting'] for trip in day['on_road']]
-                    self.assertEqual([wait and wait['over_minutes'] > 0 for wait in waits], [True, None])
+                    self.assertEqual([wait and wait['over_minutes'] > 0 for wait in waits], [True, None, None])
                     self.assertEqual(day['business'] is not None, role == 'owner')
+                    found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
+                    self.assertEqual(found, {'message', 'swap_truck', 'close_trip', 'check'} | ({'invoice'} if role == 'owner' else set()))
                     if role == 'owner':
                         money = self.client.get('/api/money/?days=90').data
                         self.assertEqual((money['counted'], money['losing'], money['no_price']), (16, 1, 0))

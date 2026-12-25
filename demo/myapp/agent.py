@@ -1,0 +1,446 @@
+"""
+The Operations Agent: it finds problems and prepares the fix. A person approves it, or dismisses it.
+
+It follows the fixed rules below, not AI. Nothing runs in the background: the rules run each time someone opens the
+agent. Each suggestion is saved in the Suggestion table, with who decided what and when.
+
+What happens on Approve depends on the action:
+  message     the words are saved, and the person sends them from their own WhatsApp or email. The app sends nothing.
+  close_trip  the trip is marked as completed
+  swap_truck  the trip gets another truck
+  invoice     the invoice is made
+  check       nothing. It only says that someone dealt with it.
+"""
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Callable
+from zoneinfo import ZoneInfo
+
+from cities.models import City
+from django.contrib.gis.db.models.functions import Distance
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+
+from .dashboard import last_seen, papers_running_out
+from .models import Company, Suggestion, Trips, TripStep
+from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
+from .office import DOCUMENTS, company_of, person_name
+from .permissions import IsOffice
+from .places import nearest_place
+from .steps import minutes, stage
+from .views import CLOSED, refuse
+
+SHOWN = 30
+LOOK_BACK = timedelta(days=30)  # for finished trips
+FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
+Action, Status = Suggestion.Action, Suggestion.Status
+
+
+@dataclass
+class Problem:
+    """key stays the same while it is the same problem. write() makes the words, only when they are needed."""
+    key: str
+    write: Callable
+    trip: Trips | None = None
+    owner_only: bool = False
+
+
+# --- Words ---
+
+def long(time):
+    total = minutes(time)
+    return f'{total // 1440} days' if total >= 2 * 1440 else f'{total // 60}h {total % 60}m'
+
+
+def day(date):
+    return f'{date.day} {date:%b %Y}'
+
+
+def cash(amount, currency):
+    return f'{currency} {amount:,.2f}'
+
+
+def local(time, point):
+    """The time on the clock where it happens, because the message goes to someone there."""
+    town = City.objects.filter(location__dwithin=(point, 0.5)).order_by(Distance('location', point)).first()
+    try:
+        zone = ZoneInfo(town.timezone)
+    except (AttributeError, KeyError, TypeError, ValueError):  # no town nearby, or no known time zone
+        town, zone = None, ZoneInfo('UTC')
+    there = time.astimezone(zone)
+    return f"{day(there)}, {there:%H:%M} ({f'{town.name} time' if town else 'UTC'})"
+
+
+def route(trip):
+    return f"{nearest_place(trip.pickup_location) or 'pickup'} to {nearest_place(trip.drop_off_location) or 'drop-off'}"
+
+
+def letter(company, name, text):
+    return f'Hello {name},\n\n{text}\n\nThank you,\n{company.name}'
+
+
+def to_client(client):
+    return {'name': client.contact_person or client.company_name, 'phone': client.phone, 'email': client.email}
+
+
+def to_driver(driver):
+    return {'name': driver.firstname, 'phone': driver.phone or '', 'email': driver.email}
+
+
+def suggest(title, reason, action=Action.CHECK, link='', message='', **offer):
+    return {'title': title, 'reason': reason, 'action': action, 'link': link, 'message': message, 'offer': offer}
+
+
+# --- Finding problems, the most urgent first ---
+
+def held_trucks(company, trips, now):
+    for trip in trips:
+        waiting = stage(trip, now)['waiting']
+        if not waiting or not waiting['over_minutes']:
+            continue
+
+        def write(trip=trip, waiting=waiting):
+            over, free = (long(timedelta(minutes=waiting[name])) for name in ('over_minutes', 'free_minutes'))
+            is_pickup = waiting['stop'] == 'pickup'
+            stop = 'pickup' if is_pickup else 'drop-off'
+            title = f'Truck held too long at the {stop}: {route(trip)}'
+            reason = f'The free waiting time of {free} ended {over} ago, and the truck has not been released.'
+            if not trip.client:
+                return suggest(title, reason + ' This trip has no client to write to.', link=f'/trips/{trip.id}')
+            since = local(waiting['counts_from'], trip.pickup_location if is_pickup else trip.drop_off_location)
+            text = letter(company, to_client(trip.client)['name'], (
+                f"Our truck{f' {trip.vehicle.registration_number}' if trip.vehicle else ''} on trip {trip.id}, {route(trip)}, "
+                f'has been waiting at the {stop} since {since}. The agreed free time of {free} is over. '
+                'Could you please help us get it released? Waiting time is being recorded.'
+            ))
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', text, contact=to_client(trip.client))
+        yield Problem(f"waiting:{trip.id}:{waiting['stop']}", write, trip)
+
+
+def late_trips(company, trips, now):
+    for trip in trips:
+        is_start = trip.status == Trips.Status.PLANNED
+        due = trip.pickup_time if is_start else trip.drop_off_time
+
+        def write(trip=trip, is_start=is_start, due=due):
+            stop, point = ('pickup', trip.pickup_location) if is_start else ('drop-off', trip.drop_off_location)
+            title = f"{'Not started yet' if is_start else 'Past its drop-off time'}: {route(trip)}"
+            reason = f'The {stop} was planned {long(now - due)} ago.'
+            if now - due > FORGOTTEN:
+                return suggest(title, reason + ' Complete it, cancel it or give it a new time.', link=f'/trips/{trip.id}/edit')
+            text = f'Trip {trip.id}, {route(trip)}, is running late. The {stop} was planned for {local(due, point)}.'
+            seen = last_seen(trip)
+            if seen['at'] and seen['place']:
+                reason += f" {person_name(trip.driver)} was last seen near {seen['place']}, {long(now - seen['at'])} ago."
+                text += f" The driver was last near {seen['place']}."
+            if trip.client:
+                contact, text = to_client(trip.client), text + ' We are checking with the driver, and will send you a new time.'
+            else:
+                contact, text = to_driver(trip.driver), text + ' Please tell us where you are and when you expect to arrive.'
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', letter(company, contact['name'], text), contact=contact)
+        yield Problem(f"{'late_start' if is_start else 'late_finish'}:{trip.id}:{due.isoformat()}", write, trip)
+
+
+def spare_truck(company, trip, last_day):
+    """Another truck of the same type that is free, big enough, and has all its papers recorded and valid."""
+    busy = company.trips.exclude(id=trip.id).exclude(status__in=CLOSED).exclude(vehicle=None).filter(
+        Q(pickup_time__lt=trip.drop_off_time, drop_off_time__gt=trip.pickup_time)
+        | Q(status=Trips.Status.IN_PROGRESS, drop_off_time__lt=timezone.now()),  # late, so nobody knows when it is back
+    ).values('vehicle')
+    trucks = company.vehicles.filter(
+        vehicle_type=trip.vehicle.vehicle_type, **{f'{name}__gte': last_day for name in DOCUMENTS},
+    ).exclude(id__in=busy)
+    load = sum(item.weight_kg or 0 for item in trip.cargo.all())
+    if load:
+        trucks = trucks.filter(capacity_kg__gte=load)
+    return trucks.order_by('registration_number').first()
+
+
+def trucks_to_swap(company, now):
+    planned = company.trips.filter(status=Trips.Status.PLANNED, pickup_time__gt=now).exclude(vehicle=None)
+    for trip in planned.select_related('vehicle').prefetch_related('cargo').order_by('pickup_time', 'id'):
+        truck, last_day = trip.vehicle, timezone.localdate(trip.drop_off_time)
+        old = [
+            f'{label} on {day(getattr(truck, name))}' for name, label in DOCUMENTS.items()
+            if getattr(truck, name) and getattr(truck, name) < last_day
+        ]
+        if not old:
+            continue
+
+        def write(trip=trip, truck=truck, last_day=last_day, old=old):
+            title = f'{truck.registration_number} should not take this trip: {route(trip)}'
+            reason = f"Papers run out before the trip ends: {', '.join(old)}."
+            spare = spare_truck(company, trip, last_day)
+            if not spare:
+                reason += ' No other truck of this type is free with valid papers, so renew them or move the trip.'
+                return suggest(title, reason, link=f'/trips/{trip.id}/edit')
+            reason += f' {spare.registration_number} is free then, and its papers are valid. Check that it can reach the pickup in time.'
+            return suggest(
+                title, reason, Action.SWAP_TRUCK, f'/trips/{trip.id}',
+                truck={'id': spare.id, 'from': truck.registration_number, 'to': spare.registration_number},
+            )
+        yield Problem(f'truck_papers:{trip.id}:{truck.id}:{last_day}', write, trip)
+
+
+def papers(company):
+    drivers = {driver.id: driver for driver in company.drivers.filter(licence_expiry__isnull=False)}
+    for line in papers_running_out(company):
+        def write(line=line):
+            is_over, date = line['expiry']['status'] == 'expired', parse_date(line['expiry']['date'])
+            title = f"{line['name']}: {line['document']} {'has expired' if is_over else 'expires soon'}"
+            reason = f"It {'expired' if is_over else 'expires'} on {day(date)}."
+            if line['page'] != 'drivers':
+                return suggest(title, reason + ' Renew it, then save the new date.', link='/fleet')
+            contact = to_driver(drivers[line['id']])
+            text = letter(company, contact['name'], (
+                f"Your driving licence {'expired' if is_over else 'expires'} on {day(date)}. "
+                'Please renew it, then save the new date on your profile.'
+            ))
+            return suggest(title, reason, Action.MESSAGE, '/drivers', text, contact=contact)
+        yield Problem(
+            f"paper:{line['page']}:{line['id']}:{line['document']}:{line['expiry']['date']}:{line['expiry']['status']}", write)
+
+
+def deliveries_to_close(trips, now):
+    for trip in trips:
+        steps = list(trip.steps.all())
+        if not steps or steps[-1].kind != TripStep.Kind.DELIVERED:
+            continue
+
+        def write(trip=trip, last=steps[-1]):
+            signed = f' and signed for by {last.receiver_name}' if last.signature else f' to {last.receiver_name}' if last.receiver_name else ''
+            return suggest(
+                f'Delivered, ready to close: {route(trip)}', f'It was delivered{signed} {long(now - last.happened_at)} ago. '
+                'Once it is completed, drivers can no longer add to it.', Action.CLOSE_TRIP, f'/trips/{trip.id}',
+            )
+        yield Problem(f'delivered:{trip.id}', write, trip)
+
+
+def late_payments(company):
+    for invoice in overdue(company):
+        def write(invoice=invoice):
+            total, late = cash(invoice.total, invoice.currency), (timezone.localdate() - invoice.due_on).days
+            days = f"{late} {'day' if late == 1 else 'days'}"
+            client = invoice.trip.client  # for the phone. The name and email are the ones on the invoice.
+            contact = {
+                'name': invoice.client_contact or invoice.client_name, 'email': invoice.client_email,
+                'phone': client.phone if client and client.company_name == invoice.client_name else '',
+            }
+            text = letter(company, contact['name'], (
+                f'Invoice {invoice.name} for {total} was due on {day(invoice.due_on)}. '
+                'If you have already paid it, thank you, and please ignore this message. '
+                'If not, could you please tell us when we can expect the payment?'
+            ))
+            return suggest(
+                f'{invoice.name} is overdue: {invoice.client_name}', f'{total} was due {days} ago.',
+                Action.MESSAGE, f'/invoices/{invoice.id}', text, contact=contact,
+            )
+        yield Problem(f'overdue:{invoice.id}', write, invoice.trip, owner_only=True)
+
+
+def finished_trips(company, now):
+    """Deliveries nobody billed for, and trips that cost more than they earned."""
+    trips = with_money(company.trips.filter(
+        status=Trips.Status.COMPLETED, drop_off_time__gt=now - LOOK_BACK, drop_off_time__lte=now,
+    )).order_by('drop_off_time', 'id')
+    last = company.invoices.order_by('-number').first()
+    for trip in trips:
+        money = trip_money(trip)
+        if not active_invoice(trip) and trip.price != 0:  # a price of 0 is a trip nobody pays for
+            yield Problem(f'no_invoice:{trip.id}', lambda trip=trip: bill(trip, last, now), trip, owner_only=True)
+        if money['profit'] is not None and money['profit'] < 0:
+            def write(trip=trip, money=money):
+                currency = money['currency']
+                most = max(money['cost_lines'], key=lambda line: line['amount'])
+                return suggest(
+                    f'This trip lost money: {route(trip)}',
+                    f"It earned {cash(money['income'], currency)} and lost {cash(-money['profit'], currency)}. "
+                    f"The biggest cost was {most['name'].lower()}, {cash(most['amount'], currency)}. "
+                    'Check that the costs are right, and whether the price still works.', link=f'/trips/{trip.id}',
+                )
+            yield Problem(f'losing:{trip.id}', write, trip, owner_only=True)
+
+
+def bill(trip, last, now):
+    title, link = f'No invoice yet: {route(trip)}', f'/trips/{trip.id}'
+    missing = 'a client' if not trip.client else 'a price' if trip.price is None else None
+    if missing:
+        return suggest(title, f'The trip is completed, but it needs {missing} before you can send an invoice.', link=link)
+    if not last:
+        return suggest(title, (
+            'Make your first invoice yourself, with your tax and how to pay. After that, the agent can prepare them the same way.'
+        ), link=link)
+    waiting = waiting_fee(trip, now)
+    reason = f'The trip for {trip.client.company_name} is completed, but was not invoiced. Tax and payment details are the same as on {last.name}.'
+    if waiting['fee']:
+        reason += f" The truck was held {long(timedelta(minutes=waiting['over_minutes']))} past the free time, so the waiting fee is included."
+    elif waiting['over_minutes']:
+        reason += ' There was waiting to charge, but this client has no waiting fee in the same currency.'
+    subtotal = trip.price + waiting['fee']
+    return suggest(title, reason, Action.INVOICE, link, invoice={
+        'client': trip.client.company_name, 'currency': trip.price_currency, 'price': str(trip.price),
+        'waiting_fee': str(waiting['fee']), 'subtotal': str(subtotal), 'tax_percent': str(last.tax_percent),
+        'due_on': str(timezone.localdate() + PAY_WITHIN), 'notes': last.notes,
+    })
+
+
+def find(company, is_owner):
+    now = timezone.now()
+    trips = company.trips.select_related('client', 'vehicle', 'driver').prefetch_related('steps')
+    on_road = list(trips.filter(status=Trips.Status.IN_PROGRESS).order_by('drop_off_time', 'id'))
+    held = list(held_trucks(company, on_road, now))
+    yield from held
+    delivered = {trip.id for trip in on_road if any(step.kind == TripStep.Kind.DELIVERED for step in trip.steps.all())}
+    # A truck held at a stop gets one message, not a second one for being late
+    known = delivered | {problem.trip.id for problem in held}
+    yield from late_trips(company, [trip for trip in on_road if trip.drop_off_time < now and trip.id not in known], now)
+    yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
+    yield from trucks_to_swap(company, now)
+    yield from deliveries_to_close(on_road, now)
+    if is_owner:  # money is for owners only
+        yield from late_payments(company)
+        yield from finished_trips(company, now)
+    yield from papers(company)
+
+
+# --- Saving what was found, and what people decided ---
+
+def seen_by(user):
+    suggestions = user.membership.company.suggestions.select_related('decided_by')
+    return suggestions if user.membership.is_owner else suggestions.filter(owner_only=False)
+
+
+def version_of(details):
+    """Changes when what Approve would do changes, so nobody approves something they did not see."""
+    offer = json.dumps([details['action'], details['offer']], cls=DjangoJSONEncoder, sort_keys=True)
+    return hashlib.sha256(offer.encode()).hexdigest()[:16]
+
+
+def refresh(user):
+    """Brings the saved suggestions up to date. Returns the ones to decide, and how many there are in all."""
+    company, saved = user.membership.company, seen_by(user)
+    problems = list(find(company, user.membership.is_owner))
+    keys = [problem.key for problem in problems]
+    saved.filter(status=Status.OPEN).exclude(key__in=keys).update(
+        status=Status.SETTLED, decided_at=timezone.now(), result='The problem went away before anyone decided.',
+    )
+    decided = set(saved.filter(key__in=keys, status__in=[Status.APPROVED, Status.DISMISSED]).values_list('key', flat=True))
+    waiting = [problem for problem in problems if problem.key not in decided]
+    lines = []
+    for problem in waiting[:SHOWN]:
+        details = {**problem.write(), 'trip': problem.trip, 'owner_only': problem.owner_only}
+        line, is_new = company.suggestions.get_or_create(key=problem.key, defaults=details)
+        if line.status == Status.SETTLED:  # it came back
+            details.update(status=Status.OPEN, decided_at=None, result='')
+        elif line.status != Status.OPEN:  # decided a moment ago by someone else
+            continue
+        changed = [name for name, value in details.items() if getattr(line, name) != value]
+        if not is_new and changed:
+            for name in changed:
+                setattr(line, name, details[name])
+            line.save(update_fields=changed)
+        lines.append(line)
+    return lines, len(waiting)
+
+
+def show(suggestion):
+    by = suggestion.decided_by
+    return {
+        **{name: getattr(suggestion, name) for name in (
+            'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
+        )},
+        'urgent': suggestion.key.split(':')[0] in ('waiting', 'late_finish', 'late_start', 'truck_papers', 'overdue'),
+        'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
+        'decided_by': by and (by.get_full_name() or by.username),
+    }
+
+
+@api_view(['GET'])
+@permission_classes([IsOffice])
+def api_agent(request):
+    if request.query_params.get('show') != 'history':
+        lines, total = refresh(request.user)
+        return Response({'suggestions': [show(line) for line in lines], 'total': total})
+    try:
+        page = min(max(int(request.query_params.get('page', 1)), 1), 100_000)
+    except ValueError:
+        page = 1
+    past = seen_by(request.user).exclude(status=Status.OPEN).order_by('-decided_at', '-id')
+    found = list(past[(page - 1) * SHOWN:page * SHOWN + 1])
+    return Response({'suggestions': [show(line) for line in found[:SHOWN]], 'more': len(found) > SHOWN})
+
+
+class DecisionSerializer(serializers.Serializer):
+    decision = serializers.ChoiceField(choices=['approve', 'dismiss'])
+    version = serializers.CharField(max_length=16, required=False)
+    message = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+
+
+def carry_out(suggestion, details):
+    """Does what was approved. Returns what happened, or a reason it could not be done."""
+    trip, offer = suggestion.trip, details['offer']
+    if suggestion.action == Action.CLOSE_TRIP:
+        trip.status = Trips.Status.COMPLETED
+        trip.save(update_fields=['status'])
+        return 'The trip was marked as completed.', None
+    if suggestion.action == Action.SWAP_TRUCK:
+        trip.vehicle_id = offer['truck']['id']
+        trip.save(update_fields=['vehicle'])
+        return f"The truck was changed from {offer['truck']['from']} to {offer['truck']['to']}.", None
+    if suggestion.action == Action.INVOICE:
+        wanted = offer['invoice']
+        invoice, problem = create_invoice(trip, wanted['due_on'], wanted['tax_percent'], wanted['notes'], include_waiting=True)
+        if problem:
+            return None, problem
+        suggestion.link = f'/invoices/{invoice.id}'
+        return f'Invoice {invoice.name} was made, for {cash(invoice.total, invoice.currency)}.', None
+    if suggestion.action == Action.MESSAGE:
+        return 'The message was approved, to be sent by a person.', None
+    return 'Marked as handled.', None
+
+
+@api_view(['POST'])
+@permission_classes([IsOffice])
+def api_agent_decision(request, suggestion_id):
+    """Approve or dismiss one. The problem is checked again first, because the page may be a minute old."""
+    get_object_or_404(seen_by(request.user), id=suggestion_id)
+    serializer = DecisionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    with transaction.atomic():
+        # One decision at a time in a company, so two people can't approve the same fix twice
+        company = Company.objects.select_for_update().get(id=company_of(request).id)
+        suggestion = seen_by(request.user).select_related(None).get(id=suggestion_id)
+        if suggestion.status != Status.OPEN:
+            return refuse('This was already decided or solved.')
+        if data['decision'] == 'dismiss':
+            suggestion.status, suggestion.result = Status.DISMISSED, ''
+        else:
+            if suggestion.trip_id:
+                Trips.objects.select_for_update().get(id=suggestion.trip_id)
+            problem = next((one for one in find(company, request.user.membership.is_owner) if one.key == suggestion.key), None)
+            if not problem:
+                return refuse('This problem is already solved, so nothing was changed.')
+            details = problem.write()
+            if data.get('version') != version_of(details):
+                return refuse('This suggestion has changed since you opened it. Please look at it again.')
+            if suggestion.action == Action.MESSAGE:
+                if not data.get('message'):
+                    raise serializers.ValidationError({'message': 'Please write a message.'})
+                suggestion.message = data['message']
+            result, reason = carry_out(suggestion, details)
+            if reason:
+                return refuse(reason)
+            suggestion.status, suggestion.result = Status.APPROVED, result
+        suggestion.decided_by, suggestion.decided_at = request.user, timezone.now()
+        suggestion.save()
+    return Response(show(suggestion))

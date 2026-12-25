@@ -267,32 +267,29 @@ def show_invoice(invoice):
     }
 
 
-@api_view(['POST'])
-@permission_classes([IsOwner])
-def api_new_invoice(request, trip_id):
-    """Copies everything onto the invoice, so it never changes after it was sent."""
-    trip = trip_with_company(request, trip_id)
-    serializer = NewInvoiceSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
+def create_invoice(trip, due_on, tax_percent, notes, include_waiting):
+    """
+    Returns the new invoice, or the reason there can't be one. Also used by agent.py.
+    Everything is copied onto it, so it never changes after it was sent.
+    """
     with transaction.atomic():
         # Locked, so two invoices can't take the same number or be made for the same trip
         company = Company.objects.select_for_update().get(id=trip.company_id)
         trip = Trips.objects.select_for_update(of=('self',)).select_related('client', 'vehicle').get(id=trip.id)
         if active_invoice(trip):
-            return refuse('This trip already has an invoice.')
+            return None, 'This trip already has an invoice.'
         if not trip.client:
-            return refuse('Choose a client for this trip first.')
+            return None, 'Choose a client for this trip first.'
         if trip.price is None:
-            return refuse('Set a price for this trip first.')
+            return None, 'Set a price for this trip first.'
         if not is_finished(trip):
-            return refuse('An invoice can be made once the trip has been delivered.')
+            return None, 'An invoice can be made once the trip has been delivered.'
         waiting = waiting_fee(trip, timezone.now())
-        charge = data['include_waiting'] and waiting['fee'] > 0
+        charge = include_waiting and waiting['fee'] > 0
         client = trip.client
         invoice = Invoice.objects.create(
             company=company, trip=trip, number=(company.invoices.aggregate(last=Max('number'))['last'] or 0) + 1,
-            due_on=data['due_on'], tax_percent=data['tax_percent'], notes=data['notes'],
+            due_on=due_on, tax_percent=tax_percent, notes=notes,
             client_name=client.company_name, client_contact=client.contact_person, client_email=client.email,
             description=', '.join(filter(None, [
                 f"Transport from {nearest_place(trip.pickup_location) or 'pickup'} to {nearest_place(trip.drop_off_location) or 'drop-off'}",
@@ -302,7 +299,18 @@ def api_new_invoice(request, trip_id):
             waiting_minutes=waiting['over_minutes'] if charge else 0,
             waiting_rate=waiting['rate'] if charge else None, waiting_fee=waiting['fee'] if charge else 0,
         )
-    return Response(show_invoice(invoice), status=201)
+    invoice.refresh_from_db()  # numbers and dates given as text become real ones
+    return invoice, None
+
+
+@api_view(['POST'])
+@permission_classes([IsOwner])
+def api_new_invoice(request, trip_id):
+    trip = trip_with_company(request, trip_id)
+    serializer = NewInvoiceSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    invoice, problem = create_invoice(trip, **serializer.validated_data)
+    return refuse(problem) if problem else Response(show_invoice(invoice), status=201)
 
 
 LISTS = {

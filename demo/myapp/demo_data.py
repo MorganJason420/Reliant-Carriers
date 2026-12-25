@@ -173,16 +173,19 @@ def fill(company, driver_user, sample):
         spend(done, who, leaves, number % 3 == 0)
         bill(done, number, today - timedelta(days=days_ago), len(past) - number)
 
-    # Today: one trip going well, one running late, and two still to leave
+    # Today: one trip going well, one running late, one to close, and two still to leave.
+    # The last of them has a truck without insurance
     hour = timedelta(hours=1)
     current = trip(me, trucks[0], 0, 1, now - 3 * hour, now + 6 * hour, Trips.Status.IN_PROGRESS, 0, seen=0.35)
     late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 4 * hour, Trips.Status.IN_PROGRESS, 2, seen=1)
     trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
-    trip(third, trucks[3], 0, 3, now + 20 * hour, now + 27 * hour, Trips.Status.PLANNED, 2)
+    delivered = trip(third, trucks[2], 0, 4, now - 9 * hour, now - hour, Trips.Status.IN_PROGRESS, 1, seen=1)
+    trip(third, trucks[4], 0, 3, now + 20 * hour, now + 27 * hour, Trips.Status.PLANNED, 2)
 
     # The late one is being held at the drop-off, past the free time
     steps(current, [now - number * hour for number in (3.2, 3, 2.8)])
     steps(late, [now - number * hour for number in (11, 10, 9.5, 3.5)])
+    steps(delivered, [now - number * hour for number in (9.2, 8.5, 8.2, 2, 1.5)])
 
     status = DutyChange.Status
     log = [

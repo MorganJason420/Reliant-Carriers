@@ -488,6 +488,51 @@ class Invoice(models.Model):
         return f"{self.name}, {self.company}"
 
 
+class Suggestion(models.Model):
+    """
+    One thing the Operations Agent found and the fix it prepared (see agent.py), with what a person decided.
+    Once decided it is kept as it was, as the record of who approved what.
+    """
+    class Action(models.TextChoices):
+        MESSAGE = 'message', 'Message to send'
+        CLOSE_TRIP = 'close_trip', 'Complete the trip'
+        SWAP_TRUCK = 'swap_truck', 'Change the truck'
+        INVOICE = 'invoice', 'Make the invoice'
+        CHECK = 'check', 'Look at it'
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'To decide'
+        APPROVED = 'approved', 'Approved'
+        DISMISSED = 'dismissed', 'Dismissed'
+        SETTLED = 'settled', 'Went away by itself'
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='suggestions')
+    key = models.CharField(max_length=150, help_text="What it is about, like delivered:12")
+    # Deleting a trip must not delete the record of what was approved on it
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='suggestions')
+    owner_only = models.BooleanField(default=False, help_text="About money, so dispatchers can't see it")
+    title = models.CharField(max_length=500)
+    reason = models.TextField()
+    action = models.CharField(max_length=20, choices=Action.choices)
+    link = models.CharField(max_length=100, blank=True)
+    message = models.TextField(blank=True, help_text="As approved, which may differ from what the agent wrote")
+    offer = models.JSONField(default=dict, blank=True, help_text="Who the message is for, or exactly what Approve does")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    result = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'key'], name='suggest_once'),
+        ]
+
+    def __str__(self):
+        return self.title
+
+
 class Notification(models.Model):
     """
     Remembers that one person was told about one thing, and whether they have read it.

@@ -1,6 +1,7 @@
 from django.contrib import admin
 from .models import (
-    Cargo, Client, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, Membership, Trips, TripStep, Vehicle,
+    Cargo, Client, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, Membership, Suggestion, Trips, TripStep,
+    Vehicle,
 )
 from .trials import extend
 from leaflet.admin import LeafletGeoAdmin
@@ -50,12 +51,8 @@ class ExpenseAdmin(LeafletGeoAdmin):
     list_select_related = ('trip', 'added_by')
 admin.site.register(Expense, ExpenseAdmin)
 
-# Only to look at: an invoice that was sent must not change
-class InvoiceAdmin(admin.ModelAdmin):
-    list_display = ('name', 'company', 'client_name', 'total', 'currency', 'due_on', 'paid_on', 'cancelled_at')
-    list_filter = ('company',)
-    list_select_related = ('company',)
-
+# Only to look at: a sent invoice and an approved suggestion must not change
+class LookOnlyAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
@@ -64,7 +61,18 @@ class InvoiceAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+class InvoiceAdmin(LookOnlyAdmin):
+    list_display = ('name', 'company', 'client_name', 'total', 'currency', 'due_on', 'paid_on', 'cancelled_at')
+    list_filter = ('company',)
+    list_select_related = ('company',)
 admin.site.register(Invoice, InvoiceAdmin)
+
+class SuggestionAdmin(LookOnlyAdmin):
+    list_display = ('title', 'company', 'action', 'status', 'decided_by', 'decided_at', 'result')
+    list_filter = ('status', 'action', 'company')
+    list_select_related = ('company', 'decided_by')
+admin.site.register(Suggestion, SuggestionAdmin)
 
 class VehicleAdmin(admin.ModelAdmin):
     list_display = (
