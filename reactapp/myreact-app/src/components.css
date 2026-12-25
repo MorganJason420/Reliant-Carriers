@@ -2141,3 +2141,13 @@ a.bay:hover { background-color: var(--paper); }
 .rating-line button { flex: none; min-width: 58px; padding-left: 12px; padding-right: 12px; min-height: 44px; margin: 0; }
 .rating-form label { display: block; margin: 14px 0 6px; font-weight: 700; }
 .rating-form .form-buttons { margin-top: 12px; }
+
+/* RETURN LOADS */
+.leg .offer-route { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.leg .offer-route small { color: var(--muted); font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 400; }
+.leg h3 { margin: 16px 0 8px; font-size: 16px; }
+.leg > .trip-note { margin-bottom: 14px; }
+.saved { color: var(--green); font-family: var(--heading); font-size: 18px; }
+.match .button-link { margin-top: 14px; text-align: center; }
+.leg details { margin-top: 12px; }
+.leg details ul { margin: 10px 0; padding-left: 18px; }

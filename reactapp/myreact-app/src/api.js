@@ -44,6 +44,7 @@ export const getOffers = () => axios.get(`${API_URL}/api/offers/`, withToken());
 export const getTripOffer = (id) => axios.get(trip(id, 'offer/'), withToken());
 export const answerOffer = (id, answer) => axios.post(trip(id, 'offer/'), answer, notForever());
 export const askDriver = (id, who = {}) => axios.post(`${API_URL}/api/office/trips/${encodeURIComponent(id)}/ask/`, who, withToken());
+export const getReturns = () => axios.get(`${API_URL}/api/office/returns/`, withToken());
 export const getSites = () => axios.get(`${API_URL}/api/office/sites/`, withToken());
 export const getTripSites = (id) => axios.get(trip(id, 'sites/'), withToken());
 export const rateStop = (id, rating) => axios.post(trip(id, 'sites/'), rating, notForever());

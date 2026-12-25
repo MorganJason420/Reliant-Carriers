@@ -115,7 +115,7 @@ describe('everyone lands on the right page', () => {
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
     ...['/request', '/follow'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
-    ...['/agent', '/requests', '/sites', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/agent', '/requests', '/returns', '/sites', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -1257,6 +1257,37 @@ describe('trip steps', () => {
   test('a missed step says so', async () => {
     open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
     expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
+  });
+});
+
+describe('return loads', () => {
+  const km = (value) => ({ value, unit: 'km' });
+  const option = {
+    kind: 'request', id: 7, name: 'Sisal Ltd', pickup: 'Mombasa', drop_off: 'Nairobi', start: '2026-02-01T08:00:00Z', arrival: '2026-02-01T20:00:00Z', weight_kg: 9000,
+    saved: km(480), loaded: km(485), empty: km(5), check: ['Ben has another trip in between.'], link: '/trips/new?request=7&driver=2&truck=5&at=20260201T0800&to=20260201T2000',
+  };
+  const leg = { trip: 3, truck: 'KBB 2', driver: 'Ben Test', place: 'Mombasa', goal: 'Nairobi', free_at: '2026-01-31T08:00:00Z', is_there: false, next_trip: null, empty: km(485), missed: [{ name: 'Tea, Voi to Nairobi', why: 'KBB 2 can only carry 28,000 kg' }], options: [option], clients: [] };
+  const quiet = { ...leg, trip: 4, truck: 'KAA 1', options: [], missed: [], clients: [{ name: 'Tea Exports', loads: 3, contact: { name: 'Amina', phone: '+254 700', email: 'tea@example.com' }, message: 'Do you have a load?' }] };
+  const open = (legs) => {
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/office/returns/') ? { legs, empty: km(970) } : {} }));
+    openAs('dispatcher', '/returns');
+  };
+
+  test('the office sees what each empty truck could carry, and what was ruled out', async () => {
+    open([leg, quiet]);
+    expect(await screen.findByText('Saves 480 km of empty driving')).toBeInTheDocument();
+    expect(screen.getByText('970 km')).toBeInTheDocument();
+    expect(screen.getByText('Ben has another trip in between.')).toBeInTheDocument();
+    expect(screen.getByText(/can only carry 28,000 kg/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Plan this trip' })).toHaveAttribute('href', option.link);
+    expect(screen.getByText('Comes back empty')).toBeInTheDocument();
+    expect(screen.getByText('Do you have a load?')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in WhatsApp' }).href).toContain('wa.me/254700');
+  });
+
+  test('nothing to fill is said plainly', async () => {
+    open([]);
+    expect(await screen.findByText(/No truck has a long empty drive coming up/)).toBeInTheDocument();
   });
 });
 

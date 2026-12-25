@@ -30,6 +30,7 @@ import TripDetailsPage from './components/TripDetailsPage';
 import AskPage from './components/AskPage';
 import FollowPage from './components/FollowPage';
 import BordersPage from './components/BordersPage';
+import ReturnsPage from './components/ReturnsPage';
 import SitesPage from './components/SitesPage';
 import RequestsPage from './components/RequestsPage';
 import AgentPage from './components/AgentPage';
@@ -183,6 +184,7 @@ function App() {
               <Route path="/map" element={user ? <MapPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
               <Route path="/agent" element={isOffice(user) ? <AgentPage onLogout={handleLogout} /> : goHome} />
               <Route path="/borders" element={isOffice(user) ? <BordersPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/returns" element={isOffice(user) ? <ReturnsPage onLogout={handleLogout} /> : goHome} />
               <Route path="/sites" element={isOffice(user) ? <SitesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/requests" element={isOffice(user) ? <RequestsPage onLogout={handleLogout} /> : goHome} />
               <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />

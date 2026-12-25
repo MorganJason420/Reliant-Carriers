@@ -15,6 +15,10 @@ const toBox = (time) => {
 };
 const toUtc = (boxTime) => new Date(boxTime).toISOString();
 
+// From /trips/new?request=7&at=20261228T1300, a time in UTC
+const fromLink = (text) => (/^\d{8}T\d{4}$/.test(text || '')
+    ? toBox(text.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/, '$1-$2-$3T$4:$5:00Z')) : '');
+
 const emptyCargo = { description: '', quantity: 1, weight_kg: '', notes: '' };
 let nextKey = 0;
 const withKey = (item) => ({ ...item, weight_kg: item.weight_kg ?? '', key: nextKey++ }); // tells React which row is which
@@ -75,7 +79,8 @@ function RoadHint({ start, end, onUse }) {
 }
 
 // request is a client's load request to accept, when there is one (see RequestsPage.js)
-function TripForm({ trip, request, choices, units, onLogout }) {
+// fill is a driver, truck and times suggested by the return loads page
+function TripForm({ trip, request, fill, choices, units, onLogout }) {
     const navigate = useNavigate();
     const [form, setForm] = useState({
         status: trip?.status ?? 'planned',
@@ -85,6 +90,7 @@ function TripForm({ trip, request, choices, units, onLogout }) {
         ask_driver: trip ? Boolean(trip.ask_driver) : true,
         ...Object.fromEntries(people.map((name) => [name, trip?.[name] ?? ''])),
         ...(request && { client: request.client ?? NEW_CLIENT }),
+        ...Object.fromEntries(Object.entries(fill).filter(([, value]) => value)),
     });
     const [towns, setTowns] = useState(() => (request ? { // a town may have left the list since
         pickup_town: request.pickup.id ? request.pickup : null, drop_off_town: request.drop_off.id ? request.drop_off : null,
@@ -171,7 +177,7 @@ function TripForm({ trip, request, choices, units, onLogout }) {
             <section className="trip-section">
                 <h2>TRUCK AND PEOPLE</h2>
                 <LoadMatcher
-                    load={load} startNow={Boolean(request)} chosen={{ driver: Number(form.driver), vehicle: Number(form.vehicle) }} onLogout={onLogout}
+                    load={load} startNow={Boolean(request) && !fill.driver} chosen={{ driver: Number(form.driver), vehicle: Number(form.vehicle) }} onLogout={onLogout}
                     onChoose={({ driver, truck, arrival }) => setForm((old) => ({
                         ...old, driver: driver.id, vehicle: truck.id, co_driver: Number(old.co_driver) === driver.id ? '' : old.co_driver,
                         drop_off_time: old.drop_off_time || toBox(arrival),
@@ -206,7 +212,9 @@ function TripForm({ trip, request, choices, units, onLogout }) {
 // /trips/new and /trips/3/edit
 function TripFormPage({ onLogout }) {
     const { tripId } = useParams();
-    const requestId = useSearchParams()[0].get('request'); // /trips/new?request=7
+    const [asked] = useSearchParams(); // /trips/new?request=7
+    const requestId = asked.get('request');
+    const fill = { driver: asked.get('driver'), vehicle: asked.get('truck'), pickup_time: fromLink(asked.get('at')), drop_off_time: fromLink(asked.get('to')) };
     const [loaded, setLoaded] = useState(null); // { trip, request, choices, units }
     const [message, setMessage] = useState('Loading...');
 
@@ -239,7 +247,8 @@ function TripFormPage({ onLogout }) {
             <h1 className="info-title">{tripId ? `EDIT TRIP ${tripId}` : 'CREATE A TRIP'}</h1>
             <p role="status">{message}</p>
             {loaded?.request && <p>From the request of {loaded.request.company_name}. Choose a driver and check the times. Saving it accepts the request.</p>}
-            {loaded && <TripForm {...loaded} onLogout={onLogout} />}
+            {loaded && fill.driver && <p>The driver, truck and times for the return load are filled in. Nothing is saved until you press Save.</p>}
+            {loaded && <TripForm {...loaded} fill={fill} onLogout={onLogout} />}
         </div>
     );
 }
