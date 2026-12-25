@@ -3058,6 +3058,155 @@ class TrialTests(LoggedInTestCase):
         self.assertEqual(self.client.post('/api/office/clients/', {'company_name': 'Tea'}).status_code, 201)
 
 
+class MatcherTests(LoggedInTestCase):
+    nairobi, voi, mombasa = (36.82, -1.29), (38.57, -3.39), (39.66, -4.04)
+
+    def setUp(self):
+        self.kenya, self.now = make_country(), timezone.now()
+        self.towns = {name: make_town(self.kenya, name, lat, lng) for name, (lng, lat) in (
+            ('Nairobi', self.nairobi), ('Voi', self.voi), ('Mombasa', self.mombasa))}
+        self.asha, self.ben = self.driver('asha', 'Asha'), self.driver('ben', 'Ben')
+        self.near, self.far = self.truck('KAA 1'), self.truck('KBB 2')
+        self.done(self.asha, self.near, self.mombasa, self.nairobi)  # both are in Nairobi now
+        self.done(self.ben, self.far, self.nairobi, self.mombasa)  # and these in Mombasa
+        self.log_in(make_member('office', 'dispatcher'))
+
+    def driver(self, username, name, **fields):
+        driver = make_driver(username)
+        for key, value in {'firstname': name, 'licence_expiry': timezone.localdate() + timedelta(days=300), **fields}.items():
+            setattr(driver, key, value)
+        driver.save()
+        return driver
+
+    def truck(self, number, **fields):
+        later = timezone.localdate() + timedelta(days=300)
+        return make_vehicle(self.kenya, registration_number=number, **{
+            'capacity_kg': 28000, 'registration_expiry': later, 'insurance_expiry': later, 'inspection_expiry': later, **fields})
+
+    def trip(self, driver, truck, start, end, at, to, status='planned', **fields):
+        return make_trip(
+            driver, vehicle=truck, status=status, pickup_location=Point(*at), drop_off_location=Point(*to),
+            pickup_time=self.now + timedelta(hours=start), drop_off_time=self.now + timedelta(hours=end), **fields)
+
+    def done(self, driver, truck, at, to):
+        return self.trip(driver, truck, -60, -48, at, to, 'completed')
+
+    def match(self, start=24, end=48, code=200, **fields):
+        question = {
+            'pickup': self.towns['Nairobi'].id, 'drop_off': self.towns['Voi'].id,
+            'start': (self.now + timedelta(hours=start)).isoformat(), **fields}
+        if end:
+            question['end'] = (self.now + timedelta(hours=end)).isoformat()
+        response = self.client.get('/api/office/match/', question)
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def names(self, found):
+        return [(one['truck']['name'], one['driver']['name'].split()[0]) for one in found['options']]
+
+    def why(self, found, name):
+        return next(one['why'] for one in found['left_out'] if one['name'].startswith(name))
+
+    def test_the_nearest_pair_comes_first_and_says_why(self):
+        found = self.match(weight=9000)
+        self.assertEqual(self.names(found), [('KAA 1', 'Asha'), ('KBB 2', 'Ben')])
+        best, other = found['options']
+        self.assertIn('KAA 1 is already in the pickup town', best['good'])
+        self.assertIn('Carries 28,000 kg, and the load is 9,000 kg', best['good'])
+        self.assertEqual((best['check'], best['late_minutes'], best['late_start_minutes']), ([], 0, 0))
+        # An hour to load, about 330 km at 60 km an hour, and an hour of rest
+        self.assertAlmostEqual((best['arrival'] - self.now) / timedelta(hours=1), 24 + 7.5, delta=0.7)
+        self.assertAlmostEqual(other['empty']['value'], 485, delta=30)
+
+    def test_who_is_left_out_and_why(self):
+        busy = self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        self.truck('KCC 3', insurance_expiry=timezone.localdate())
+        self.truck('KDD 4', capacity_kg=1000)
+        self.driver('old', 'Old', licence_expiry=timezone.localdate())
+        gone = self.driver('gone', 'Gone')
+        User.objects.filter(id=gone.user_id).update(is_active=False)
+        found = self.match(weight=9000)
+        self.assertEqual(self.names(found), [('KBB 2', 'Ben')])
+        self.assertEqual(self.why(found, 'Asha'), f'is on trip {busy.id} then')
+        self.assertIn('insurance on', self.why(found, 'KCC 3'))
+        self.assertEqual(self.why(found, 'KDD 4'), 'can only carry 1,000 kg')
+        self.assertIn('licence that runs out', self.why(found, 'Old'))
+        self.assertNotIn('Gone', str(found))
+
+    def test_a_late_trip_blocks_until_it_is_delivered(self):
+        late = self.trip(self.asha, self.near, -10, -1, self.mombasa, self.nairobi, 'in_progress')
+        self.assertIn('nobody knows when it ends', self.why(self.match(), 'KAA 1'))
+        TripStep.objects.create(trip=late, driver=self.asha, kind='delivered', happened_at=self.now)
+        self.assertEqual(self.names(self.match())[0], ('KAA 1', 'Asha'))
+
+    def test_a_truck_that_will_be_there_by_then(self):
+        """Ben's truck gets to Nairobi before the pickup, and Asha's has left for Mombasa."""
+        self.trip(self.ben, self.far, 1, 14, self.mombasa, self.nairobi)
+        self.trip(self.asha, self.near, 1, 14, self.nairobi, self.mombasa)
+        best = self.match(start=30, end=60)['options'][0]
+        self.assertEqual((best['truck']['name'], best['driver']['name'].split()[0]), ('KBB 2', 'Ben'))
+        self.assertTrue(any('is free after trip' in line for line in best['good']))
+
+    def test_too_little_time_or_hours_is_said(self):
+        DutyChange.objects.create(
+            driver=self.asha, status='driving', started_at=self.now - timedelta(hours=8), location=Point(*self.nairobi))
+        fresh = self.driver('cat', 'Cat')
+        DutyChange.objects.create(driver=fresh, status='off_duty', started_at=self.now, location=Point(*self.nairobi))
+        found = self.match(start=0.1, end=9)
+        self.assertEqual(self.names(found)[0], ('KAA 1', 'Cat'))  # Asha has driven her 8 hours
+        self.assertEqual(found['options'][0]['late_minutes'], 0)
+        self.assertGreater(found['options'][1]['late_start_minutes'], 300)  # from Mombasa
+
+    def test_unknown_things_are_warnings(self):
+        DutyChange.objects.all().delete(), Trips.objects.all().delete()
+        uganda = make_country('UG', 'Uganda', 'UGX')
+        Vehicle.objects.all().delete()
+        make_vehicle(uganda, registration_number='UBA 1')
+        Driver.objects.update(licence_expiry=None)
+        checks = ' '.join(self.match(weight=5000)['options'][0]['check'])
+        for words in ('where UBA 1 is', 'where Asha', 'can carry is not recorded', 'No date recorded', 'licence date', 'rules for Uganda'):
+            self.assertIn(words, checks)
+
+    def test_the_next_trip_and_equal_drivers(self):
+        after = self.trip(self.asha, self.near, 49, 60, self.nairobi, self.voi)
+        self.assertIn(f'may not reach trip {after.id} in time', ' '.join(self.match()['options'][0]['check']))
+        idle = self.driver('dan', 'Dan')
+        DutyChange.objects.create(driver=idle, status='off_duty', started_at=self.now, location=Point(*self.nairobi))
+        after.delete()
+        self.assertEqual(self.names(self.match())[0], ('KAA 1', 'Dan'))  # Asha already had a trip lately
+
+    def test_changing_a_trip_does_not_count_the_trip_itself(self):
+        trip = self.trip(self.asha, self.near, 24, 48, self.nairobi, self.voi)
+        question = {'trip': trip.id, 'start': trip.pickup_time.isoformat(), 'end': trip.drop_off_time.isoformat()}
+        response = self.client.get('/api/office/match/', question)
+        self.assertEqual(self.names(response.data)[0], ('KAA 1', 'Asha'))
+
+    def test_bad_questions_and_other_people(self):
+        self.match(start=-100, end=None, code=400)
+        self.match(start=30, end=20, code=400)
+        self.match(weight='nan', code=400)
+        self.assertEqual(self.client.get('/api/office/match/', {'start': self.now.isoformat()}).status_code, 400)
+        self.assertEqual(self.names(self.match(end=None))[0], ('KAA 1', 'Asha'))
+        self.assertEqual(self.match(type='tanker')['options'], [])
+        trip = Trips.objects.first()
+        self.log_in(make_member('rival', company=make_company('Rival')))
+        found = self.match()
+        self.assertEqual((found['options'], found['left_out']), ([], []))
+        self.match(trip=trip.id, code=404)
+        self.log_in(self.asha.user)
+        self.match(code=403)
+
+    def test_a_large_company_is_answered_quickly(self):
+        for number in range(40):
+            self.done(self.driver(f'd{number}', f'D{number}'), self.truck(f'KX {number}'), self.nairobi, self.voi)
+        self.match()  # loads the roads
+        with CaptureQueriesContext(connection) as queries:
+            begun = time.perf_counter()
+            self.assertEqual(len(self.match()['options']), 3)
+        print(f'\nmatched 42 trucks in {time.perf_counter() - begun:.2f} s')
+        self.assertLess(len(queries), 60)
+
+
 class RestAheadTests(SimpleTestCase):
     now = datetime(2026, 12, 24, 12, tzinfo=dt_timezone.utc)  # a Thursday
 

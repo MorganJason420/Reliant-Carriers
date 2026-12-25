@@ -9,6 +9,7 @@ It follows fixed rules, not AI, in three steps:
 There is no live tracking, so where a truck is comes from its trips and the last things its driver recorded.
 """
 from datetime import timedelta
+from math import isfinite
 
 from cities.models import City
 from django.db.models import Count, Q
@@ -32,6 +33,7 @@ NEAREST = 60  # trucks and drivers looked at
 BENDS = 1.3  # a road is about this much longer than a straight line
 LOADING = timedelta(hours=1)
 TOGETHER = 25_000  # metres
+SAME_TOWN = 5_000
 NEVER = timedelta(days=60)
 RECENT = timedelta(days=30)
 # In metres of empty driving, to put pairs in order. Not knowing is worse than a detour, but does not rule anyone out.
@@ -44,6 +46,8 @@ def straight(one, other):
 
 
 def by_road(one, other):
+    if straight(one, other) < SAME_TOWN:
+        return 0  # the roads we know only start at the nearest main road
     road = find_road(one, other)
     return road['metres'] if road else straight(one, other)
 
@@ -187,7 +191,7 @@ def explain(pair, load, company, now):
     if empty is None:
         check.append(f'We do not know where {number} is, so check that it can reach the pickup.')
     else:
-        good.append(f'{number} is at the pickup' if empty < 1000 else f'{number} drives {written(empty)} empty to the pickup')
+        good.append(f'{number} is already in the pickup town' if empty == 0 else f'{number} drives {written(empty)} empty to the pickup')
     if truck_diary.before:
         good.append(f'{number} is free after trip {truck_diary.before[-1].id}')
     if not driver_diary.place:
@@ -217,6 +221,8 @@ def explain(pair, load, company, now):
             check.append(f'{who} {warning}.')
     if not rules_for(code)[0]:
         check.append(f'We do not have the driving rules for {truck.registration_country.name}, so the arrival is without rests.')
+    if not load['has_road']:
+        check.append('We know no road between these towns, so the arrival is a rough guess.')
     late_start = max(at_pickup - load['start'], timedelta())
     late = max(arrival - load['end'], timedelta()) if load['has_end'] else timedelta()
     return {
@@ -289,6 +295,11 @@ class LoadSerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=Vehicle.Type.choices, required=False)
     trip = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)  # when changing a trip
 
+    def validate_weight(self, weight):
+        if not isfinite(weight):  # "nan" counts as a number in Python
+            raise serializers.ValidationError('A valid number is required.')
+        return weight
+
     def validate(self, data):
         for name in ('pickup', 'drop_off'):
             if name not in data and 'trip' not in data:
@@ -310,11 +321,12 @@ def api_match(request):
     trip = get_object_or_404(company.trips, id=data['trip']) if 'trip' in data else None
     pickup = data['pickup'].location if 'pickup' in data else trip.pickup_location
     drop_off = data['drop_off'].location if 'drop_off' in data else trip.drop_off_location
-    length = by_road(pickup, drop_off)
+    road = find_road(pickup, drop_off)
+    length = road['metres'] if road else straight(pickup, drop_off)
     # Without a drop-off time, enough days to drive it at a normal pace. Only used to see who is busy and which papers last.
     end = data.get('end') or data['start'] + timedelta(hours=12 + length / 1000 / 25)
     found = find_matches(company, {
-        'pickup': pickup, 'drop_off': drop_off, 'metres': length, 'start': data['start'], 'end': end, 'has_end': 'end' in data,
+        'pickup': pickup, 'drop_off': drop_off, 'metres': length, 'has_road': bool(road), 'start': data['start'], 'end': end, 'has_end': 'end' in data,
         'last_day': timezone.localdate(end), 'weight': data.get('weight', 0), 'type': data.get('type'),
     }, trip and trip.id)
     return Response({**found, 'distance': in_unit(length, company)})
