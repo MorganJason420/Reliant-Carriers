@@ -82,8 +82,8 @@ class Diary:
             elif trip.pickup_time >= end and not self.next:
                 self.next = trip
         done = max([*delivered, *filter(None, [last_done])], key=lambda trip: trip.drop_off_time, default=None)
-        last = self.before[-1] if self.before else done
-        self.place = last and last.drop_off_location
+        self.last = self.before[-1] if self.before else done
+        self.place = self.last and self.last.drop_off_location
         self.free_from = self.before[-1].drop_off_time if self.before else now
 
     def tight(self, drop_off, end, speed):

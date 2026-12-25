@@ -216,10 +216,12 @@ def fill(company, driver_user, sample):
         for paper in [paper for paper in papers if not paper['depends']][::2]
     )
 
-    # Two clients asking for a truck: one the company knows, and a new one
+    # Clients asking for a truck: one the company knows, and two new ones
     ClientLink.objects.create(company=company)
     for name, email, start, end, wanted, load in (
         (sample['clients'][0], 'client@example.com', 0, 2, 4, 0), ('Sunrise Traders (new)', 'sunrise@example.com', 3, 0, 6, 2),
+        # On the way for the driver who would drive back empty after the next trip (see returns.py)
+        ('Crossroads Supplies (new)', 'crossroads@example.com', 0, 1, 3, 1),
     ):
         LoadRequest.objects.create(
             company=company, company_name=name, contact_person='Demo contact', email=email, pickup_date=days(wanted),

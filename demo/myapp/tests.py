@@ -3109,6 +3109,127 @@ class MatcherCase(LoggedInTestCase):
         return next(one['why'] for one in found['left_out'] if one['name'].startswith(name))
 
 
+class ReturnTests(MatcherCase):
+    """Asha and KAA 1 are free in Nairobi and came from Mombasa. Ben and KBB 2 are the other way round."""
+
+    def ask_for(self, at='Mombasa', to='Nairobi', days=1, weight=9000, company=None, **fields):
+        return LoadRequest.objects.create(
+            company=company or self.asha.company, company_name='Sisal Ltd', email='sisal@example.com', pickup_town=self.towns[at], pickup_name=at,
+            drop_off_town=self.towns[to], drop_off_name=to, pickup_date=timezone.localdate() + timedelta(days=days), cargo='Sisal',
+            weight_kg=weight, **fields)
+
+    def legs(self):
+        response = self.client.get('/api/office/returns/')
+        self.assertEqual(response.status_code, 200)
+        return {leg['truck']: leg for leg in reversed(response.data['legs'])}  # the first drive of each truck
+
+    def test_a_request_the_other_way_fills_the_empty_drive(self):
+        request = self.ask_for()
+        legs = self.legs()
+        option, = legs['KBB 2']['options']
+        self.assertEqual((option['kind'], option['id'], option['name'], option['check']), ('request', request.id, 'Sisal Ltd', []))
+        self.assertEqual((option['pickup'], option['drop_off'], option['empty']['value']), ('Mombasa', 'Nairobi', 0))
+        self.assertEqual(option['saved'], legs['KBB 2']['empty'])  # the whole way back is loaded
+        self.assertEqual(option['start'].hour, 8)
+        self.assertIn(f'/trips/new?request={request.id}&driver={self.ben.id}&truck={self.far.id}&at=', option['link'])
+        self.assertIn('&to=', option['link'])  # the client gave no delivery date
+        self.assertEqual(legs['KAA 1']['options'], [])  # it would be the wrong way for this truck
+        self.assertEqual(Trips.objects.filter(status='planned').count(), 0)  # looking changes nothing
+
+    def test_part_of_the_way_still_helps(self):
+        self.ask_for('Voi', 'Nairobi')
+        leg = self.legs()['KBB 2']
+        option, = leg['options']
+        self.assertAlmostEqual(option['saved']['value'] + option['empty']['value'], leg['empty']['value'], delta=2)
+        self.assertGreater(option['empty']['value'], 100)
+        self.ask_for('Voi', 'Mombasa')  # back to where it stands
+        self.assertEqual(len(self.legs()['KBB 2']['options']), 1)
+
+    def test_a_planned_trip_without_a_truck_counts_too(self):
+        trip = self.trip(self.asha, None, 24, 60, self.mombasa, self.nairobi)
+        option, = self.legs()['KBB 2']['options']
+        self.assertEqual((option['kind'], option['link']), ('trip', f'/trips/{trip.id}/edit?driver={self.ben.id}&truck={self.far.id}'))
+        self.assertIn('planned for Asha Test now', ' '.join(option['check']))
+
+    def test_what_makes_it_impossible_is_said(self):
+        def why():
+            leg = self.legs()['KBB 2']
+            self.assertEqual(leg['options'], [])
+            return leg['missed'][0]['why']
+        request = self.ask_for(weight=30000)
+        self.assertEqual(why(), 'KBB 2 can only carry 28,000 kg')
+        LoadRequest.objects.filter(id=request.id).update(weight_kg=9000)
+        Vehicle.objects.filter(id=self.far.id).update(insurance_expiry=timezone.localdate())
+        self.assertIn('papers that run out first: insurance', why())
+        Vehicle.objects.filter(id=self.far.id).update(insurance_expiry=timezone.localdate() + timedelta(days=90))
+        Driver.objects.filter(id=self.ben.id).update(licence_expiry=timezone.localdate())
+        self.assertIn('Ben Test has a licence that runs out', why())
+        Driver.objects.filter(id=self.ben.id).update(licence_expiry=None)
+        self.assertIn('licence date is not recorded', ' '.join(self.legs()['KBB 2']['options'][0]['check']))
+        self.ben.user.is_active = False
+        self.ben.user.save()
+        self.assertEqual(why(), 'Ben Test no longer has access')
+
+    def test_the_next_trip_must_not_be_missed(self):
+        load_at = datetime.combine(timezone.localdate() + timedelta(days=1), datetime.min.time(), timezone.get_current_timezone()) + timedelta(hours=8)
+        begins = (load_at - self.now) / timedelta(hours=1)
+        self.ask_for()
+        after = self.trip(self.ben, self.far, begins + 4, begins + 20, self.nairobi, self.voi)
+        leg = self.legs()['KBB 2']
+        self.assertEqual((leg['next_trip'], leg['goal'], leg['options']), (after.id, 'Nairobi', []))
+        self.assertIn(f'would miss trip {after.id} afterwards', leg['missed'][0]['why'])
+        Trips.objects.filter(id=after.id).update(pickup_time=self.now + timedelta(hours=begins + 40), drop_off_time=self.now + timedelta(hours=begins + 60))
+        self.assertEqual(len(self.legs()['KBB 2']['options']), 1)
+
+    def test_only_trucks_and_loads_that_are_really_free(self):
+        self.ask_for(days=6)  # nobody waits a week
+        self.ask_for(days=2, status='declined')
+        self.ask_for(days=2, company=make_company('Rival'))
+        self.assertEqual(self.legs()['KBB 2']['options'], [])
+        late = self.trip(self.ben, self.far, -30, -2, self.nairobi, self.mombasa, 'in_progress')
+        self.assertNotIn('KBB 2', self.legs())  # it is late, so nobody knows when it is free
+        late.delete()
+        self.trip(self.ben, self.far, 5, 30, self.mombasa, self.mombasa)
+        self.assertNotIn('KBB 2', self.legs())  # the next pickup is right there
+
+    def test_who_may_look(self):
+        self.ask_for()
+        self.log_in(self.ben.user)
+        self.assertEqual(self.client.get('/api/office/returns/').status_code, 403)
+        self.log_in(make_member('rival', company=make_company('Rival')))
+        self.assertEqual(self.legs(), {})
+
+    def test_without_a_load_a_client_near_there_is_asked(self):
+        sisal = Client.objects.create(company=self.asha.company, company_name='Sisal Ltd', contact_person='Amina', email='sisal@example.com')
+        silent = Client.objects.create(company=self.asha.company, company_name='No contact')
+        secret = Client.objects.create(company=self.asha.company, company_name='Secret Cargo', email='secret@example.com')
+        for client in (sisal, silent):
+            self.trip(self.asha, None, -900, -880, self.mombasa, self.voi, 'completed', client=client)
+        Trips.objects.filter(vehicle=self.far).update(client=secret)
+        leg = self.legs()['KBB 2']
+        client, = leg['clients']
+        self.assertEqual((client['name'], client['loads'], client['contact']['email']), ('Sisal Ltd', 1, 'sisal@example.com'))
+        self.assertIn('empty truck, which can carry 28,000 kg, in Mombasa', client['message'])
+        self.assertIn('going towards Nairobi', client['message'])
+        self.assertNotIn('Secret', client['message'])
+
+        self.client.get('/api/agent/')
+        mine = Suggestion.objects.filter(key=f"empty_return:{leg['trip']}", status='open')
+        line = mine.get()
+        self.assertEqual((line.action, line.offer['contact']['email']), ('message', 'sisal@example.com'))
+        self.ask_for()  # now there is a load, so nobody needs asking
+        self.client.get('/api/agent/')
+        self.assertFalse(mine.exists())
+        self.assertIn('saves', Suggestion.objects.get(key__startswith='return_load', status='open').reason)
+
+    def test_one_load_is_not_promised_to_two_trucks(self):
+        self.done(self.driver('cara', 'Cara'), self.truck('KCC 3'), self.nairobi, self.mombasa)
+        self.ask_for()
+        self.assertEqual([len(leg['options']) for name, leg in self.legs().items() if name != 'KAA 1'], [1, 1])  # the office may choose
+        self.client.get('/api/agent/')
+        self.assertEqual(Suggestion.objects.filter(key__startswith='return_load').count(), 1)
+
+
 class MatcherTests(MatcherCase):
     def test_the_nearest_pair_comes_first_and_says_why(self):
         found = self.match(weight=9000)
@@ -3709,6 +3830,13 @@ class DemoTests(LoggedInTestCase):
             self.client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
         return response
 
+    def test_the_demo_shows_a_load_for_the_way_back(self):
+        kenya = Country.objects.get(code='KE')
+        make_town(kenya, 'Nairobi', -1.29, 36.82), make_town(kenya, 'Mombasa', -4.04, 39.66)
+        self.start()
+        found = [option for leg in self.client.get('/api/office/returns/').data['legs'] for option in leg['options']]
+        self.assertEqual([option['name'] for option in found], ['Crossroads Supplies (new)'])
+
     def test_every_country_and_role_opens_a_full_company(self):
         for country in ('KE', 'US', 'NL'):
             for role in ('owner', 'dispatcher', 'driver'):
@@ -3728,7 +3856,7 @@ class DemoTests(LoggedInTestCase):
                     waits = [trip['stage']['waiting'] for trip in day['on_road']]
                     self.assertEqual([wait and wait['over_minutes'] > 0 for wait in waits], [True, None, None])
                     self.assertEqual(day['business'] is not None, role == 'owner')
-                    self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 2)
+                    self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 3)
                     found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
                     self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check'} | ({'invoice'} if role == 'owner' else set()))
                     if role == 'owner':

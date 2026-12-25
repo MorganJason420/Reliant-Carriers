@@ -34,6 +34,7 @@ from rest_framework.response import Response
 from .borders import not_ready
 from .dashboard import last_seen, papers_running_out
 from .asking import offer_to
+from .maps import in_unit
 from .matcher import find_matches, load_of
 from .models import Company, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
@@ -41,6 +42,7 @@ from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
+from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
 from .steps import minutes, stage
 from .views import CLOSED, refuse
@@ -49,6 +51,8 @@ SHOWN = 30
 LOOK_BACK = timedelta(days=30)  # for finished trips
 BORDER_SOON = timedelta(days=7)  # some papers take days to get
 PLAN_AHEAD = timedelta(days=14)
+RETURN_SOON = timedelta(days=5)
+LONG_EMPTY = 100_000  # metres. Shorter ones are only on the return loads page.
 FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
 Action, Status = Suggestion.Action, Suggestion.Status
 
@@ -416,6 +420,39 @@ def bad_stops(company, now):
         yield Problem(f'slow_stop:{where}:{now:%Y-%m}', write)
 
 
+def empty_returns(company, now):
+    """Trucks that would drive back empty: a load for the way back, or else a client to ask. Nobody is used twice."""
+    used, asked = set(), set()
+    for leg, options, _ in find_returns(company, now):
+        if leg.metres < LONG_EMPTY or leg.free_at > now + RETURN_SOON:
+            continue
+        truck, place = leg.trip.vehicle.registration_number, nearest_place(leg.place) or 'its drop-off'
+        far = in_unit(leg.metres, company)
+        reason = f"After trip {leg.trip.id}, {truck} would drive {far['value']:,} {far['unit']} empty."
+        best = next((one for one in options if (one['kind'], one['id']) not in used), None)
+        if best:
+            used.add((best['kind'], best['id']))
+
+            def write(leg=leg, best=best, truck=truck, place=place, reason=reason):
+                saved = f"{best['saved']['value']:,} {best['saved']['unit']}"
+                check = f" Check first: {' '.join(best['check'])}" if best['check'] else ''
+                return suggest(
+                    f"A load for the way back from {place}: {best['name']}",
+                    f"{reason} Taking {best['pickup'] or 'the pickup'} to {best['drop_off'] or 'the drop-off'} saves {saved} of that, and "
+                    f"{person_name(leg.trip.driver)} has the hours for it.{check} Open the record to see it filled in.", link=best['link'])
+            yield Problem(f"return_load:{leg.trip.id}:{best['kind']}{best['id']}", write, leg.trip)
+            continue
+        client = next((one for one, _ in clients_near(company, leg, now) if one.id not in asked), None)
+        if client:
+            asked.add(client.id)
+
+            def write_client(leg=leg, client=client, truck=truck, place=place, reason=reason):
+                return suggest(
+                    f'{truck} comes back empty from {place}', f'{reason} {client.company_name} has had cargo collected near there, so ask them for a load.',
+                    Action.MESSAGE, '/returns', ask_text(company, client, leg), contact=to_client(client))
+            yield Problem(f'empty_return:{leg.trip.id}', write_client, leg.trip)
+
+
 def late_payments(company):
     for invoice in overdue(company):
         def write(invoice=invoice):
@@ -503,6 +540,7 @@ def find(company, is_owner):
     yield from border_papers(company, now)
     yield from tight_trips(company, now)
     yield from deliveries_to_close(on_road, now)
+    yield from empty_returns(company, now)
     yield from bad_stops(company, now)
     if is_owner:  # money is for owners only
         yield from late_payments(company)
