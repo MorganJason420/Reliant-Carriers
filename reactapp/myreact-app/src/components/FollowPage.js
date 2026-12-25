@@ -4,6 +4,7 @@ import '../components.css';
 import { followTrip } from '../api';
 import { stepNames } from '../stepText';
 import { formatTime } from '../tripText';
+import Expected from './Expected';
 import { Signature } from './SignaturePad';
 import { Road } from './TruckParts';
 
@@ -13,6 +14,7 @@ function stateOf(trip) {
     if (trip.delivery) return ['completed', 'Delivered'];
     if (trip.status === 'cancelled') return ['', 'Cancelled'];
     if (trip.status === 'completed') return ['completed', 'Completed'];
+    if (trip.expected?.state === 'arrived') return ['completed', 'At the drop-off'];
     if (trip.is_late) return ['late', trip.status === 'planned' ? 'Not started yet' : 'Running late'];
     return trip.status === 'planned' ? ['planned', 'Planned'] : ['in_progress', 'On the way'];
 }
@@ -33,6 +35,7 @@ function Trip({ trip }) {
                 <Road from={from} to={to} progress={trip.progress} isMoving={kind === 'in_progress' && trip.progress > 0} />
                 {trip.last_seen && <p>Last recorded near <strong>{trip.last_seen.place}</strong> on {formatTime(trip.last_seen.at)}.</p>}
             </section>
+            {trip.expected && <section className="trip-section"><Expected expected={trip.expected} now={trip.now} planned={trip.drop_off_time} /></section>}
             <section className="trip-section">
                 <h2>PLAN</h2>
                 <dl className="trip-facts">

@@ -1987,6 +1987,23 @@ describe('client requests and shared trips', () => {
     expect(screen.queryByText('SHARE WITH THE CLIENT')).toBeNull();
   });
 
+  const soon = { state: 'on_way', at: '2026-02-05T16:00:00Z', from: '2026-02-05T15:00:00Z', to: '2026-02-05T17:00:00Z', late_minutes: 120, counts_rests: true, unknown_borders: 1 };
+  test.each([
+    ['a late truck', { ...soon }, [/In about 6h 0m/, /About 2h 0m later than planned/, /with rest stops/, /Waiting at the border is not counted/]],
+    ['an early truck', { ...soon, at: '2026-02-05T12:00:00Z', late_minutes: 0, unknown_borders: 0, counts_rests: false }, [/may wait until then/, /Rest stops are not counted/]],
+    ['a truck that is nearly there', { ...soon, at: '2026-02-05T10:00:00Z', late_minutes: 0 }, [/Any moment now/]],
+    ['a truck that may need a night of rest', { ...soon, is_wide: true }, [/It could be as late as/, /At least 2h 0m later/]],
+    ['a truck at the pickup', { ...soon, state: 'loading' }, [/still at the pickup/]],
+    ['an old record', { state: 'unknown' }, [/We cannot say right now/]],
+    ['a truck at the drop-off', { state: 'arrived', at: '2026-02-05T09:50:00Z' }, [/The truck is at the drop-off/]],
+  ])('a client reads the arrival of %s', async (_, expected, lines) => {
+    axios.post.mockResolvedValue({ data: { ...followed, expected } });
+    openAs(null, '/follow#abc');
+    await screen.findByRole('heading', { name: 'Embu to Voi' });
+    lines.forEach((line) => expect(screen.getByText(line)).toBeInTheDocument());
+    expect(screen.queryByText('At the drop-off') !== null).toBe(expected.state === 'arrived');
+  });
+
   test('a client follows a trip to its signature', async () => {
     axios.post.mockResolvedValue({ data: followed });
     openAs(null, '/follow#abc');

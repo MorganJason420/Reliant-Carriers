@@ -2151,3 +2151,8 @@ a.bay:hover { background-color: var(--paper); }
 .match .button-link { margin-top: 14px; text-align: center; }
 .leg details { margin-top: 12px; }
 .leg details ul { margin: 10px 0; padding-left: 18px; }
+
+/* EXPECTED ARRIVAL */
+.expected p { margin: 8px 0 0; }
+.expected .big-number { margin: 4px 0; }
+.trip-section > .expected:not(:first-child) { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
