@@ -19,6 +19,7 @@ from .models import Driver, Notification, Trips, TripStep
 from .money import overdue
 from .permissions import InCompanyAnytime
 from .places import nearest_place
+from .rest import needs_rest
 from .serializers import ExpiryField
 from .steps import stage
 from .views import trips_for
@@ -52,6 +53,16 @@ def held_or_delivered(user, now):
             yield f'delivered:{trip.id}', {'kind': 'delivered', 'trip': trip, 'time': list(trip.steps.all())[-1].happened_at}
 
 
+def resting(user, now):
+    """For the driver: rest soon. For the office: only once someone is past their hours and still driving."""
+    trips = trips_for(user).filter(status=Trips.Status.IN_PROGRESS).exclude(steps__kind=TripStep.Kind.DELIVERED)
+    trips = trips.select_related('vehicle__registration_country', 'driver', 'co_driver', 'company').prefetch_related('steps')
+    for trip, driver, duty, found in needs_rest(trips, now):
+        kind = 'over_hours' if found['left'] == 0 else 'rest'
+        if (user.membership.is_office and kind == 'over_hours') or driver.user_id == user.id:
+            yield f'{kind}:{trip.id}:{duty.id}', {'kind': kind, 'trip': trip, 'time': duty.started_at, 'name': driver.firstname}
+
+
 def new_trips(user, now):
     trips = trips_for(user).filter(status=Trips.Status.PLANNED, pickup_time__gte=now)
     for trip in trips.order_by('pickup_time', 'id'):
@@ -75,7 +86,7 @@ def paper(page, record_id, name, document, expiry):
 def needs_attention(user):
     """Everything this person should know now, as {key: details}, the most urgent first."""
     now = timezone.now()
-    found = {**dict(late_trips(user, now)), **dict(border_papers(user, now))}
+    found = {**dict(resting(user, now)), **dict(late_trips(user, now)), **dict(border_papers(user, now))}
     if user.membership.is_office:
         found = {**dict(held_or_delivered(user, now)), **found}
         found.update(

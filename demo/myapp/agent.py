@@ -32,17 +32,19 @@ from rest_framework.response import Response
 
 from .borders import not_ready
 from .dashboard import last_seen, papers_running_out
-from .models import Company, Suggestion, Trips, TripStep
+from .models import Company, RestChoice, Suggestion, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
+from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
 from .steps import minutes, stage
 from .views import CLOSED, refuse
 
 SHOWN = 30
 LOOK_BACK = timedelta(days=30)  # for finished trips
 BORDER_SOON = timedelta(days=7)  # some papers take days to get
+PLAN_AHEAD = timedelta(days=14)
 FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
 Action, Status = Suggestion.Action, Suggestion.Status
 
@@ -215,6 +217,81 @@ def border_papers(company, now):
         yield Problem(f"border:{trip.id}:{'-'.join(codes)}:{trip.vehicle_id}:{trip.driver_id}", write, trip)
 
 
+def stop_words(stop):
+    return f"{stop['name'] or {'fuel': 'a fuel station', 'parking': 'truck parking'}.get(stop['kind'], 'a rest area')}"
+
+
+def drivers_to_rest(trips, now):
+    """Drivers near the end of their hours, with where they could stop and what they decided themselves."""
+    for trip, driver, duty, found in needs_rest(trips, now):
+        choice = choice_now(trip, driver, now)
+        is_over = found['left'] == 0
+
+        def write(trip=trip, driver=driver, found=found, choice=choice, is_over=is_over):
+            who = person_name(driver)
+            title = f"{who} {'has no driving time left' if is_over else 'has to rest soon'}: {route(trip)}"
+            reason = 'They are still recorded as driving.' if is_over else f"They can drive for {long(timedelta(minutes=found['left']))} more, which is not enough to reach the drop-off."
+            stop = found['stop']
+            if stop:
+                reason += f' The last place we know within their hours is {stop_words(stop)}.'
+            if choice and choice.choice == RestChoice.Choice.KEEP:
+                reason += f' They chose to keep driving: {choice.get_reason_display().lower()}.'
+            elif choice:
+                reason += f" They told us they will rest{f' at {choice.stop_name}' if choice.stop_name else ''}."
+            options = rest_options(found['rules'], found['periods'], now)
+            arrive, note = due_at(found, now, found['speed'].usual), ''
+            if arrive and arrive > trip.drop_off_time:
+                note = f' With the rest you may arrive around {local(arrive, trip.drop_off_location)}. That is fine, and we will tell the client.'
+                reason += f' With the rest they may arrive {long(arrive - trip.drop_off_time)} after the planned time, so tell the client.'
+            contact = to_driver(driver)
+            text = letter(trip.company, contact['name'], (
+                f"By your duty log you have {'no driving time left' if is_over else 'about ' + long(timedelta(minutes=found['left'])) + ' of driving left'}. "
+                + (f'You could rest at {stop_words(stop)}.' if stop else 'Please stop at the first safe place.')
+                + (f" A rest of {long(timedelta(minutes=options[0]['rest_minutes']))} gives you more time." if options else '')
+                + f'{note} If you are resting already, please record it. Read this only when you have stopped.'
+            ))
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', text, contact=contact)
+        # Running out, being over, and a driver who keeps going are each worth deciding on
+        kept = f':kept{choice.id}' if choice and choice.choice == RestChoice.Choice.KEEP else ''
+        yield Problem(f"{'over_hours' if is_over else 'rest'}:{trip.id}:{duty.id}{kept}", write, trip)
+
+
+def tired_drivers(trips, now):
+    for trip in trips:
+        for driver in filter(None, (trip.driver, trip.co_driver)):
+            choice = choice_now(trip, driver, now)
+            if not choice or choice.choice != RestChoice.Choice.TIRED:
+                continue
+
+            def write(trip=trip, driver=driver, choice=choice):
+                where = f' near {choice.place}' if choice.place else ''
+                return suggest(
+                    f'{person_name(driver)} is tired and will stop: {route(trip)}',
+                    f'They told us {long(now - choice.made_at)} ago{where}. They did the right thing. '
+                    f'The drop-off is planned for {local(trip.drop_off_time, trip.drop_off_location)}, so check whether the client needs a new time.',
+                    link=f'/trips/{trip.id}',
+                )
+            yield Problem(f'tired:{choice.id}', write, trip)
+
+
+def tight_trips(company, now):
+    """Planned trips that one driver cannot finish in time and still rest. Better known now than on the road."""
+    trips = company.trips.filter(status=Trips.Status.PLANNED, pickup_time__gt=now, pickup_time__lt=now + PLAN_AHEAD, co_driver=None)
+    for trip in trips.exclude(vehicle=None).select_related('vehicle__registration_country', 'company').order_by('pickup_time', 'id')[:SHOWN]:
+        best = too_tight(trip, now)
+        if not best:
+            continue
+
+        def write(trip=trip, best=best):
+            return suggest(
+                f'Not enough time to rest: {route(trip)}',
+                f'Even without a delay, one driver who takes the rests the rules ask for arrives {long(best - trip.drop_off_time)} after the planned '
+                'drop-off. Give it more time or add a co-driver, so nobody has to choose between resting and being on time.',
+                link=f'/trips/{trip.id}/edit',
+            )
+        yield Problem(f'tight:{trip.id}:{trip.pickup_time.isoformat()}:{trip.drop_off_time.isoformat()}', write, trip)
+
+
 def papers(company):
     drivers = {driver.id: driver for driver in company.drivers.filter(licence_expiry__isnull=False)}
     for line in papers_running_out(company):
@@ -319,17 +396,21 @@ def bill(trip, last, now):
 
 def find(company, is_owner):
     now = timezone.now()
-    trips = company.trips.select_related('client', 'vehicle', 'driver').prefetch_related('steps')
+    trips = company.trips.select_related('client', 'vehicle__registration_country', 'driver', 'co_driver', 'company').prefetch_related('steps')
     on_road = list(trips.filter(status=Trips.Status.IN_PROGRESS).order_by('drop_off_time', 'id'))
     held = list(held_trucks(company, on_road, now))
     yield from held
     delivered = {trip.id for trip in on_road if any(step.kind == TripStep.Kind.DELIVERED for step in trip.steps.all())}
+    moving = [trip for trip in on_road if trip.id not in delivered]
+    yield from tired_drivers(moving, now)
+    yield from drivers_to_rest(moving, now)
     # A truck held at a stop gets one message, not a second one for being late
     known = delivered | {problem.trip.id for problem in held}
     yield from late_trips(company, [trip for trip in on_road if trip.drop_off_time < now and trip.id not in known], now)
     yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
     yield from trucks_to_swap(company, now)
     yield from border_papers(company, now)
+    yield from tight_trips(company, now)
     yield from deliveries_to_close(on_road, now)
     if is_owner:  # money is for owners only
         yield from late_payments(company)
@@ -383,7 +464,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
+        'urgent': suggestion.key.split(':')[0] in ('tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
     }

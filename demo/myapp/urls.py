@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, contact, dashboard, agent, emails, maps, money, traffic, notifications, office, passwords, portal, steps, team, trials, views
+from . import borders, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, office, passwords, portal, rest, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -28,6 +28,7 @@ urlpatterns = [
     path('api/trips/<int:trip_id>/fuel/', views.api_trip_fuel, name='api_trip_fuel'),
     path('api/trips/<int:trip_id>/steps/', steps.api_trip_steps, name='api_trip_steps'),
     path('api/trips/<int:trip_id>/route/', maps.api_trip_route, name='api_trip_route'),
+    path('api/trips/<int:trip_id>/rest/', rest.api_trip_rest, name='api_trip_rest'),
     path('api/trips/<int:trip_id>/stops/', maps.api_trip_stops, name='api_trip_stops'),
     path('api/map/', maps.api_map, name='api_map'),
     path('api/map/towns/', maps.api_map_towns, name='api_map_towns'),
@@ -55,6 +56,7 @@ urlpatterns = [
     path('api/office/overview/', dashboard.api_overview, name='api_overview'),
     path('api/cab/', dashboard.api_cab, name='api_cab'),
     path('api/notifications/', notifications.api_notifications, name='api_notifications'),
+    path('api/office/match/', matcher.api_match, name='api_match'),
     path('api/office/units/', office.api_units, name='api_units'),
     path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),
     path('api/office/vehicles/<int:record_id>/', office.api_vehicle, name='api_vehicle'),

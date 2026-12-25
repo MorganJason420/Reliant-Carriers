@@ -419,6 +419,41 @@ class BorderCrossing(PlacedRecord):
         return f"Trip {self.trip_id}: {self.leaves.name} to {self.enters.name}"
 
 
+class RestChoice(PlacedRecord):
+    """
+    What a driver decided about resting. The app advises and the driver decides, so this never stops anyone.
+    driving_left_minutes is what the rules gave at that moment, so nobody has to argue about it later. See rest.py.
+    """
+    class Choice(models.TextChoices):
+        REST = 'rest', 'Will rest'
+        TIRED = 'tired', 'Is tired and will stop'
+        KEEP = 'keep', 'Keeps driving'
+
+    class Reason(models.TextChoices):
+        FRESH = 'fresh', 'Still feels fresh'
+        CO_DRIVER = 'co_driver', 'The co-driver takes over'
+        NO_PLACE = 'no_place', 'No safe place to stop'
+        DELAY = 'delay', 'Held up by traffic, weather or a border'
+        EMERGENCY = 'emergency', 'Emergency'
+        OTHER = 'other', 'Another reason'
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='rest_choices')
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='rest_choices')
+    choice = models.CharField(max_length=10, choices=Choice.choices)
+    reason = models.CharField(max_length=20, choices=Reason.choices, blank=True, help_text="Only for someone who keeps driving")
+    stop_name = models.CharField(max_length=80, blank=True, help_text="Where they plan to rest")
+    driving_left_minutes = models.PositiveIntegerField(null=True, blank=True, help_text="Empty if we don't have the country's rules")
+    made_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    phone_key = models.CharField(max_length=40, blank=True, editable=False)
+
+    class Meta:
+        ordering = ['made_at', 'id']
+
+    def __str__(self):
+        return f"{self.driver}: {self.get_choice_display()}"
+
+
 class TripPaper(models.Model):
     """
     What the office said about one paper for one trip. The papers themselves come from border_rules.py, so there is

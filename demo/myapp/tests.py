@@ -29,8 +29,9 @@ from rest_framework.test import APITestCase
 
 from .border_rules import SOURCES, papers_for
 from .borders import fewest_borders, suggest_route
-from .hours import europe, kenya, make_periods, rules_for, usa
+from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
+    RestChoice,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
     Notification, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
@@ -3055,6 +3056,170 @@ class TrialTests(LoggedInTestCase):
         self.end_trial()
         self.log_in(make_member('other', company=make_company('Other')))
         self.assertEqual(self.client.post('/api/office/clients/', {'company_name': 'Tea'}).status_code, 201)
+
+
+class RestAheadTests(SimpleTestCase):
+    now = datetime(2026, 12, 24, 12, tzinfo=dt_timezone.utc)  # a Thursday
+
+    def log(self, *log):
+        start, changes = self.now - timedelta(hours=sum(length for _, length in log)), []
+        for status, length in log:
+            changes.append(DutyChange(status=status, started_at=start))
+            start += timedelta(hours=length)
+        return make_periods(changes, self.now)
+
+    def options(self, rules, *log):
+        return [(one['rest_minutes'] / 60, one['driving_minutes'] / 60) for one in rest_options(rules, self.log(*log), self.now)]
+
+    def test_what_a_rest_would_give(self):
+        self.assertEqual(self.options(kenya), [])  # rested
+        self.assertEqual(self.options(kenya, ('driving', 4)), [(1, 4)])
+        self.assertEqual(self.options(kenya, ('driving', 1.5), ('off_duty', 1), ('driving', 3)), [(1, 3.5)])  # not all night for 30 minutes more
+        self.assertEqual(self.options(usa, ('driving', 8)), [(0.5, 3), (10, 8)])  # a short break, or a whole night
+        self.assertEqual(self.options(europe, ('driving', 4.5)), [(0.75, 4.5)])
+        self.assertEqual(self.options(europe, ('driving', 4.5), ('off_duty', 0.75), ('driving', 4.5)), [(11, 4.5)])
+        self.assertEqual(self.options(usa, ('driving', 8), ('off_duty', 0.25))[0], (0.25, 3))  # already part of the way
+
+    def test_when_they_can_arrive(self):
+        hours = lambda rules, driving, *log: (arrival(rules, self.log(*log), self.now, driving * 60) - self.now) / timedelta(hours=1)
+        self.assertEqual(hours(kenya, 3), 3)
+        self.assertEqual(hours(kenya, 6), 7)  # an hour of rest
+        self.assertEqual(hours(usa, 11), 11.5)
+        self.assertEqual(hours(usa, 12), 22.5)  # a night
+        self.assertEqual(hours(europe, 9), 9.75)
+
+
+class RestPlannerTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya, self.now = make_country(), timezone.now()
+        self.me, self.partner = make_driver('me'), make_driver('partner')
+        self.boss = make_member('boss')
+        self.truck = make_vehicle(self.kenya)
+        self.trip = make_trip(  # Nairobi to Mombasa, about 485 km
+            self.me, status='in_progress', vehicle=self.truck, pickup_time=self.now - timedelta(hours=5), drop_off_time=self.now + timedelta(hours=30))
+        self.url = f'/api/trips/{self.trip.id}/rest/'
+        self.log_in(self.me.user)
+
+    def duty(self, status, hours_ago, driver=None, **fields):
+        return DutyChange.objects.create(
+            driver=driver or self.me, trip=self.trip, status=status, started_at=self.now - timedelta(hours=hours_ago),
+            **{'location': Point(36.82, -1.29), **fields})
+
+    def plan(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def choose(self, choice, **data):
+        return self.client.post(self.url, {'choice': choice, **data}, format='json')
+
+    def agent(self, *kinds):
+        self.log_in(self.boss)
+        self.client.get('/api/agent/')
+        return [one for one in Suggestion.objects.filter(status='open') if one.key.split(':')[0] in kinds]
+
+    def bell(self, user):
+        self.log_in(user)
+        return [item['kind'] for item in self.client.get('/api/notifications/').data['items'] if item['kind'] in ('rest', 'over_hours')]
+
+    def test_the_plan(self):
+        self.duty('driving', 2)
+        plan = self.plan()
+        self.assertAlmostEqual(plan['left_minutes'], 120, delta=1)  # the clock runs on during the test
+        self.assertEqual((plan['limit'], plan['speed']), ('Driving before a 1-hour rest', 60))
+        self.assertAlmostEqual(plan['at'], 120, delta=5)  # two hours of driving since the last record
+        self.assertGreater(plan['arrival'], self.now + timedelta(hours=6.5))  # about 6 hours of driving and an hour of rest
+        self.assertTrue(plan['can_choose'])
+
+    def test_a_trip_without_a_truck_or_known_rules(self):
+        self.duty('driving', 2)
+        Trips.objects.update(vehicle=None)
+        self.assertIsNone(self.plan()['left_minutes'])
+        Trips.objects.update(vehicle=make_vehicle(make_country('UG', 'Uganda', 'UGX'), registration_number='UBA 1'))
+        self.assertEqual((self.plan()['left_minutes'], self.plan()['country']), (None, 'Uganda'))
+        self.assertEqual(self.choose('tired').status_code, 200)
+        self.assertIsNone(RestChoice.objects.get().driving_left_minutes)
+
+    def test_choices_are_saved_with_the_hours_at_that_moment(self):
+        self.duty('driving', 3)
+        answer = self.choose('keep', reason='fresh', seconds_ago=3600, phone_key='a')
+        self.assertAlmostEqual(answer.data['choice']['driving_left_minutes'], 120, delta=1)  # an hour ago there was more
+        self.choose('keep', reason='fresh', seconds_ago=3700, phone_key='a')
+        saved = RestChoice.objects.get()  # sent twice, saved once
+        self.assertIsNotNone(saved.sent_at)
+        self.assertEqual(self.choose('tired').data['choice']['choice'], 'tired')
+
+    def test_bad_choices(self):
+        for data in ({'choice': 'keep'}, {'choice': 'tired', 'reason': 'fresh'}, {'choice': 'maybe'}, {'choice': 'keep', 'reason': 'co_driver'}):
+            self.assertEqual(self.client.post(self.url, data, format='json').status_code, 400, data)
+        Trips.objects.update(status='completed')
+        self.assertEqual(self.choose('tired').status_code, 400)
+        self.assertFalse(RestChoice.objects.exists())
+
+    def test_who_may_look_and_choose(self):
+        self.log_in(self.boss)
+        self.assertFalse(self.plan()['can_choose'])
+        self.assertEqual(self.choose('tired').status_code, 403)
+        for stranger in (self.partner.user, make_member('other', company=make_company('Other'))):
+            self.log_in(stranger)
+            self.assertEqual(self.client.get(self.url).status_code, 404)
+            self.assertEqual(self.choose('tired').status_code, 404)
+
+    def test_the_office_hears_before_the_hours_run_out(self):
+        self.duty('driving', 3.5)
+        found, = self.agent('rest', 'over_hours')
+        self.assertEqual((found.key.split(':')[0], found.action), ('rest', 'message'))
+        self.assertRegex(found.reason, '0h (29|30)m more')
+        self.assertIn('Read this only when you have stopped', found.message)
+        self.assertEqual((self.bell(self.me.user), self.bell(self.boss)), (['rest'], []))
+
+    def test_driving_past_the_hours_comes_back_when_they_choose_it(self):
+        self.duty('driving', 4.5)
+        found, = self.agent('rest', 'over_hours')
+        Suggestion.objects.filter(id=found.id).update(status='dismissed')
+        self.assertEqual(self.agent('over_hours'), [])
+        self.log_in(self.me.user)
+        self.choose('keep', reason='no_place')
+        found, = self.agent('over_hours')
+        self.assertIn('They chose to keep driving: no safe place to stop.', found.reason)
+        self.assertEqual((self.bell(self.me.user), self.bell(self.boss)), (['over_hours'], ['over_hours']))
+
+    def test_nobody_is_warned_when_it_is_not_needed(self):
+        self.duty('driving', 3.5, location=Point(39.6, -4.0))  # nearly there
+        self.assertEqual(self.agent('rest', 'over_hours'), [])
+        DutyChange.objects.all().delete()
+        self.duty('driving', 5), self.duty('off_duty', 0.5)  # resting
+        self.assertEqual(self.agent('rest', 'over_hours'), [])
+        self.assertEqual(self.bell(self.me.user), [])
+
+    def test_a_tired_driver_until_they_rest(self):
+        self.duty('driving', 1)
+        self.choose('tired')
+        found, = self.agent('tired')
+        self.assertIn('They did the right thing', found.reason)
+        DutyChange.objects.create(driver=self.me, trip=self.trip, status='off_duty')
+        self.assertEqual(self.agent('tired'), [])
+
+    def test_two_drivers_each_have_their_own_hours(self):
+        Trips.objects.update(co_driver=self.partner)
+        self.duty('driving', 4.5), self.duty('off_duty', 0.2)
+        self.duty('driving', 0.2, driver=self.partner)
+        self.log_in(self.partner.user)
+        plan = self.plan()
+        self.assertAlmostEqual(plan['left_minutes'], 228, delta=1)
+        self.assertEqual((plan['co_driver'], plan['arrival']), ('Asha', None))
+        self.assertEqual(self.choose('keep', reason='co_driver').status_code, 200)
+        self.assertEqual(self.agent('rest', 'over_hours'), [])
+
+    def test_a_trip_planned_too_tight(self):
+        start = self.now + timedelta(days=1)
+        Trips.objects.update(status='planned', pickup_time=start, drop_off_time=start + timedelta(hours=5))
+        found, = self.agent('tight')  # 6 hours of driving, and an hour of rest
+        self.assertIn('add a co-driver', found.reason)
+        Trips.objects.update(drop_off_time=start + timedelta(hours=9))
+        self.assertEqual(self.agent('tight'), [])
+        Trips.objects.update(drop_off_time=start + timedelta(hours=5), co_driver=self.partner)
+        self.assertEqual(self.agent('tight'), [])
 
 
 class DemoTests(LoggedInTestCase):

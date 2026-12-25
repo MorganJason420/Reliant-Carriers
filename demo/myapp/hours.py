@@ -136,21 +136,95 @@ def rules_for(country_code):
     return None, None
 
 
+def periods_of(driver, now):
+    """What this driver did lately, as far back as any rule looks."""
+    changes = driver.duty_changes.filter(started_at__lte=now).order_by('started_at')
+    oldest = now - HISTORY
+    # The status the driver was already in when the history begins matters too
+    before = changes.filter(started_at__lt=oldest).last()
+    return make_periods(([before] if before else []) + list(changes.filter(started_at__gte=oldest)), now)
+
+
 def hours_left(driver, country_code, now):
     """None when we don't have the rules for this country. A wrong answer would be worse than none."""
     name, rules = rules_for(country_code)
     if not rules:
         return None
-    changes = driver.duty_changes.filter(started_at__lte=now).order_by('started_at')
-    oldest = now - HISTORY
-    # The status the driver was already in when the history begins matters too
-    before = changes.filter(started_at__lt=oldest).last()
-    periods = make_periods(
-        ([before] if before else []) + list(changes.filter(started_at__gte=oldest)), now,
-    )
-    limits = rules(periods, now)
+    limits = rules(periods_of(driver, now), now)
     return {
         'rules': name,
         'driving_left_minutes': min(item['left_minutes'] for item in limits),
         'limits': limits,
     }
+
+
+# --- Looking ahead: the same rules, asked about a time that has not come yet ---
+
+STEP = timedelta(minutes=15)
+LONGEST_REST = timedelta(hours=72)
+
+
+def least_left(rules, periods, now):
+    return min(item['left_minutes'] for item in rules(periods, now))
+
+
+def shortest_rest(rules, periods, now, wanted):
+    """The shortest rest from now that gives this many minutes of driving. None if even 3 days do not."""
+    rest = timedelta()
+    while rest <= LONGEST_REST:
+        after = now + rest
+        if least_left(rules, [*periods, (Status.OFF_DUTY, now, after)], after) >= wanted:
+            return rest
+        rest += STEP
+    return None
+
+
+def rest_options(rules, periods, now):
+    """
+    What a rest from now would give: the shortest one that helps, and the one that gives the most, as
+    [{'rest_minutes', 'driving_minutes'}]. Empty for someone who is rested.
+    """
+    current, most = least_left(rules, periods, now), least_left(rules, [], now)
+    options = []
+    for wanted in (min(max(current + 30, 60), most), most):
+        rest = shortest_rest(rules, periods, now, wanted)
+        if not rest:
+            continue
+        after = now + rest
+        option = {
+            'rest_minutes': int(rest.total_seconds() // 60),
+            'driving_minutes': least_left(rules, [*periods, (Status.OFF_DUTY, now, after)], after),
+        }
+        # Nobody rests all night for half an hour more
+        if not options or option['driving_minutes'] >= options[-1]['driving_minutes'] + 60:
+            options.append(option)
+    return options
+
+
+def drive(rules, periods, now, driving_minutes):
+    """
+    Drives on paper, taking every rest the rules ask for. Gives (when it is done, the periods with this added),
+    or None if it takes too long to say.
+    """
+    periods, needed = list(periods), driving_minutes
+    for _ in range(60):
+        left = least_left(rules, periods, now)
+        if left >= needed:
+            end = now + timedelta(minutes=needed)
+            return end, [*periods, (Status.DRIVING, now, end)]
+        if left >= 30:
+            status, length = Status.DRIVING, timedelta(minutes=left)
+            needed -= left
+        else:
+            status, length = Status.OFF_DUTY, shortest_rest(rules, periods, now, min(needed, 60))
+            if length is None:
+                return None
+        periods.append((status, now, now + length))
+        now += length
+    return None
+
+
+def arrival(rules, periods, now, driving_minutes):
+    """When someone can have driven this long, with their rests. None if it takes too long to say."""
+    done = drive(rules, periods, now, driving_minutes)
+    return done and done[0]
