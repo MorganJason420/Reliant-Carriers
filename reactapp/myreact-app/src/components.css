@@ -949,6 +949,20 @@ p[role="status"]:empty {
 .invoice table { margin-top: 24px; }
 .invoice-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* AGENT */
+.suggestions { margin: 0; padding: 0; list-style: none; }
+.suggestion h2, .just-decided h2 { display: flex; align-items: center; gap: 12px; font-size: 17px; letter-spacing: 0; }
+.suggestion > .form-buttons { align-items: center; margin-top: 18px; }
+.trip-section .offer { margin-top: 12px; }
+.offer { padding: 12px 16px; border-left: 4px solid var(--orange); background-color: var(--paper); }
+.just-decided { border-left: 5px solid #2e7d32; }
+.just-decided .form-buttons { margin-top: 14px; }
+.agent-panel { border-left: 5px solid var(--orange); }
+.agent-panel .page-head { margin: 0 0 14px; }
+.agent-panel .page-head h2 { margin: 0; }
+.money-list details { margin-top: 8px; }
+.money-list summary { cursor: pointer; font-weight: 600; }
+
 /* REPORT */
 .report h1 { margin: 4px 0; font-size: 26px; }
 .trip-section.report h2 { margin: 30px 0 12px; font-size: 18px; letter-spacing: 0; }

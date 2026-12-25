@@ -10,6 +10,7 @@ function AdminSidebar({ user, unread, onLogout }) {
         <Sidebar user={user} unread={unread} badge="ADMIN PORTAL" onLogout={onLogout}>
             <div className="nav-section">
                 <small className="section-title">OPERATIONS</small>
+                <MenuLink to="/agent" icon="agent">Agent</MenuLink>
                 <MenuLink to="/trips" icon="trips">Trips</MenuLink>
                 <MenuLink to="/fleet" icon="truck">Fleet</MenuLink>
                 <MenuLink to="/drivers" icon="person">Drivers</MenuLink>

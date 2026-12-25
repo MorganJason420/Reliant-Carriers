@@ -48,6 +48,9 @@ export const setAccess = (id, isActive) => axios.patch(`${API_URL}/api/team/${id
 export const getTripMoney = (id) => axios.get(trip(id, 'money/'), withToken());
 export const setPrice = (id, price) => axios.patch(trip(id, 'money/'), price, withToken());
 export const makeInvoice = (id, details) => axios.post(trip(id, 'invoice/'), details, withToken());
+export const getAgent = () => axios.get(`${API_URL}/api/agent/`, withToken());
+export const getAgentHistory = (page) => axios.get(`${API_URL}/api/agent/?show=history&page=${page}`, withToken());
+export const decideSuggestion = (id, decision) => axios.post(`${API_URL}/api/agent/${encodeURIComponent(id)}/`, decision, withToken());
 export const getMoney = (days) => axios.get(`${API_URL}/api/money/?days=${days}`, withToken());
 export const getInvoices = (show, page) => axios.get(`${API_URL}/api/invoices/?show=${show}&page=${page}`, withToken());
 export const getInvoice = (id) => axios.get(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, withToken());

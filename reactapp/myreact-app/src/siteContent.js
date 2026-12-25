@@ -3,6 +3,23 @@ export const TRIAL_DAYS = 14;
 
 export const features = [
   {
+    slug: 'operations-agent', icon: 'agent', name: 'Operations Agent',
+    title: 'It finds the problem and prepares the fix. You decide.',
+    summary: 'Late trips, held trucks, old papers and missing invoices, each with a fix ready to approve.',
+    description: 'An operations agent for trucking companies. It finds late trips, held trucks, expired papers and missing invoices, and prepares a fix to approve.',
+    problem: 'Most software shows you a red light and leaves the work to you. Someone still has to notice it, look up the details and write the message.',
+    points: [
+      ['Messages, already written', 'For a late trip, a held truck or an unpaid invoice. Change the words if you like.'],
+      ['Another truck', 'If papers run out before a trip ends, it looks for a free truck with valid ones.'],
+      ['Invoices nobody made', 'It prepares the invoice for a completed trip, with the waiting fee.'],
+      ['Trips that lost money', 'It shows owners the loss, and the biggest cost behind it.'],
+      ['Nothing without you', 'Each fix waits until a person approves or dismisses it.'],
+      ['A record of decisions', 'See what was suggested, who decided, and when.'],
+    ],
+    steps: ['The agent checks your records.', 'It explains the problem and prepares a fix.', 'You approve, change or dismiss it.', 'The decision is saved.'],
+    note: 'The agent follows fixed rules, not AI. It does not send messages itself: they open in your own WhatsApp or email.',
+  },
+  {
     slug: 'trips', icon: 'trips', name: 'Trip management',
     title: 'Plan a trip once. Everyone sees the same one.',
     summary: 'Towns, times, truck, drivers, client and cargo in one record that the office and the cab share.',
@@ -224,7 +241,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
-  ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'An assistant that suggests, while people decide']],
+  ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

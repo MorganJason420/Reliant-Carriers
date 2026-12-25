@@ -5,6 +5,7 @@ import { dutyLabel, formatMinutes } from '../dutyTime';
 import { formatMoney, formatTime, greeting, placeName, roadProgress, tripTitle } from '../tripText';
 import { stepNames, stopNames } from '../stepText';
 import { useLive } from '../useLive';
+import { AgentPanel } from './AgentPage';
 import Expiry from './Expiry';
 import MapDashboard from './MapDashboard';
 import { TripCards } from './TripCard';
@@ -139,7 +140,7 @@ function Business({ business }) {
     );
 }
 
-function Overview({ overview, isOwner }) {
+function Overview({ overview, isOwner, onLogout }) {
     const { on_road: onRoad, starting_soon: startingSoon, papers, yard, counts, setup, business } = overview;
     return (
         <>
@@ -150,6 +151,7 @@ function Overview({ overview, isOwner }) {
                 <Odometer value={counts.ready} label="Trucks ready" />
                 <Odometer value={counts.papers} label="Papers to renew" isAlert={counts.papers > 0} />
             </section>
+            <AgentPanel onLogout={onLogout} />
             <PreTripCheck setup={setup} isOwner={isOwner} />
             <DispatchBoard trips={onRoad} total={counts.on_road} />
 
@@ -204,7 +206,7 @@ function AdminHomePage({ user, onLogout }) {
                 <Link className="profile-save button-link" to="/trips/new">Create a trip</Link>
             </header>
             <p role="status">{message}</p>
-            {overview && <Overview overview={overview} isOwner={user.role === 'owner'} />}
+            {overview && <Overview overview={overview} isOwner={user.role === 'owner'} onLogout={onLogout} />}
         </div>
     );
 }

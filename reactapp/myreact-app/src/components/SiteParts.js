@@ -117,6 +117,14 @@ const example = {
             <Columns items={[['Trip 1', 34.2], ['Trip 2', 33.1], ['Trip 3', 35.6], ['Trip 4', 32], ['Trip 5', 31.4]].map(([label, value]) => ({ label, value, text: String(value) }))} />
         </>
     ),
+    'operations-agent': (
+        <>
+            <p><strong>Truck held too long at the drop-off: Mombasa to Nairobi</strong></p>
+            <p>The free waiting time of 2h 0m ended 1h 30m ago, and the truck has not been released.</p>
+            <p className="offer">Hello Mary, our truck KDA 123A has been waiting since 09:00. Could you please help us get it released?</p>
+            <p><span className="chip completed">Approve</span> <span className="chip">Change</span> <span className="chip">Dismiss</span></p>
+        </>
+    ),
     profit: (
         <>
             <p className="big-number">KES 41,300 <small>profit on this trip</small></p>

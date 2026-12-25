@@ -28,6 +28,7 @@ import OfficeTripsPage from './components/OfficeTripsPage';
 import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
+import AgentPage from './components/AgentPage';
 import InvoicePage from './components/InvoicePage';
 import InvoicesPage from './components/InvoicesPage';
 import MoneyPage from './components/MoneyPage';
@@ -167,6 +168,7 @@ function App() {
               <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 
+              <Route path="/agent" element={isOffice(user) ? <AgentPage onLogout={handleLogout} /> : goHome} />
               <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices" element={user?.role === 'owner' ? <InvoicesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />

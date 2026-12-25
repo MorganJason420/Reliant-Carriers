@@ -51,7 +51,7 @@ function LandingPage() {
                 </div>
             </Section>
 
-            <Section eyebrow="What it does" title="Eight tools that work as one">
+            <Section eyebrow="What it does" title="Nine tools that work as one">
                 <FeatureCards />
             </Section>
 

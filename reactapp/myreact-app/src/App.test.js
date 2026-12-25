@@ -92,7 +92,7 @@ describe('everyone lands on the right page', () => {
     [null, '/trips', '/login'],
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
-    ...['/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/agent', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -1234,6 +1234,81 @@ describe('trip steps', () => {
   test('a missed step says so', async () => {
     open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
     expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
+  });
+});
+
+describe('operations agent', () => {
+  const URL = 'http://localhost:8000/api/agent/';
+  const late = {
+    id: 5, title: 'Past its drop-off time: Juja to Embu', reason: 'The drop-off was planned 4h 0m ago.', action: 'message', link: '/trips/3',
+    message: 'Hello Mary & all', offer: { contact: { name: 'Mary', phone: '+254 711 000 111', email: 'mary@example.com' } },
+    status: 'open', urgent: true, version: 'abc', created_at: '2026-02-05T08:00:00Z', decided_at: null, decided_by: null, result: '',
+  };
+  const swap = { ...late, id: 6, title: 'BAD should not take this trip', action: 'swap_truck', message: '', offer: { truck: { id: 2, from: 'BAD', to: 'B1' } }, version: 'def' };
+  const answer = (...lists) => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.includes('/api/agent/')
+      ? Promise.resolve({ data: { suggestions: lists.length > 1 ? lists.shift() : lists[0], total: 7, more: false } }) : others(url)));
+  };
+  const card = async (title) => within((await screen.findByRole('heading', { name: title })).closest('li'));
+  beforeEach(() => axios.post.mockReset());
+
+  test('a message can be changed, approved, and then opened to send', async () => {
+    answer([late, swap], [swap]);
+    openAs('dispatcher', '/agent');
+    const box = await screen.findByLabelText('Message, which you can change');
+    expect(box).toHaveValue('Hello Mary & all');
+    fireEvent.change(box, { target: { value: 'New words & more' } });
+    axios.post.mockResolvedValue({ data: { ...late, message: 'New words & more', status: 'approved', result: 'The message was approved, to be sent by a person.' } });
+    clickButton('Approve this message');
+    expect(await screen.findByText('It is not sent yet.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${URL}5/`, { decision: 'approve', version: 'abc', message: 'New words & more' }]);
+    expect(screen.getByRole('link', { name: 'Open in WhatsApp' })).toHaveAttribute('href', 'https://wa.me/254711000111?text=New%20words%20%26%20more');
+    expect(screen.getByRole('link', { name: 'Open in email' }).getAttribute('href')).toMatch(/^mailto:mary%40example\.com\?subject=.*&body=New%20words%20%26%20more$/);
+    await waitFor(() => expect(screen.queryByLabelText('Message, which you can change')).toBeNull());
+  });
+
+  test('an empty message cannot be approved', async () => {
+    answer([late]);
+    openAs('owner', '/agent');
+    fireEvent.change(await screen.findByLabelText('Message, which you can change'), { target: { value: ' ' } });
+    expect(screen.getByRole('button', { name: 'Approve this message' })).toBeDisabled();
+  });
+
+  test('shows exactly what will change, and why it was refused', async () => {
+    answer([swap]);
+    openAs('owner', '/agent');
+    const one = await card(/BAD should not take/);
+    expect(one.getByText('B1')).toBeInTheDocument();
+    axios.post.mockRejectedValueOnce({ response: { status: 400, data: { detail: 'This suggestion has changed.' } } });
+    fireEvent.click(one.getByRole('button', { name: 'Approve: change the truck' }));
+    expect(await screen.findByText('This suggestion has changed.')).toBeInTheDocument();
+    expect(screen.queryByText(/was changed from/)).toBeNull();
+  });
+
+  test('one can be dismissed', async () => {
+    answer([swap], []);
+    openAs('owner', '/agent');
+    axios.post.mockResolvedValue({ data: { ...swap, status: 'dismissed' } });
+    fireEvent.click((await card(/BAD should not take/)).getByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByText(/will not be suggested again/)).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][1]).toEqual({ decision: 'dismiss', version: 'def' });
+  });
+
+  test('the history says who decided what', async () => {
+    answer([{ ...swap, status: 'approved', decided_by: 'Asha Test', decided_at: '2026-02-05T09:00:00Z', result: 'The truck was changed from BAD to B1.' }]);
+    openAs('owner', '/agent');
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    expect(await screen.findByText(/The truck was changed from BAD to B1\. \| Approved by Asha Test/)).toBeInTheDocument();
+    expect(axios.get.mock.calls.some(([url]) => url === `${URL}?show=history&page=1`)).toBe(true);
+  });
+
+  test('the control room shows the most urgent ones', async () => {
+    answer([late, swap]);
+    openAs('dispatcher', ADMIN_HOME);
+    expect(await screen.findByText('OPERATIONS AGENT (7 TO DECIDE)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'See what it prepared' }));
+    await expectPath('/agent');
   });
 });
 
