@@ -1,3 +1,4 @@
+import { minutesLeft } from './restPlan';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
 import App from './App';
@@ -1314,6 +1315,102 @@ describe('the road on the map', () => {
     await act(async () => move({ coords: { latitude: 3, longitude: 37 } }));
     expect(screen.getByText(/from this road, so the next stops are not shown/)).toBeInTheDocument();
     expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  describe('the rest planner', () => {
+    const plan = {
+      now: new Date().toISOString(), driver: 'Asha', co_driver: null, status: 'driving', since: '2026-02-05T09:00:00Z', can_choose: true,
+      reasons: [['fresh', 'Still feels fresh'], ['co_driver', 'The co-driver takes over'], ['no_place', 'No safe place to stop']],
+      spare_minutes: 15, choice: null, country: 'Kenya', drop_off_time: '2099-01-01T00:00:00Z', rules: 'Kenya', left_minutes: 135,
+      limit: 'Driving before a 1-hour rest', options: [{ rest_minutes: 60, driving_minutes: 240 }], arrival: '2098-01-01T00:00:00Z', at: 195, speed: 60,
+    };
+    const rests = { unit: 'km', stops: [stop(1, 'fuel', 200), stop(2, 'rest', 240), stop(3, 'parking', 300), stop(4, 'fuel', 310), stop(5, 'rest', 500)] };
+    const openPlan = (changes = {}, options = {}) => {
+      axios.post.mockReset();
+      open(() => Promise.resolve({ data: road }), {
+        stops: rests, more: (url) => url.endsWith('/3/rest/') && Promise.resolve({ data: { ...plan, now: new Date().toISOString(), ...changes } }), ...options,
+      });
+    };
+    const saveAs = (choice, changes = {}) => {
+      axios.post.mockResolvedValue({ data: {} });
+      const before = axios.get.getMockImplementation();
+      axios.get.mockImplementation((url) => (url.endsWith('/3/rest/') ? Promise.resolve({ data: { ...plan, now: new Date().toISOString(), ...changes, choice } }) : before(url)));
+    };
+    const planner = async () => (await screen.findByRole('heading', { name: 'REST PLANNER' })).parentElement;
+
+    test('names the last good place within the hours, and places to stop sooner', async () => {
+      openPlan();
+      // 2 hours at 60 km an hour from km 195 reaches km 315: the parking at 300, not the fuel after it
+      expect(await screen.findByRole('heading', { name: 'Last good place to rest within these hours' })).toBeInTheDocument();
+      expect((await planner()).querySelector('.stop-row')).toHaveTextContent('105 kmparking 3');
+      expect(await planner()).toHaveTextContent('A rest of 1h 0m gives 4h 0m of driving.');
+      expect(screen.getByRole('button', { name: 'I will rest at rest 2' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      saveAs({ choice: 'rest', reason: '', stop_name: 'parking 3', driving_left_minutes: 135 });
+      clickButton('I will rest there');
+      expect(await screen.findByText('Saved. Press Off duty when you have stopped.')).toBeInTheDocument();
+      expect(axios.post.mock.calls[0][0]).toBe('http://localhost:8000/api/trips/3/rest/');
+      expect(axios.post.mock.calls[0][1]).toMatchObject({ choice: 'rest', stop_name: 'parking 3' });
+    });
+
+    test('a fresh driver within the hours may go on', async () => {
+      openPlan();
+      fireEvent.click(await screen.findByRole('button', { name: 'I will keep driving' }));
+      expect(screen.queryByRole('button', { name: 'The co-driver takes over' })).toBeNull(); // there is none
+      saveAs({ choice: 'keep', reason: 'fresh', stop_name: '', driving_left_minutes: 135 });
+      clickButton('Still feels fresh');
+      expect(await screen.findByText(/That is fine, you are within your hours/)).toBeInTheDocument();
+    });
+
+    test('past the hours it is loud, blocks nothing and never says it is fine', async () => {
+      navigator.vibrate = jest.fn();
+      openPlan({ left_minutes: 0, choice: { choice: 'keep', reason: 'fresh', stop_name: '', driving_left_minutes: 100 } });
+      expect(await screen.findByRole('alert')).toHaveTextContent('Your driving time is over'); // again, though they chose earlier
+      expect(navigator.vibrate).toHaveBeenCalledTimes(1);
+      clickButton('I will keep driving');
+      saveAs({ choice: 'keep', reason: 'fresh', stop_name: '', driving_left_minutes: 0 }, { left_minutes: 0 });
+      clickButton('Still feels fresh');
+      expect(await screen.findByText(/Feeling fresh does not change the limit, and we cannot call this safe or legal/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull()); // said once, not all day
+      expect(screen.queryByText(/That is fine/)).toBeNull();
+    });
+
+    test('a tired driver can stop with hours left, also without a signal', async () => {
+      openPlan();
+      const tired = await screen.findByRole('button', { name: 'I am tired now' });
+      axios.post.mockRejectedValue(new Error('Network Error'));
+      fireEvent.click(tired);
+      expect(await screen.findByText(/No delivery is worth more than you/)).toBeInTheDocument();
+      expect(await screen.findByText(/Your choice is kept on your phone/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Nearest places to stop' })).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem('outbox'))[0]).toMatchObject({ type: 'rest', tripId: 3, data: { choice: 'tired' } });
+    });
+
+    test.each([
+      ['the drop-off is near', { at: 1100 }, /drop-off is within reach/],
+      ['no place is near enough', { at: 320 }, /The next one, rest 5, is 180 km away, which is too far/],
+      ['the truck is not on its road', { at: null }, /do not know where the truck is/],
+      ['the country is unknown', { left_minutes: null, rules: null, limit: null, options: [], country: 'Uganda' }, /do not have the driving rules for Uganda/],
+      ['they are resting', { status: 'off_duty', options: [{ rest_minutes: 20, driving_minutes: 240 }] }, /Another 0h 20m gives 4h 0m of driving|Another 20m gives 4h 0m of driving/],
+      ['the rests make them late', { arrival: '2099-01-02T00:00:00Z' }, /Do not make it up by skipping rest/],
+    ])('says what to do when %s', async (_, changes, words) => {
+      openPlan(changes);
+      await waitFor(async () => expect(await planner()).toHaveTextContent(words));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    test('the office sees the choice but cannot make it', async () => {
+      openPlan({ can_choose: false, left_minutes: 0, choice: { choice: 'keep', reason: 'no_place', reason_name: 'No safe place to stop', stop_name: '', made_at: '2026-02-05T09:00:00Z', driving_left_minutes: 0 } }, { role: 'dispatcher' });
+      expect(await screen.findByText(/Asha keeps driving: no safe place to stop/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'I am tired now' })).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    test('driving since the last answer counts, even without a signal', () => {
+      const old = { now: '2026-02-05T09:00:00Z', left_minutes: 60 };
+      const later = new Date('2026-02-05T09:45:00Z').getTime();
+      expect([minutesLeft(old, 'driving', later), minutesLeft(old, 'off_duty', later), minutesLeft(old, 'driving', later + 1e7)]).toEqual([15, 60, 0]);
+    });
   });
 
   test('no fuel left on the way says so', async () => {

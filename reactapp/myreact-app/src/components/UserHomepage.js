@@ -127,9 +127,9 @@ function UserHomePage({ user, onLogout }) {
             {cab?.has_profile && (
                 <>
                     <Cluster cab={cab} isOld={Boolean(message)} onChanged={reload} onLogout={onLogout} />
+                    {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} duty={cab.duty?.status} onLogout={onLogout} />}
                     {cab.trip && <TripSteps key={cab.trip.id} tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
                     {cab.trip && <BorderPapers key={`border-${cab.trip.id}`} isShort tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
-                    {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} onLogout={onLogout} />}
                     {cab.trip ? <CurrentTrip trip={cab.trip} /> : (
                         <section className="trip-section">
                             <h2>NEXT TRIP</h2>

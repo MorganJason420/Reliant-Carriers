@@ -38,6 +38,8 @@ export const saveStep = (id, step) => axios.post(`${API_URL}/api/trips/${encodeU
 const trip = (id, path) => `${API_URL}/api/trips/${encodeURIComponent(id)}/${path}`;
 export const getRoute = (id) => axios.get(trip(id, 'route/'), withToken());
 export const getStops = (id) => axios.get(trip(id, 'stops/'), withToken());
+export const getRest = (id) => axios.get(trip(id, 'rest/'), withToken());
+export const saveRest = (id, choice) => axios.post(trip(id, 'rest/'), choice, notForever());
 export const getMapSettings = () => axios.get(`${API_URL}/api/map/`, withToken());
 export const getStopsInView = (view) => axios.get(`${API_URL}/api/map/stops/?${new URLSearchParams(view)}`, withToken());
 export const findMapTowns = (typed) => axios.get(`${API_URL}/api/map/towns/?q=${encodeURIComponent(typed)}`, withToken());

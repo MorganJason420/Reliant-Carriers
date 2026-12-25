@@ -5,6 +5,7 @@ import { useLive } from '../useLive';
 import { useSaved } from '../useSaved';
 import { roadColours } from './mapLayers';
 import NextStops, { useMyPosition } from './NextStops';
+import RestPlanner from './RestPlanner';
 import RoadMap from './RoadMap';
 
 const amount = ({ value, unit }) => `${value.toLocaleString()} ${unit}`;
@@ -21,19 +22,24 @@ export function useTripRoad(trip, onLogout) {
     return { road, message, places: places?.stops ? places : none };
 }
 
-// Only the next fuel and rest, for the driver's home page
-export function TripStops({ trip, onLogout }) {
+// The rest planner and the next fuel, for the driver's home page
+export function TripStops({ trip, duty, onLogout }) {
     const { road, places } = useTripRoad(trip, onLogout);
     const position = useMyPosition();
-    if (!road?.points?.length) return null;
+    const hasRoad = road?.points?.length > 0;
     return (
-        <section className="trip-section">
-            <div className="record-title">
-                <h2>FUEL AND REST AHEAD</h2>
-                <Link className="plain-button button-link" to="/map">Open the map</Link>
-            </div>
-            <NextStops road={road} places={places} position={position} isDriver />
-        </section>
+        <>
+            {trip.status === 'in_progress' && <RestPlanner trip={trip} duty={duty} road={hasRoad ? road : null} places={places} position={position} onLogout={onLogout} />}
+            {hasRoad && (
+                <section className="trip-section">
+                    <div className="record-title">
+                        <h2>FUEL AND REST AHEAD</h2>
+                        <Link className="plain-button button-link" to="/map">Open the map</Link>
+                    </div>
+                    <NextStops road={road} places={places} position={position} isDriver />
+                </section>
+            )}
+        </>
     );
 }
 
@@ -54,26 +60,29 @@ function TripMap({ trip, isDriver = false, isFull = false, onLogout }) {
     const trucks = useMemo(() => (isOnTheWay ? [{ id: trip.id, name: '', ...toPlace(road.points[road.done]) }] : []), [isOnTheWay, road, trip.id]);
 
     return (
-        <section className="trip-section map-section">
-            <RoadMap
-                roads={roads} ends={ends} trucks={position.me ? [] : trucks} stops={places.stops} me={isDriver ? position.me : null} target={target} isFull={isFull}
-                boundsKey={`${trip.id}-${points.length}`} bounds={hasRoad ? points.map(toPlace) : ends}
-            />
-            {hasRoad && (
-                <ul className="map-key">
-                    {road.done > 0 && <li><span className="line" style={{ backgroundColor: roadColours.done }} />Road behind the truck</li>}
-                    {road.done !== points.length - 1 && <li><span className="line" style={{ backgroundColor: roadColours.ahead }} />{road.done > 0 ? 'Road ahead' : 'Road route'}</li>}
-                    <li><strong>{amount(road.distance)}</strong>&nbsp;by road{road.has_ferry && ', with a ferry'}{isOnTheWay && `, about ${amount(road.left)} left`}</li>
-                </ul>
-            )}
-            {hasRoad && road.done !== points.length - 1 && <NextStops road={road} places={places} position={position} isDriver={isDriver} onShow={setTarget} />}
-            <p className="trip-note">
-                {!road && !hasFailed && 'Finding the road...'}
-                {hasRoad && 'The shortest way along main roads, drawn simply, so close by it does not follow every street. It does not know closed roads, or height and weight limits.'}
-                {!hasRoad && road && 'We found no road between these places, so the dashed line only joins pickup and drop-off.'}
-                {hasFailed && 'We could not load the road, so the dashed line only joins pickup and drop-off.'}
-            </p>
-        </section>
+        <>
+            <section className="trip-section map-section">
+                <RoadMap
+                    roads={roads} ends={ends} trucks={position.me ? [] : trucks} stops={places.stops} me={isDriver ? position.me : null} target={target} isFull={isFull}
+                    boundsKey={`${trip.id}-${points.length}`} bounds={hasRoad ? points.map(toPlace) : ends}
+                />
+                {hasRoad && (
+                    <ul className="map-key">
+                        {road.done > 0 && <li><span className="line" style={{ backgroundColor: roadColours.done }} />Road behind the truck</li>}
+                        {road.done !== points.length - 1 && <li><span className="line" style={{ backgroundColor: roadColours.ahead }} />{road.done > 0 ? 'Road ahead' : 'Road route'}</li>}
+                        <li><strong>{amount(road.distance)}</strong>&nbsp;by road{road.has_ferry && ', with a ferry'}{isOnTheWay && `, about ${amount(road.left)} left`}</li>
+                    </ul>
+                )}
+                {hasRoad && road.done !== points.length - 1 && <NextStops road={road} places={places} position={position} isDriver={isDriver} onShow={setTarget} />}
+                <p className="trip-note">
+                    {!road && !hasFailed && 'Finding the road...'}
+                    {hasRoad && 'The shortest way along main roads, drawn simply, so close by it does not follow every street. It does not know closed roads, or height and weight limits.'}
+                    {!hasRoad && road && 'We found no road between these places, so the dashed line only joins pickup and drop-off.'}
+                    {hasFailed && 'We could not load the road, so the dashed line only joins pickup and drop-off.'}
+                </p>
+            </section>
+            {trip.status === 'in_progress' && <RestPlanner trip={trip} road={hasRoad ? road : null} places={places} position={position} onShow={setTarget} onLogout={onLogout} />}
+        </>
     );
 }
 

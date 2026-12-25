@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { placeOn, whatIsAhead } from '../nextStops';
 import { kindNames, stopName } from './StopCard';
 
-const inUnits = (value, unit) => `${value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString()} ${unit}`;
+export const inUnits = (value, unit) => `${value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString()} ${unit}`;
 
 // The phone's own position while a page is open. It stays on the phone.
 export function useMyPosition() {
@@ -29,6 +29,15 @@ export function useMyPosition() {
     return { me, isOn, problem, start: () => setIsOn(true) };
 }
 
+export function StopRow({ stop, unit, onShow }) {
+    return (
+        <button type="button" className="stop-row" onClick={() => onShow?.(stop)} disabled={!onShow}>
+            <strong>{inUnits(stop.ahead, unit)}</strong>
+            <span>{stopName(stop)}<small>{[stop.name && kindNames[stop.kind], stop.trucks && 'for trucks', stop.always_open && '24 hours'].filter(Boolean).join(', ')}</small></span>
+        </button>
+    );
+}
+
 // How far it is to the next fuel and rest, from the phone's position or the last record of the trip
 function NextStops({ road, places, position, isDriver = false, onShow }) {
     const { me, isOn, problem, start } = position;
@@ -46,12 +55,7 @@ function NextStops({ road, places, position, isDriver = false, onShow }) {
         navigator.vibrate?.([300, 100, 300]);
     }, [nearId]);
 
-    const row = (stop) => (
-        <button type="button" className="stop-row" onClick={() => onShow?.(stop)} disabled={!onShow}>
-            <strong>{inUnits(stop.ahead, unit)}</strong>
-            <span>{stopName(stop)}<small>{[stop.name && kindNames[stop.kind], stop.trucks && 'for trucks', stop.always_open && '24 hours'].filter(Boolean).join(', ')}</small></span>
-        </button>
-    );
+    const row = (stop) => <StopRow stop={stop} unit={unit} onShow={onShow} />;
 
     return (
         <div className="next-stops">
