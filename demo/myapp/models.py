@@ -26,6 +26,7 @@ class Company(models.Model):
     )
     # Made for a visitor trying the app, and deleted with everything in it once it has ended (see trials.py)
     is_demo = models.BooleanField("demo", default=False, editable=False)
+    emergency_phone = models.CharField(max_length=20, blank=True, help_text="The number drivers see on their SOS page")
 
     class Meta:
         verbose_name_plural = "companies"
@@ -410,6 +411,46 @@ class StopRating(models.Model):
 
     def __str__(self):
         return f"Trip {self.trip_id}: {self.get_stop_display()}"
+
+
+class SosAlert(PlacedRecord):
+    """
+    A driver asked for help. The location is where they were when they pressed, and last_location is the newest one.
+    It stays open until the office closes it, even if the driver says they are safe, because someone may be forcing them.
+    """
+    class Kind(models.TextChoices):
+        DANGER = 'danger', 'In danger, or being robbed'
+        ACCIDENT = 'accident', 'Accident'
+        MEDICAL = 'medical', 'Someone is hurt or ill'
+        BREAKDOWN = 'breakdown', 'Breakdown'
+        OTHER = 'other', 'Something else'
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='sos_alerts')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='sos_alerts')
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='sos_alerts')
+    kind = models.CharField(max_length=20, choices=Kind.choices, blank=True, help_text="Empty until they say")
+    note = models.CharField(max_length=300, blank=True)
+    raised_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    phone_key = models.CharField(max_length=40, blank=True, editable=False)
+    last_location = models.PointField(srid=4326, null=True, blank=True)
+    last_place = models.CharField(max_length=200, blank=True)
+    located_at = models.DateTimeField(null=True, blank=True)
+    safe_at = models.DateTimeField(null=True, blank=True, help_text="When the driver said they are safe")
+    taken_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    taken_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    closed_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(max_length=500, blank=True, help_text="How it ended, written by the office")
+
+    class Meta:
+        ordering = ['-raised_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['user'], condition=models.Q(closed_at=None), name='one_open_sos_each'),
+        ]
+
+    def __str__(self):
+        return f"SOS {self.id}, {self.user}"
 
 
 class BorderCrossing(PlacedRecord):

@@ -21,11 +21,19 @@ from .permissions import InCompanyAnytime
 from .places import nearest_place
 from .rest import needs_rest
 from .serializers import ExpiryField
+from .sos import name_of
 from .steps import stage
 from .views import trips_for
 
 SHOWN = 30
 BORDER_SOON = timedelta(days=3)
+
+
+def calls_for_help(user):
+    for alert in user.membership.company.sos_alerts.filter(closed_at=None).select_related('user'):
+        yield f'sos:{alert.id}', {
+            'kind': 'sos', 'name': name_of(alert.user), 'place': alert.last_place or alert.place, 'time': alert.raised_at, 'link': '/sos',
+        }
 
 
 def late_trips(user, now):
@@ -108,7 +116,7 @@ def needs_attention(user):
     now = timezone.now()
     found = {**dict(resting(user, now)), **dict(offers(user, now)), **dict(late_trips(user, now)), **dict(border_papers(user, now))}
     if user.membership.is_office:
-        found = {**dict(held_or_delivered(user, now)), **found}
+        found = {**dict(calls_for_help(user)), **dict(held_or_delivered(user, now)), **found}
         found.update(
             (f'load_request:{one.id}', {
                 'kind': 'load_request', 'name': one.company_name, 'pickup': one.pickup_name, 'drop_off': one.drop_off_name,

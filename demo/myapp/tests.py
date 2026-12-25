@@ -30,10 +30,11 @@ from rest_framework.test import APITestCase
 
 from .border_rules import SOURCES, papers_for
 from .borders import fewest_borders, suggest_route
+from .emergency import NUMBERS
 from .eta import expect
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
-    RestChoice, StopRating, TripOffer,
+    RestChoice, SosAlert, StopRating, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
     Notification, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
@@ -1805,6 +1806,159 @@ class ArrivalTests(LoggedInTestCase):
         Trips.objects.filter(id=self.trip.id).update(drop_off_time=self.at(-0.5))
         self.client.get('/api/agent/')
         self.assertIn('We now expect it around', Suggestion.objects.get(key__startswith='late_finish', status='open').message)
+
+
+class SosTests(LoggedInTestCase):
+    def setUp(self):
+        cache.clear()
+        self.kenya, self.uganda, self.now = make_country(), make_country('UG', 'Uganda', 'UGX'), timezone.now()
+        make_town(self.kenya, 'Nairobi', -1.29, 36.82), make_town(self.kenya, 'Voi', -3.39, 38.57), make_town(self.uganda, 'Kampala', 0.32, 32.58)
+        self.me, self.partner = make_driver('me'), make_driver('partner')
+        Driver.objects.filter(id=self.me.id).update(phone='+254700111222')
+        self.boss, self.office = make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.trip = make_trip(
+            self.me, co_driver=self.partner, status='in_progress', vehicle=make_vehicle(self.kenya), drop_off_location=Point(32.58, 0.32),
+            pickup_time=self.now - timedelta(hours=3), drop_off_time=self.now + timedelta(hours=30))
+        Cargo.objects.create(trip=self.trip, description='Tea chests', quantity=40)
+        self.log_in(self.me.user)
+
+    def press(self, code=200, **data):
+        response = self.client.post('/api/sos/', data, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def desk(self, user=None):
+        self.log_in(user or self.boss)
+        response = self.client.get('/api/office/sos/')
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def answer(self, alert, code=200, **data):
+        response = self.client.post(f'/api/office/sos/{alert}/', data, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def test_the_office_gets_everything_it_needs(self):
+        self.press(lat=-3.39, lng=38.57)
+        for user in (self.boss, self.office):
+            alert, = self.desk(user)['open']
+            self.assertEqual((alert['name'], alert['phone'], alert['partner']['name'], alert['cargo']), ('Asha Test', '+254700111222', 'Asha Test', ['Tea chests']))
+            self.assertEqual((alert['where']['place'], alert['where']['is_from_alert'], alert['trip']), ('Voi', True, self.trip.id))
+            self.assertIn('KDA 123A', alert['words'])
+            self.assertIn('near Voi, -3.39000, 38.57000', alert['words'])
+            bell = self.client.get('/api/notifications/').data['items'][0]
+            self.assertEqual((bell['kind'], bell['name'], bell['link']), ('sos', 'Asha Test', '/sos'))
+        self.log_in(self.partner.user)
+        self.assertNotIn('sos', [item['kind'] for item in self.client.get('/api/notifications/').data['items']])
+
+    def test_from_pressing_to_closing(self):
+        alert = self.press()['alert']
+        self.assertIsNone(alert['taken_by'])
+        url = f"/api/sos/{alert['id']}/"
+        self.client.post(url, {'kind': 'danger', 'note': 'Two men'})
+        self.client.post(url, {'is_safe': True})
+        shown, = self.desk()['open']  # saying "safe" never closes it
+        self.assertEqual((shown['kind'], shown['note'], shown['safe_at'] is not None), ('In danger, or being robbed', 'Two men', True))
+        self.answer(alert['id'], action='take')
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get('/api/sos/').data['alert']['taken_by'], 'boss')
+        self.assertIsNone(self.press()['alert']['safe_at'])  # pressed again: still the same alert, and not safe
+        self.assertEqual(SosAlert.objects.count(), 1)
+        self.log_in(self.office)
+        self.answer(alert['id'], 400, action='close')  # how did it end?
+        desk = self.answer(alert['id'], action='close', outcome='Police came')
+        self.assertEqual((desk['open'], desk['past'][0]['outcome'], desk['past'][0]['closed_by']), ([], 'Police came', 'office'))
+        self.answer(alert['id'], 400, action='take')
+        self.log_in(self.me.user)
+        self.assertIsNone(self.client.get('/api/sos/').data['alert'])
+        self.assertEqual(self.client.post(url, {'note': 'x'}).status_code, 400)
+        self.assertNotEqual(self.press()['alert']['id'], alert['id'])
+
+    def test_a_late_alert_is_sent_once_and_says_so(self):
+        self.press(phone_key='a', seconds_ago=3600)
+        self.press(phone_key='a', seconds_ago=3660)
+        alert = SosAlert.objects.get()
+        self.assertIsNotNone(alert.sent_at)
+        self.assertAlmostEqual((self.now - alert.raised_at).total_seconds(), 3600, delta=30)
+        self.desk()
+        self.answer(alert.id, action='close', outcome='Fine')
+        self.log_in(self.me.user)
+        self.assertIsNone(self.press(phone_key='a', seconds_ago=3700)['alert'])  # the phone repeats an old one
+
+    def test_nothing_strange_stops_an_alert(self):
+        for data in ({'lat': 900, 'lng': 1}, {'lat': 1}, {'seconds_ago': -5}, {'phone_key': 'x' * 99}, {'seconds_ago': 'nan'}):
+            SosAlert.objects.all().delete()
+            self.assertIsNotNone(self.press(**data)['alert'])
+
+    def test_it_works_without_a_trip_a_profile_or_a_paid_plan(self):
+        self.trip.delete()
+        Company.objects.update(trial_ends_at=self.now - timedelta(days=1))
+        self.assertIsNotNone(self.press()['alert'])
+        self.log_in(make_member('new', 'driver'))
+        self.press()
+        desk = self.desk()
+        self.assertEqual([one['where'] for one in desk['open']], [None, None])
+        self.assertIn('new', [one['name'] for one in desk['open']])
+        self.answer(desk['open'][0]['id'], action='take')
+
+    def test_the_place_follows_and_never_goes_back(self):
+        TripStep.objects.create(trip=self.trip, driver=self.me, kind='left_pickup', happened_at=self.now - timedelta(hours=2), location=Point(36.82, -1.29))
+        alert = self.press()['alert']
+        where = self.desk()['open'][0]['where']
+        self.assertEqual((where['place'], where['is_from_alert']), ('Nairobi', False))  # the last trip record
+        self.log_in(self.me.user)
+        self.client.post(f"/api/sos/{alert['id']}/", {'lat': -3.39, 'lng': 38.57})
+        self.press(lat=-1.29, lng=36.82, seconds_ago=600)  # an old press that arrives now
+        self.assertEqual(self.desk()['open'][0]['where']['place'], 'Voi')
+        self.assertIsNone(SosAlert.objects.get().location)
+
+    def test_the_numbers_to_call(self):
+        def codes():
+            return [one['code'] for one in self.client.get('/api/sos/').data['numbers']]
+        self.assertEqual(set(codes()), {'KE', 'UG'})
+        kenya = next(one for one in self.client.get('/api/sos/').data['numbers'] if one['code'] == 'KE')
+        self.assertEqual((kenya['police'], kenya['ambulance']), ('999', '999'))
+        self.assertEqual(self.press(lat=0.32, lng=32.58)['numbers'][0]['code'], 'UG')  # where they are comes first
+        self.trip.delete()
+        SosAlert.objects.all().delete()
+        self.assertEqual(self.client.get('/api/sos/').data['numbers'], [])
+        Company.objects.update(country=self.kenya)
+        self.assertEqual(codes(), ['KE'])
+        for code, pair in NUMBERS.items():
+            with self.subTest(code=code):
+                self.assertEqual((len(code), len(pair)), (2, 2))
+                self.assertTrue(any(pair))
+                self.assertTrue(all(number is None or re.fullmatch(r'\d{2,5}', number) for number in pair))
+
+    def test_who_may_do_what(self):
+        alert = self.press()['alert']['id']
+        self.assertEqual(self.client.get('/api/office/sos/').status_code, 403)
+        self.answer(alert, 403, action='take')
+        self.log_in(self.partner.user)
+        self.assertEqual(self.client.post(f'/api/sos/{alert}/', {'note': 'x'}).status_code, 404)
+        self.log_in(self.boss)
+        self.press(403)
+        self.log_in(make_member('rival', company=make_company('Rival')))
+        self.assertEqual(self.client.get('/api/office/sos/').data['open'], [])
+        self.answer(alert, 404, action='close', outcome='x')
+        self.assertEqual(self.client_class().post('/api/sos/', {}).status_code, 401)
+
+    def test_the_office_phone_number(self):
+        self.log_in(self.office)
+        url = '/api/office/sos/phone/'
+        for phone in ('0711000111', '+abc', '+1'):
+            self.assertEqual(self.client.post(url, {'phone': phone}).status_code, 400)
+        self.assertEqual(self.client.post(url, {'phone': '+254 711 000 111'}).data['phone'], '+254 711 000 111')
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get('/api/sos/').data['office_phone'], '+254 711 000 111')
+        self.assertEqual(self.client.post(url, {'phone': ''}).status_code, 403)
+
+    def test_clients_get_no_time_and_no_reason(self):
+        TripStep.objects.create(trip=self.trip, driver=self.me, kind='left_pickup', happened_at=self.now, location=Point(36.82, -1.29))
+        self.assertEqual(expect(self.trip, self.now)['state'], 'on_way')
+        self.press()
+        self.assertEqual(expect(self.trip, self.now), {'state': 'unknown'})
 
 
 class BorderRuleTests(SimpleTestCase):

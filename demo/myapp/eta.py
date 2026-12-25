@@ -122,6 +122,8 @@ def expect(trip, now):
     arrived = next((step for step in trip.steps.all() if step.kind == Kind.ARRIVED_DROP_OFF), None)
     if arrived:
         return {'state': 'arrived', 'at': arrived.happened_at}
+    if trip.sos_alerts.filter(closed_at=None).exists():
+        return {'state': 'unknown'}  # the driver needs help. The office decides what the client hears.
     found = work_out(trip, now)
     if not found:
         return {'state': 'unknown'}

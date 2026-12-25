@@ -49,6 +49,11 @@ class IsOffice(InCompany):
         return super().has_permission(request, view) and request.user.membership.is_office
 
 
+class IsOfficeAnytime(IsOffice):
+    """Helping a driver in an emergency must always work."""
+    works_after_trial = True
+
+
 class NotInDemo(BasePermission):
     """
     For what a demo visitor may look at but not use: accounts, invites, and official registers.
