@@ -4,6 +4,7 @@ import '../components.css';
 import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getUnits, saveRecord } from '../api';
 import { statuses } from '../tripText';
 import FormBox from './FormBox';
+import LoadMatcher from './LoadMatcher';
 import TownPicker from './TownPicker';
 
 // Django stores UTC. The date box shows and gives the time where this computer is.
@@ -136,6 +137,14 @@ function TripForm({ trip, request, choices, units, onLogout }) {
         id: `trip-${name}`, error: errors[name], initial: towns[name],
         onChoose: (chosen) => setTowns((old) => ({ ...old, [name]: chosen })),
     });
+    // What the matcher needs to know. null until there is enough to go on.
+    const weight = cargo.reduce((total, item) => total + (Number(item.weight_kg) || 0), 0);
+    const hasPlaces = ['pickup_town', 'drop_off_town'].every((name) => towns[name] || (trip && towns[name] === undefined));
+    const load = hasPlaces && form.pickup_time ? {
+        ...(towns.pickup_town && { pickup: towns.pickup_town.id }), ...(towns.drop_off_town && { drop_off: towns.drop_off_town.id }),
+        start: toUtc(form.pickup_time), ...(form.drop_off_time && { end: toUtc(form.drop_off_time) }),
+        ...(weight > 0 && { weight }), ...(trip && { trip: trip.id }),
+    } : null;
     // Someone whose access was removed stays on the trips they already have
     const drivers = (name) => choices.drivers
         .filter((driver) => driver.can_drive || driver.id === trip?.[name])
@@ -159,6 +168,13 @@ function TripForm({ trip, request, choices, units, onLogout }) {
 
             <section className="trip-section">
                 <h2>TRUCK AND PEOPLE</h2>
+                <LoadMatcher
+                    load={load} startNow={Boolean(request)} chosen={{ driver: Number(form.driver), vehicle: Number(form.vehicle) }} onLogout={onLogout}
+                    onChoose={({ driver, truck, arrival }) => setForm((old) => ({
+                        ...old, driver: driver.id, vehicle: truck.id, co_driver: Number(old.co_driver) === driver.id ? '' : old.co_driver,
+                        drop_off_time: old.drop_off_time || toBox(arrival),
+                    }))}
+                />
                 <div className="profile-form fuel-form">
                     <FormBox label="Driver" type="select" options={drivers('driver')} required {...box('driver')} />
                     <FormBox label="Co-driver" type="select" options={drivers('co_driver')} optionalLabel="No co-driver" {...box('co_driver')} />
