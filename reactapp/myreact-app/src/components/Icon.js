@@ -11,6 +11,7 @@ const shapes = {
     pen: 'M4 20l1-4L16 5l3 3L8 19zM4 20h16M14 7l3 3',
     agent: 'M5 8h14v11H5zM12 8V4M9 12.5v1.5M15 12.5v1.5M9 19v2M15 19v2M2 12v3M22 12v3',
     border: 'M5 21V5M5 7h15v4H5M9 7l-2 4M14 7l-2 4M19 7l-2 4M3 21h5M11 16h9M17 13l3 3-3 3',
+    sos: 'M12 3l10 18H2zM12 10v5M12 18v.5',
     back: 'M20 7H8a4 4 0 0 0 0 8h12M16 3l4 4-4 4M16 11l4 4-4 4',
     inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5',
     money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 9v.5M17.5 14.5v.5',

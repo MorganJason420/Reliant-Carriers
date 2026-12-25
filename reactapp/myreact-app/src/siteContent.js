@@ -105,6 +105,23 @@ export const features = [
     note: 'Without a signal, a step is kept on the phone and sent later, and the report says so. If a step is missed, the report says so and never guesses.',
   },
   {
+    slug: 'driver-sos', icon: 'sos', name: 'SOS button for drivers',
+    title: 'Help for a driver in danger, with one button',
+    summary: 'A driver holds one button, and everyone in the office sees who, where and which truck.',
+    description: 'An SOS button for truck drivers: alert the office with place, truck and cargo, and see local police and ambulance numbers, even without a signal.',
+    problem: 'Truck drivers face robbery, accidents and breakdowns alone, often at night. Explaining where you are on the phone takes time you may not have.',
+    points: [
+      ['One button', 'Hold it to alert the office. It makes no sound on the phone.'],
+      ['Numbers to call', 'Police and ambulance numbers for the countries on the trip, where two sources agree on them.'],
+      ['Impossible to miss', 'A red line on every office page, until someone answers.'],
+      ['Everything the police ask', 'Driver, truck, cargo and the last known place, ready to read out.'],
+      ['Honest without a signal', 'The phone keeps trying, says that nobody knows yet, and has a text message ready.'],
+      ['Closed by people', 'Only the office can close an alert, after speaking to the driver.'],
+    ],
+    steps: ['The driver calls for help, then holds the button.', 'The office sees the alert and answers it.', 'The driver sees who is helping.', 'The office closes it once the driver is safe.'],
+    note: 'It is not an emergency service, and does not call the police for you. The office only sees alerts while the app is open on a screen.',
+  },
+  {
     slug: 'compliance', icon: 'shield', name: 'Papers and compliance',
     title: 'Know about an expired paper before the police do',
     summary: 'Registration, insurance, inspection and licence dates, with warnings 30 days before they run out.',
@@ -208,7 +225,7 @@ export const faqs = [
       ['How does the free trial work?', `You can use every feature free for ${TRIAL_DAYS} days, with your whole team.`],
       ['Do I need a bank card?', 'No. We do not ask for card details, so nothing can be charged by surprise.'],
       ['Can I try it without an account?', 'Yes. The live demo gives you a made-up trucking company to use for a day, as its owner, dispatcher or driver.'],
-      ['What happens after the trial?', 'Nothing is deleted. Your company can still see every record, but cannot add or change any until you continue. You decide whether you want to continue. Talk to us and we will discuss a plan that fits the size of your fleet.'],
+      ['What happens after the trial?', 'Nothing is deleted. Your company can still see every record, but cannot add or change any until you continue. The SOS button always works. You decide whether you want to continue. Talk to us and we will discuss a plan that fits the size of your fleet.'],
     ],
   },
   {
@@ -220,6 +237,7 @@ export const faqs = [
       ['What if a driver does not want to rest?', 'The app never blocks them. Within their hours they can choose a later stop. Past the limit it says so plainly, saves their choice and tells the office. Feeling fresh does not change the law.'],
       ['Where do return loads come from?', 'From your own clients\' requests and your own planned trips. It is not a public load board, and other companies never see your loads or trucks.'],
       ['Can other companies see our stop scorecards?', 'No. Each company only sees its own visits and its own drivers\' answers. The answers are shown without a name.'],
+      ['Does the SOS button call the police?', 'No. It alerts your own office, and shows the driver the police and ambulance numbers to call. Someone in your office must have the app open to see an alert.'],
       ['Can a driver say no to a trip?', 'Yes, if the office asks them first. They choose a reason, and what their hours showed at that moment is kept with it. The app never scores drivers for saying no.'],
       ['Can a driver change old duty records?', 'No. Drivers can add to their log but cannot rewrite it, so the record can be trusted.'],
     ],
@@ -280,7 +298,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

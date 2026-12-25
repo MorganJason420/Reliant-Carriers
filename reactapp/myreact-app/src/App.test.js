@@ -1260,6 +1260,107 @@ describe('trip steps', () => {
   });
 });
 
+describe('SOS', () => {
+  const API = 'http://localhost:8000/api';
+  const cab = {
+    now: '2026-02-05T10:00:00Z', is_demo: false, office_phone: '+254 711 000 111', name: 'Asha Test', truck: 'KDA 123A', checked: '2026-12-25', sources: [], alert: null,
+    kinds: [['danger', 'In danger, or being robbed'], ['breakdown', 'Breakdown']],
+    numbers: [{ code: 'KE', country: 'Kenya', police: '999', ambulance: '999' }, { code: 'UG', country: 'Uganda', police: '999', ambulance: null }, { code: 'SS', country: 'South Sudan', police: null, ambulance: null }],
+  };
+  const sent = { id: 4, kind: '', note: '', raised_at: '2026-02-05T09:59:00Z', safe_at: null, taken_by: null, taken_at: null, place: 'Voi', located_at: '2026-02-05T09:59:00Z' };
+  let answer;
+  const open = (role, data) => {
+    answer = data;
+    axios.post.mockReset();
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/sos/') ? Promise.resolve({ data: answer }) : others(url)));
+    openAs(role, '/sos');
+  };
+  afterEach(() => { jest.useRealTimers(); });
+
+  test('the numbers to call come first, and what is not confirmed is said', async () => {
+    open('driver', cab);
+    expect((await screen.findAllByRole('link', { name: /999/ })).map((link) => link.getAttribute('href'))).toEqual(['tel:999', 'tel:999']);
+    expect(screen.getByText(/could not confirm the number for an ambulance/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /112/ })).toHaveAttribute('href', 'tel:112');
+    expect(screen.getByRole('link', { name: 'Call your office' })).toHaveAttribute('href', 'tel:+254711000111');
+    expect(decodeURIComponent(screen.getByRole('link', { name: 'Text your office' }).getAttribute('href'))).toContain('SOS. I need help. This is Asha Test, truck KDA 123A.');
+  });
+
+  test('a short tap asks first, and holding sends it', async () => {
+    open('driver', cab);
+    const button = await screen.findByRole('button', { name: /SOS/ });
+    fireEvent.pointerDown(button);
+    fireEvent.pointerUp(button);
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send the alert now' })).toBeInTheDocument();
+    clickButton('Cancel');
+    axios.post.mockResolvedValue({ data: {} });
+    jest.useFakeTimers();
+    answer = { ...cab, alert: sent };
+    fireEvent.pointerDown(button);
+    await act(async () => { jest.advanceTimersByTime(1600); });
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${API}/sos/`, expect.objectContaining({ phone_key: expect.any(String) })]);
+    expect(screen.getByText(/Nobody has answered yet/)).toBeInTheDocument();
+  });
+
+  test('without a signal it says that nobody knows, and goes before everything else', async () => {
+    open('driver', cab);
+    axios.post.mockRejectedValue(new Error('Network Error'));
+    localStorage.setItem('outbox', JSON.stringify([{ id: 'old', user: 'asha', type: 'fuel', tripId: 3, at: Date.now(), data: { volume: 1, odometer: 2 } }]));
+    fireEvent.click(await screen.findByRole('button', { name: /^SOS/ }));
+    clickButton('Send the alert now');
+    expect(await screen.findByText(/your office does not know yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'SOS, not sent yet' })).toBeInTheDocument();
+    expect(axios.post.mock.calls.some(([url]) => url === `${API}/sos/`)).toBe(true); // although the fuel is still waiting
+    expect(screen.getByText(/1 record is kept/)).toBeInTheDocument();
+    clickButton('I do not need help any more');
+    expect(await screen.findByRole('button', { name: /^SOS/ })).toBeInTheDocument();
+  });
+
+  test('the driver sees who helps, and is told not to wait for nobody', async () => {
+    open('driver', { ...cab, alert: { ...sent, raised_at: '2026-02-05T09:50:00Z' } });
+    expect(await screen.findByText(/Do not wait for the office/)).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: {} });
+    answer = { ...cab, alert: { ...sent, taken_by: 'Grace', taken_at: '2026-02-05T10:00:00Z', kind: 'danger' } };
+    clickButton('In danger, or being robbed');
+    expect(await screen.findByText(/Grace is helping you/)).toBeInTheDocument();
+    expect(axios.post).toHaveBeenCalledWith(`${API}/sos/4/`, { kind: 'danger' }, expect.anything());
+  });
+
+  const call = {
+    id: 4, name: 'Asha Test', phone: '+254700', kind: 'Accident', note: '', raised_at: '2026-02-05T09:55:00Z', sent_at: null, safe_at: null, taken_at: null, taken_by: null,
+    partner: null, trip: 3, truck: 'KDA 123A', cargo: ['Tea'], where: { lat: -3.39, lng: 38.57, place: 'Voi', at: '2026-02-05T09:55:00Z', is_from_alert: true },
+    numbers: cab.numbers, words: 'A truck driver needs help.',
+  };
+  const desk = { now: '2026-02-05T10:00:00Z', phone: '', open: [call], past: [] };
+
+  test('the office answers it, and can only close it with how it ended', async () => {
+    open('dispatcher', desk);
+    expect(await screen.findByText('SOS: Asha Test needs help')).toBeInTheDocument();
+    expect(screen.getByText('Pressed 5 min ago')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close this alert' })).toBeDisabled();
+    axios.post.mockResolvedValue({ data: {} });
+    answer = { ...desk, open: [{ ...call, taken_by: 'Grace', safe_at: '2026-02-05T09:58:00Z' }] };
+    clickButton('I will help');
+    expect(await screen.findByText('SOS: Asha Test is being helped by Grace')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenCalledWith(`${API}/office/sos/4/`, { action: 'take' }, expect.anything());
+    expect(screen.getByText(/Someone could have forced them/)).toBeInTheDocument();
+    answer = { ...desk, open: [] };
+    fireEvent.change(screen.getByLabelText(/how did it end/), { target: { value: 'Towed' } });
+    clickButton('Close this alert');
+    expect(await screen.findByText('Nobody needs help right now.')).toBeInTheDocument();
+    expect(axios.post).toHaveBeenLastCalledWith(`${API}/office/sos/4/`, { action: 'close', outcome: 'Towed' }, expect.anything());
+  });
+
+  test('the alarm is on every office page', async () => {
+    open('owner', desk);
+    fireEvent.click(await screen.findByRole('link', { name: 'Fleet' }));
+    await expectPath('/fleet');
+    expect(screen.getByRole('link', { name: 'Answer now' })).toHaveAttribute('href', '/sos');
+  });
+});
+
 describe('return loads', () => {
   const km = (value) => ({ value, unit: 'km' });
   const option = {

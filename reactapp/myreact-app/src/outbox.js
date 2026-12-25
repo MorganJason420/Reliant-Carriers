@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { addExpense, addFuel, answerOffer, changeDuty, rateStop, saveBorderMoment, saveRest, saveStep } from './api';
+import { addExpense, addFuel, answerOffer, changeDuty, rateStop, saveBorderMoment, saveRest, saveStep, sendSos } from './api';
 
 // What a driver pressed, kept on the phone until Django has it, so nothing is lost without a signal.
 // Each item: { id, user, type (see senders below), tripId, at, data, problem, reasons }
@@ -7,8 +7,8 @@ import { addExpense, addFuel, answerOffer, changeDuty, rateStop, saveBorderMomen
 // and reasons is its whole answer.
 const BOX = 'outbox';
 const FORGET_AFTER = 30 * 24 * 60 * 60 * 1000; // for people who no longer use this phone
-const senders = { step: saveStep, border: saveBorderMoment, duty: changeDuty, fuel: addFuel, expense: addExpense, rest: saveRest, offer: answerOffer, rating: rateStop };
-const withKey = ['fuel', 'expense', 'rest']; // two can be exactly alike, so Django needs the key to know one that is sent twice
+const senders = { step: saveStep, border: saveBorderMoment, duty: changeDuty, fuel: addFuel, expense: addExpense, rest: saveRest, offer: answerOffer, rating: rateStop, sos: sendSos };
+const withKey = ['fuel', 'expense', 'rest', 'sos']; // two can be exactly alike, so Django needs the key to know one that is sent twice
 const listeners = new Set();
 
 const readText = () => localStorage.getItem(BOX) || '[]';
@@ -19,6 +19,7 @@ const write = (items) => {
     listeners.forEach((listener) => listener());
 };
 const change = (id, changes) => write(readAll().map((item) => (item.id === id ? { ...item, ...changes } : item)));
+export const addToItem = (id, data) => write(readAll().map((item) => (item.id === id ? { ...item, data: { ...item.data, ...data } } : item)));
 export const removeItem = (id) => write(readAll().filter((item) => item.id !== id));
 
 const subscribe = (listener) => {
@@ -49,32 +50,42 @@ const reasonOf = (error) => {
         || 'It was not accepted.';
 };
 
-async function sendInOrder() {
-    for (;;) {
-        const me = username();
-        const item = readAll().find((one) => one.user === me && !one.problem);
-        if (!item) return;
-        // How long ago, not what time, so a phone with a wrong clock still gives the right moment
-        const seconds = Math.max(Math.floor((Date.now() - item.at) / 1000), 0);
-        try {
-            await senders[item.type](item.tripId, { ...item.data, ...(withKey.includes(item.type) && { phone_key: item.id }), ...(seconds > 0 && { seconds_ago: seconds }) });
-        } catch (error) {
-            const status = error.response?.status;
-            if (status === 401) throw error; // kept until they log in again
-            if (!status || status >= 500 || status === 408 || status === 429) return; // tried again later
-            change(item.id, { problem: reasonOf(error), reasons: error.response.data });
-            continue;
+async function sendInOrder(isSos, onDone) {
+    try {
+        for (;;) {
+            const me = username();
+            const item = readAll().find((one) => one.user === me && !one.problem && (one.type === 'sos') === isSos);
+            if (!item) return;
+            // How long ago, not what time, so a phone with a wrong clock still gives the right moment
+            const seconds = Math.max(Math.floor((Date.now() - item.at) / 1000), 0);
+            try {
+                await senders[item.type](item.tripId, { ...item.data, ...(withKey.includes(item.type) && { phone_key: item.id }), ...(seconds > 0 && { seconds_ago: seconds }) });
+            } catch (error) {
+                const status = error.response?.status;
+                if (status === 401) throw error; // kept until they log in again
+                if (!status || status >= 500 || status === 408 || status === 429) return; // tried again later
+                change(item.id, { problem: reasonOf(error), reasons: error.response.data });
+                continue;
+            }
+            removeItem(item.id);
         }
-        removeItem(item.id);
+    } finally {
+        onDone();
     }
 }
 
-// One at a time, so the steps arrive in the order they were pressed
-let sending = null;
-export function sendAll() {
-    if (!sending) sending = sendInOrder().finally(() => { sending = null; });
-    return sending;
+// One at a time, so the steps arrive in the order they were pressed.
+// A call for help has its own turn, so it never waits behind a fuel receipt.
+const sending = {};
+function sendTurn(isSos) {
+    if (sending[isSos]) return sending[isSos];
+    // Free again in the same moment as the last look at the box. Any later, and something pressed in between would wait.
+    let isDone = false;
+    const turn = sendInOrder(isSos, () => { isDone = true; sending[isSos] = null; });
+    if (!isDone) sending[isSos] = turn;
+    return turn;
 }
+export const sendAll = () => Promise.all([sendTurn(true), sendTurn(false)]);
 
 export function tryAgain(id) {
     change(id, { problem: undefined, reasons: undefined });
@@ -90,7 +101,7 @@ export async function keepAndSend(type, tripId, data, at) {
         ...readAll().filter((item) => item.user === user || Date.now() - item.at < FORGET_AFTER),
         { id, user, type, tripId, at, data },
     ]);
-    await sendAll();
+    await sendTurn(type === 'sos');
     const item = readAll().find((one) => one.id === id);
     if (!item?.problem) return !item;
     removeItem(id);

@@ -7,6 +7,7 @@ function AdminSidebar({ user, unread, onLogout }) {
             <div className="nav-section">
                 <small className="section-title">OPERATIONS</small>
                 <MenuLink to="/agent" icon="agent">Agent</MenuLink>
+                <MenuLink to="/sos" icon="sos">SOS alerts</MenuLink>
                 <MenuLink to="/map" icon="map">Map</MenuLink>
                 <MenuLink to="/trips" icon="trips">Trips</MenuLink>
                 <MenuLink to="/requests" icon="inbox">Requests</MenuLink>

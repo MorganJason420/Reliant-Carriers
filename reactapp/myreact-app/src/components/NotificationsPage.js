@@ -32,6 +32,7 @@ function Details({ item }) {
             </>
         );
     }
+    if (item.kind === 'sos') return <><strong>SOS: {item.name} needs help</strong><span>{item.place && `Near ${item.place}. `}Pressed {formatTime(item.time)}</span></>;
     if (item.kind === 'load_request') return <><strong>{item.name} asks for a truck: {item.pickup} to {item.drop_off}</strong><span>Sent {formatTime(item.time)}</span></>;
     if (item.kind === 'overdue') return <><strong>{item.name}, {item.client}: payment is overdue</strong><span>Was due {formatDate(item.date)}</span></>;
     return (

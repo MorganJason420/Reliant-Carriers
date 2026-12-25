@@ -32,6 +32,9 @@ import FollowPage from './components/FollowPage';
 import BordersPage from './components/BordersPage';
 import ReturnsPage from './components/ReturnsPage';
 import SitesPage from './components/SitesPage';
+import { SosAlarm, SosButton } from './components/SosAlarm';
+import SosDesk from './components/SosDesk';
+import SosPage from './components/SosPage';
 import RequestsPage from './components/RequestsPage';
 import AgentPage from './components/AgentPage';
 import InvoicePage from './components/InvoicePage';
@@ -43,7 +46,7 @@ import NotificationsPage, { Bell } from './components/NotificationsPage';
 import { DemoPage, PlanBanner } from './components/DemoPages';
 import OutboxBanner from './components/OutboxBanner';
 import Footer from './components/Footer';
-import { getEmail, getNotifications, getPlan } from './api';
+import { getEmail, getNotifications, getOfficeSos, getPlan, getSos } from './api';
 import { forgetPages } from './lastPages';
 import { useLive } from './useLive';
 import { showPageInfo } from './pageInfo';
@@ -97,6 +100,9 @@ function App() {
   const notifications = useLive(getNotifications, handleLogout, 'We could not load your notifications. Please check your connection.', Boolean(user));
   // Refreshed too, so the line above every page changes when a trial or demo ends
   const { data: plan } = useLive(getPlan, handleLogout, '', Boolean(user));
+  // For drivers it is kept on the phone, so the emergency numbers are there without a signal
+  const driverSos = useLive(getSos, handleLogout, '', isDriver(user), 'sos');
+  const officeSos = useLive(getOfficeSos, handleLogout, 'We could not check for alerts. Please check your connection.', isOffice(user));
   const unread = notifications.data?.unread || 0;
 
   // Changing the password ends every login, so Django sends a new one for this device
@@ -133,10 +139,12 @@ function App() {
             {user && (
               <div className="top-row">
                 <div className="banners">
+                  {isOffice(user) && <SosAlarm sos={officeSos} />}
                   <OutboxBanner onLogout={handleLogout} />
                   <PlanBanner plan={plan} user={user} onStart={handleNewSeat} onLogout={handleLogout} />
                   {plan && !plan.is_demo && <EmailBanner account={emailAccount} />}
                 </div>
+                {isDriver(user) && <SosButton sos={driverSos} />}
                 <Bell unread={unread} />
               </div>
             )}
@@ -181,6 +189,7 @@ function App() {
               <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 
+              <Route path="/sos" element={!user ? goHome : isOffice(user) ? <SosDesk sos={officeSos} onLogout={handleLogout} /> : <SosPage sos={driverSos} onLogout={handleLogout} />} />
               <Route path="/map" element={user ? <MapPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
               <Route path="/agent" element={isOffice(user) ? <AgentPage onLogout={handleLogout} /> : goHome} />
               <Route path="/borders" element={isOffice(user) ? <BordersPage onLogout={handleLogout} /> : goHome} />
