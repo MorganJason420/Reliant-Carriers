@@ -11,6 +11,7 @@ import { TripCards } from './TripCard';
 import BorderPapers from './BorderPapers';
 import { TripStops } from './TripMap';
 import { DriverOffers } from './TripOffer';
+import TripSites from './TripSites';
 import TripSteps from './TripSteps';
 import WaitingList from './WaitingList';
 import { Columns, Gauge, Lamp, Meter, Road } from './TruckParts';
@@ -131,6 +132,7 @@ function UserHomePage({ user, onLogout }) {
                     <Cluster cab={cab} isOld={Boolean(message)} onChanged={reload} onLogout={onLogout} />
                     {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} duty={cab.duty?.status} onLogout={onLogout} />}
                     {cab.trip && <TripSteps key={cab.trip.id} tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
+                    {cab.trip && <TripSites key={`sites-${cab.trip.id}`} tripId={cab.trip.id} isShort onLogout={onLogout} />}
                     {cab.trip && <BorderPapers key={`border-${cab.trip.id}`} isShort tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
                     {cab.trip ? <CurrentTrip trip={cab.trip} /> : (
                         <section className="trip-section">

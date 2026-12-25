@@ -97,7 +97,7 @@ export const features = [
       ['One button at a time', 'Arrived, loaded, left, arrived, delivered. The driver only sees the next one.'],
       ['A clock that is fair', 'It starts on arrival, or at the planned time if the truck is early.'],
       ['Free time for each client', 'Set what you agreed. The clock turns orange when it is used up.'],
-      ['The office is told', 'Dispatchers get a notification while there is still time to call the client.'],
+      ['Stop scorecards', 'See which sites really hold trucks, how often, and what drivers say about safety, parking and toilets.'],
       ['Signed on the phone', 'The receiver types their name and signs with a finger.'],
       ['A report to send', 'Times, places, waiting and the signature together, to print or save as a PDF.'],
     ],
@@ -218,6 +218,7 @@ export const faqs = [
       ['Which driving-hour rules are included?', 'The standard limits for the USA, the European countries that follow EU rules, the UK, and Kenya. In other countries the duty log works, but time left is not shown, because a wrong answer would be worse than none.'],
       ['Can the office see where a driver is?', 'Only the last place the driver recorded, and only if they allowed their phone to share it. There is no live tracking today.'],
       ['What if a driver does not want to rest?', 'The app never blocks them. Within their hours they can choose a later stop. Past the limit it says so plainly, saves their choice and tells the office. Feeling fresh does not change the law.'],
+      ['Can other companies see our stop scorecards?', 'No. Each company only sees its own visits and its own drivers\' answers. The answers are shown without a name.'],
       ['Can a driver say no to a trip?', 'Yes, if the office asks them first. They choose a reason, and what their hours showed at that moment is kept with it. The app never scores drivers for saying no.'],
       ['Can a driver change old duty records?', 'No. Drivers can add to their log but cannot rewrite it, so the record can be trusted.'],
     ],
@@ -278,7 +279,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

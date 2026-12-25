@@ -74,7 +74,7 @@ function LoadMatcher({ load, chosen = {}, startNow, label = chooseLabel, onChoos
 
     const { options = [], left_out: leftOut = [], has_trucks: hasTrucks, has_drivers: hasDrivers } = found?.data || {};
     // Choosing one can fill in the drop-off time, which is not a new question
-    const isOld = found && (!load || ['pickup', 'drop_off', 'start', 'weight'].some((name) => JSON.parse(found.asked)[name] !== load[name])
+    const isOld = found && (!load || ['pickup', 'drop_off', 'start', 'weight', 'client'].some((name) => JSON.parse(found.asked)[name] !== load[name])
         || (JSON.parse(found.asked).end && JSON.parse(found.asked).end !== load.end) || (JSON.parse(found.asked).type || '') !== type);
 
     return (
@@ -108,7 +108,7 @@ function LoadMatcher({ load, chosen = {}, startNow, label = chooseLabel, onChoos
                             <ul>{leftOut.map(({ name, why }) => <li key={`${name}${why}`}><strong>{name}</strong> {why}.</li>)}</ul>
                         </details>
                     )}
-                    <p className="trip-note">Fixed rules, not AI. Places come from trips and what drivers recorded, not live tracking. Arrival counts an hour to load.</p>
+                    <p className="trip-note">Fixed rules, not AI. Places come from trips and what drivers recorded, not live tracking. Arrival counts {found.data.loading?.is_known ? `${formatMinutes(found.data.loading.minutes)} at the pickup, which is usual for this client` : 'an hour to load'}.</p>
                 </>
             )}
         </div>

@@ -145,7 +145,7 @@ function TripForm({ trip, request, choices, units, onLogout }) {
     const load = hasPlaces && form.pickup_time ? {
         ...(towns.pickup_town && { pickup: towns.pickup_town.id }), ...(towns.drop_off_town && { drop_off: towns.drop_off_town.id }),
         start: toUtc(form.pickup_time), ...(form.drop_off_time && { end: toUtc(form.drop_off_time) }),
-        ...(weight > 0 && { weight }), ...(trip && { trip: trip.id }),
+        ...(weight > 0 && { weight }), ...(form.client && form.client !== NEW_CLIENT && { client: form.client }), ...(trip && { trip: trip.id }),
     } : null;
     // Someone whose access was removed stays on the trips they already have
     const drivers = (name) => choices.drivers

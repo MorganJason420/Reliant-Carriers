@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { addExpense, addFuel, answerOffer, changeDuty, saveBorderMoment, saveRest, saveStep } from './api';
+import { addExpense, addFuel, answerOffer, changeDuty, rateStop, saveBorderMoment, saveRest, saveStep } from './api';
 
 // What a driver pressed, kept on the phone until Django has it, so nothing is lost without a signal.
 // Each item: { id, user, type (see senders below), tripId, at, data, problem, reasons }
@@ -7,7 +7,7 @@ import { addExpense, addFuel, answerOffer, changeDuty, saveBorderMoment, saveRes
 // and reasons is its whole answer.
 const BOX = 'outbox';
 const FORGET_AFTER = 30 * 24 * 60 * 60 * 1000; // for people who no longer use this phone
-const senders = { step: saveStep, border: saveBorderMoment, duty: changeDuty, fuel: addFuel, expense: addExpense, rest: saveRest, offer: answerOffer };
+const senders = { step: saveStep, border: saveBorderMoment, duty: changeDuty, fuel: addFuel, expense: addExpense, rest: saveRest, offer: answerOffer, rating: rateStop };
 const withKey = ['fuel', 'expense', 'rest']; // two can be exactly alike, so Django needs the key to know one that is sent twice
 const listeners = new Set();
 

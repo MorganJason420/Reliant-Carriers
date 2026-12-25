@@ -14,6 +14,7 @@ function AdminSidebar({ user, unread, onLogout }) {
                 <MenuLink to="/fleet" icon="truck">Fleet</MenuLink>
                 <MenuLink to="/drivers" icon="person">Drivers</MenuLink>
                 <MenuLink to="/clients" icon="building">Clients</MenuLink>
+                <MenuLink to="/sites" icon="clock">Scorecards</MenuLink>
                 {user.role === 'owner' && <MenuLink to="/money" icon="money">Money</MenuLink>}
                 {user.role === 'owner' && <MenuLink to="/invoices" icon="bill">Invoices</MenuLink>}
                 {user.role === 'owner' && <MenuLink to="/team" icon="people">Team</MenuLink>}

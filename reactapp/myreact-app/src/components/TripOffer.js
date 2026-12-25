@@ -2,10 +2,12 @@ import { useCallback, useState } from 'react';
 import { askDriver, getOffers, getTripOffer } from '../api';
 import { formatMinutes } from '../dutyTime';
 import { keepAndSend, useWaiting } from '../outbox';
+import { stopNames } from '../stepText';
 import { formatTime } from '../tripText';
 import { useLive } from '../useLive';
 import { useWhenSent } from '../useSaved';
 import LoadMatcher from './LoadMatcher';
+import { SiteExpect } from './SiteCard';
 
 const chips = { open: ['', 'No answer yet'], accepted: ['completed', 'Accepted'], declined: ['late', 'Said no'], withdrawn: ['', 'Ended'] };
 
@@ -101,6 +103,12 @@ function OfferCard({ offer, reasons, onChanged, onLogout }) {
                     {offer.is_changed && <p><strong>The times or places have changed, so you are asked again.</strong></p>}
                     <dl className="trip-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
                     <Fit offer={offer} />
+                    {offer.sites?.some(({ site }) => site) && (
+                        <details>
+                            <summary>What to expect at the stops</summary>
+                            <div className="site-pair">{offer.sites.map(({ stop, site }) => <div key={stop}><h3>{stopNames[stop]}</h3><SiteExpect site={site} /></div>)}</div>
+                        </details>
+                    )}
                 </>
             )}
             <Answer tripId={offer.trip} offerId={offer.id} reasons={reasons} declineLabel={saidNo ? '' : undefined} onChanged={onChanged} onLogout={onLogout} />

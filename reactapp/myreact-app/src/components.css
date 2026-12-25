@@ -2116,3 +2116,28 @@ a.bay:hover { background-color: var(--paper); }
 .trip-offer .trip-facts { margin-bottom: 14px; }
 .trip-section > p + .form-buttons { margin-top: 14px; }
 .form-buttons ~ .matcher { margin-top: 18px; border-bottom: 0; }
+
+/* STOP SCORECARDS */
+.site-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; margin: 0 0 20px; padding: 0; list-style: none; }
+.site-list .trip-section { margin: 0; }
+.site .record-title h2 { margin: 0; }
+.site p.site-usual { margin: 10px 0 16px; font-family: var(--heading); font-size: 18px; font-weight: 700; }
+.site-usual small { display: block; color: var(--muted); font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 400; }
+.site-answers { display: grid; gap: 6px; margin: 14px 0; padding: 0; list-style: none; }
+.site-answers li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-left: 4px solid var(--green); border-radius: var(--round-small); background-color: var(--paper); }
+.site-answers li.bad { border-color: var(--red); }
+.site-note { margin: 10px 0 0; padding: 10px 14px; border-left: 4px solid var(--orange); }
+.site-note small { display: block; color: var(--muted); }
+.site-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 24px; }
+.site-pair h3 { margin: 6px 0; font-size: 16px; }
+.site-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 20px 0; }
+.site .trip-facts { margin-bottom: 14px; }
+.site-filter label { display: grid; gap: 6px; flex: 1 1 240px; max-width: 420px; font-weight: 700; }
+.site-filter input, .rating-form input { width: 100%; min-height: 46px; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--round-small); background-color: #fff; font: inherit; box-sizing: border-box; }
+.site-filter button { margin: 0; }
+.site-filter button[aria-pressed="true"], .rating-line button[aria-pressed="true"] { border-color: var(--ink); background-color: var(--ink); color: #fff; }
+.rating-line { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rating-line span { flex: 1; min-width: 0; }
+.rating-line button { flex: none; min-width: 58px; padding-left: 12px; padding-right: 12px; min-height: 44px; margin: 0; }
+.rating-form label { display: block; margin: 14px 0 6px; font-weight: 700; }
+.rating-form .form-buttons { margin-top: 12px; }

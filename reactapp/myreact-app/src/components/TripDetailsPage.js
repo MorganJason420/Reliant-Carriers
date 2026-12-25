@@ -13,6 +13,7 @@ import ShareTrip from './ShareTrip';
 import TripMap from './TripMap';
 import TripMoney from './TripMoney';
 import TripOffer from './TripOffer';
+import TripSites from './TripSites';
 import TripSteps from './TripSteps';
 
 const withUnit = (value, unit) => (value == null ? null : `${value.toLocaleString()} ${unit}`);
@@ -72,6 +73,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                 key={`steps-${trip.id}`} tripId={trip.id} isOffice={isOffice} isClosed={['completed', 'cancelled'].includes(trip.status)}
                 isOnTripPage onChanged={onChanged} onLogout={onLogout}
             />
+            <TripSites key={`sites-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
             <BorderPapers key={`border-${trip.id}-${trip.status}`} tripId={trip.id} onChanged={onChanged} onLogout={onLogout} />
             {isOffice && <ShareTrip key={`share-${trip.id}`} trip={trip} onLogout={onLogout} />}
             <DutyLog key={`duty-${trip.id}`} tripId={trip.id} onLogout={onLogout} />

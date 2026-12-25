@@ -115,7 +115,7 @@ describe('everyone lands on the right page', () => {
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
     ...['/request', '/follow'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
-    ...['/agent', '/requests', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/agent', '/requests', '/sites', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -1257,6 +1257,67 @@ describe('trip steps', () => {
   test('a missed step says so', async () => {
     open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
     expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
+  });
+});
+
+describe('stop scorecards', () => {
+  const none = { yes: 0, total: 0 };
+  const site = {
+    client: { id: 1, name: 'Coast Cement' }, stop: 'drop_off', place: 'Mombasa', visits: 5, known: 4, level: 'slow', usual_minutes: 330, worst_minutes: 400,
+    over_visits: 4, lost_minutes: 600, free_minutes: 180, late_visits: 1, last_visit: '2026-02-01T08:00:00Z', has_rate: true, worth: { amount: '25000.00', currency: 'KES' },
+    answers: { is_safe: { yes: 4, total: 5 }, has_parking: none, has_toilet: { yes: 0, total: 5 }, is_respectful: none },
+    notes: [{ note: 'Use gate B', rated_at: '2026-02-01T08:00:00Z' }],
+  };
+  const quick = { ...site, client: { id: 2, name: 'Tea Exports' }, stop: 'pickup', place: 'Embu', level: 'new', known: 1, usual_minutes: 20, lost_minutes: 0, over_visits: 0, worth: null, notes: [] };
+
+  test('the office sees the slowest first, with facts and what it is worth', async () => {
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/office/sites/') ? { sites: [site, quick], total: 2, enough: 3, lost_minutes: 600, visits: 10 } : {} }));
+    openAs('owner', '/sites');
+    expect(await screen.findByRole('heading', { name: 'Coast Cement' })).toBeInTheDocument();
+    expect(screen.getByText(/Trucks usually wait 5h 30m/)).toBeInTheDocument();
+    expect(screen.getByText('4 of 4 timed visits')).toBeInTheDocument();
+    expect(screen.getByText(/That time is worth/)).toHaveTextContent(/25,000/);
+    expect(screen.getAllByText('Toilet for drivers')[0].closest('li')).toHaveTextContent('0 of 5');
+    expect(screen.getByText('Use gate B')).toBeInTheDocument();
+    expect(screen.getByText('Too few visits to say')).toBeInTheDocument(); // one visit proves nothing
+    clickButton('Only slow ones');
+    expect(screen.queryByRole('heading', { name: 'Tea Exports' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Find a client or town'), { target: { value: 'embu' } });
+    expect(screen.getByText('No site matches.')).toBeInTheDocument();
+  });
+
+  const openTrip = (stops, more = {}) => {
+    axios.post.mockReset();
+    giveTrip(bareTrip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/3/sites/') ? Promise.resolve({ data: { has_client: true, can_rate: true, stops, ...more } }) : others(url)));
+    openAs('driver', '/trips/3');
+  };
+  const pickup = { stop: 'pickup', place: 'Embu', has_arrived: true, site: null, mine: null };
+  const dropOff = { stop: 'drop_off', place: 'Mombasa', has_arrived: false, site, mine: null };
+
+  test('a driver knows what to expect, and answers only where they have been', async () => {
+    openTrip([pickup, dropOff]);
+    expect(await screen.findByText(/Trucks usually wait 5h 30m/)).toBeInTheDocument();
+    expect(screen.getByText(/No truck of your company has recorded a visit here/)).toBeInTheDocument();
+    expect(screen.getAllByRole('group', { name: 'Did you feel safe?' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Did you feel safe?' })).getByRole('button', { name: 'No' }));
+    fireEvent.change(screen.getByLabelText(/A tip for the next driver/), { target: { value: ' No lights ' } });
+    axios.post.mockResolvedValue({ data: {} });
+    clickButton('Save');
+    expect(await screen.findByText('Thank you. The next driver will know.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual(['http://localhost:8000/api/trips/3/sites/', expect.objectContaining({ stop: 'pickup', is_safe: false, has_toilet: null, note: 'No lights' })]);
+  });
+
+  test('answers wait for a signal, and can be changed', async () => {
+    openTrip([{ ...pickup, mine: { is_safe: true, has_parking: null, has_toilet: null, is_respectful: null, note: '' } }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change my answers' }));
+    expect(within(screen.getByRole('group', { name: 'Did you feel safe?' })).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true');
+    axios.post.mockRejectedValue(new Error('Network Error'));
+    clickButton('Save');
+    expect(await screen.findByText(/kept on your phone and sent later/)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('outbox'))[0]).toMatchObject({ type: 'rating', tripId: 3, data: { stop: 'pickup', is_safe: true } });
   });
 });
 
