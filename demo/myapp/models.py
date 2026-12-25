@@ -389,6 +389,29 @@ class TripStep(PlacedRecord):
         return f"Trip {self.trip_id}: {self.get_kind_display()}"
 
 
+class StopRating(models.Model):
+    """What a driver found at one stop of a trip. Yes, no, or empty for a question they skipped. See sites.py."""
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='stop_ratings')
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='stop_ratings')
+    stop = models.CharField(max_length=10, choices=[('pickup', 'Pickup'), ('drop_off', 'Drop-off')])
+    is_safe = models.BooleanField(null=True, blank=True, help_text="Did they feel safe?")
+    has_parking = models.BooleanField(null=True, blank=True, help_text="Was there room to park a truck?")
+    has_toilet = models.BooleanField(null=True, blank=True, help_text="Was there a toilet they could use?")
+    is_respectful = models.BooleanField(null=True, blank=True, help_text="Were they treated with respect?")
+    note = models.CharField(max_length=300, blank=True)
+    rated_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+
+    class Meta:
+        ordering = ['rated_at', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['trip', 'driver', 'stop'], name='rate_each_stop_once'),
+        ]
+
+    def __str__(self):
+        return f"Trip {self.trip_id}: {self.get_stop_display()}"
+
+
 class BorderCrossing(PlacedRecord):
     """
     One border on a trip. All of a trip's rows in order are its route. The app suggests one (see borders.py), and the

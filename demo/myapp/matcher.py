@@ -27,12 +27,13 @@ from .office import CLOSED, DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .rest import speed_in, way_of
 from .roads import find_road, metres
+from .sites import usual_loading
 
 SHOWN = 3
 TRIED = 12  # pairs driven on paper, which is the slow part
 NEAREST = 60  # trucks and drivers looked at
 BENDS = 1.3  # a road is about this much longer than a straight line
-LOADING = timedelta(hours=1)
+LOADING = timedelta(hours=1)  # where we do not know how long it usually takes (see sites.py)
 TOGETHER = 25_000  # metres
 SAME_TOWN = 5_000
 NEVER = timedelta(days=60)
@@ -179,8 +180,9 @@ def try_out(truck, truck_diary, driver, driver_diary, load, now):
     clock, periods = on_paper(rules, periods, clock, empty or 0, speed)
     at_pickup = clock
     clock, periods = rest_until(periods, clock, load['start'])
-    periods = [*periods, (Duty.ON_DUTY, clock, clock + LOADING)]
-    arrival, _ = on_paper(rules, periods, clock + LOADING, load['metres'], speed)
+    loading = load['loading'] or LOADING
+    periods = [*periods, (Duty.ON_DUTY, clock, clock + loading)]
+    arrival, _ = on_paper(rules, periods, clock + loading, load['metres'], speed)
     return empty, at_pickup, arrival
 
 
@@ -247,7 +249,10 @@ def foresee(trip, driver):
     """
     now = timezone.now()
     road, _ = way_of(trip)
-    load = {'pickup': trip.pickup_location, 'start': trip.pickup_time, 'metres': road['metres'] if road else straight(trip.pickup_location, trip.drop_off_location)}
+    load = {
+        'loading': usual_loading(trip.company, trip.client_id, trip.pickup_location, now, trip.id),
+        'pickup': trip.pickup_location, 'start': trip.pickup_time, 'metres': road['metres'] if road else straight(trip.pickup_location, trip.drop_off_location),
+    }
     others = trip.company.trips.exclude(id=trip.id).exclude(status__in=CLOSED).select_related('company__country').prefetch_related('steps')
     # Not the ones they said no to themselves
     theirs = others.filter(Q(driver=driver) | Q(co_driver=driver)).exclude(
@@ -277,6 +282,7 @@ def load_of(trip, for_another=False):
         'pickup': trip.pickup_location, 'drop_off': trip.drop_off_location, 'start': trip.pickup_time, 'end': trip.drop_off_time, 'has_end': True,
         'metres': road['metres'] if road else straight(trip.pickup_location, trip.drop_off_location), 'has_road': bool(road),
         'last_day': timezone.localdate(trip.drop_off_time), 'weight': sum(item.weight_kg or 0 for item in trip.cargo.all()),
+        'loading': usual_loading(trip.company, trip.client_id, trip.pickup_location, timezone.now(), trip.id),
         'type': None, 'no_thanks': no_thanks,
         'unsafe_trucks': set(trip.offers.filter(
             status=TripOffer.Status.DECLINED, reason=TripOffer.Reason.TRUCK).values_list('vehicle', flat=True)),
@@ -331,6 +337,7 @@ def find_matches(company, load, skip_trip=None):
     return {
         'options': options, 'left_out': (trucks_out + drivers_out)[:40],
         'has_trucks': bool(trucks), 'has_drivers': bool(drivers),
+        'loading': {'minutes': int((load['loading'] or LOADING).total_seconds() // 60), 'is_known': load['loading'] is not None},
     }
 
 
@@ -342,6 +349,7 @@ class LoadSerializer(serializers.Serializer):
     weight = serializers.FloatField(required=False, min_value=0, max_value=1_000_000)
     type = serializers.ChoiceField(choices=Vehicle.Type.choices, required=False)
     trip = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)  # when changing a trip
+    client = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)  # for how long they usually take to load
     another = serializers.BooleanField(default=False)  # someone other than who has the trip now
 
     def validate_weight(self, weight):
@@ -379,6 +387,7 @@ def api_match(request):
     end = data.get('end') or data['start'] + timedelta(hours=12 + length / 1000 / 25)
     found = find_matches(company, {
         'pickup': pickup, 'drop_off': drop_off, 'metres': length, 'has_road': bool(road), 'start': data['start'], 'end': end, 'has_end': 'end' in data,
+        'loading': usual_loading(company, data.get('client'), pickup, timezone.now(), trip and trip.id),
         'last_day': timezone.localdate(end), 'weight': data.get('weight', 0), 'type': data.get('type'),
         **({name: load_of(trip)[name] for name in ('no_thanks', 'unsafe_trucks')} if trip else {'no_thanks': {}, 'unsafe_trucks': set()}),
     }, trip and trip.id)

@@ -20,6 +20,7 @@ from .office import OwnCompanyField, company_of, person_name
 from .permissions import InCompany, IsOffice
 from .places import nearest_place
 from .serializers import MaybeLateSerializer
+from .sites import point_of, site_for, without_point
 from .views import refuse, trips_for
 
 Status, Reason = TripOffer.Status, TripOffer.Reason
@@ -42,12 +43,17 @@ def show_trip(offer):
     trip = offer.trip
     outlook = foresee(trip, offer.driver)
     partner = trip.co_driver if trip.driver_id == offer.driver_id else trip.driver
+    now = timezone.now()
     return {
         **show(offer), 'trip': trip.id, 'pickup_time': trip.pickup_time, 'drop_off_time': trip.drop_off_time,
         'pickup': nearest_place(trip.pickup_location), 'drop_off': nearest_place(trip.drop_off_location),
         'truck': trip.vehicle and trip.vehicle.registration_number, 'partner': partner and person_name(partner),
         'cargo': [{'description': item.description, 'quantity': item.quantity, 'weight_kg': item.weight_kg} for item in trip.cargo.all()],
         'distance': in_unit(outlook.pop('metres'), trip.company), **outlook,
+        'sites': [
+            {'stop': stop, 'site': without_point(site_for(trip.company, trip.client_id, stop, point_of(trip, stop), now, trip.id))}
+            for stop in ('pickup', 'drop_off')
+        ],
     }
 
 

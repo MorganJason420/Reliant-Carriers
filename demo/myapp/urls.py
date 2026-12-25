@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, rest, steps, team, trials, views
+from . import borders, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, rest, sites, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -32,6 +32,8 @@ urlpatterns = [
     path('api/offers/', offers.api_offers, name='api_offers'),
     path('api/trips/<int:trip_id>/offer/', offers.api_trip_offer, name='api_trip_offer'),
     path('api/office/trips/<int:trip_id>/ask/', offers.api_ask_driver, name='api_ask_driver'),
+    path('api/office/sites/', sites.api_sites, name='api_sites'),
+    path('api/trips/<int:trip_id>/sites/', sites.api_trip_sites, name='api_trip_sites'),
     path('api/trips/<int:trip_id>/stops/', maps.api_trip_stops, name='api_trip_stops'),
     path('api/map/', maps.api_map, name='api_map'),
     path('api/map/towns/', maps.api_map_towns, name='api_map_towns'),

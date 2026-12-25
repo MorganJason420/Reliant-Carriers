@@ -31,7 +31,7 @@ from .border_rules import SOURCES, papers_for
 from .borders import fewest_borders, suggest_route
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
-    RestChoice, TripOffer,
+    RestChoice, StopRating, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
     Notification, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
@@ -3381,6 +3381,152 @@ class OfferTests(MatcherCase):
         self.ask(400, driver=self.ben.id)
         Trips.objects.filter(id=self.job.id).update(status='in_progress')
         self.ask(400)
+
+
+class SiteTests(LoggedInTestCase):
+    embu, voi = Point(37.45, -0.54), Point(38.57, -3.39)
+
+    def setUp(self):
+        self.now, self.kenya = timezone.now(), make_country()
+        make_town(self.kenya, 'Embu', -0.54, 37.45), make_town(self.kenya, 'Voi', -3.39, 38.57)
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.tea = Client.objects.create(
+            company=self.company, company_name='Tea', email='tea@example.com', free_waiting_minutes=60, waiting_rate=1000, waiting_currency='KES')
+        self.log_in(self.boss)
+
+    def visit(self, days_ago, waited, late=0, client='tea', driver=None, end=True, status='completed', **fields):
+        """A finished trip that waited this many hours at the drop-off in Voi, and came this many hours late."""
+        start = self.now - timedelta(days=days_ago)
+        trip = make_trip(
+            driver or self.me, client=self.tea if client == 'tea' else client, status=status, pickup_location=self.embu,
+            drop_off_location=self.voi, pickup_time=start, drop_off_time=start + timedelta(hours=8), **fields)
+        arrived = trip.drop_off_time + timedelta(hours=late)
+        self.step(trip, 'arrived_drop_off', arrived, planned_at=trip.drop_off_time, free_minutes=60)
+        if end:
+            self.step(trip, 'delivered', arrived + timedelta(hours=waited))
+        return trip
+
+    def step(self, trip, kind, time, **fields):
+        return TripStep.objects.create(trip=trip, driver=trip.driver, kind=kind, happened_at=time, **fields)
+
+    def sites(self):
+        response = self.client.get('/api/office/sites/')
+        self.assertEqual(response.status_code, 200)
+        return response.data['sites']
+
+    def rate(self, trip, stop='drop_off', driver=None, code=200, **answers):
+        self.log_in((driver or self.me).user)
+        response = self.client.post(f'/api/trips/{trip.id}/sites/', {'stop': stop, **answers}, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def test_the_facts_of_a_slow_site(self):
+        for days, waited, late in ((40, 0.5, 0), (30, 3, 0), (20, 4, 1), (10, 5, 0)):
+            self.visit(days, waited, late)
+        self.visit(5, 0, end=False)  # the last step was missed
+        site, = self.sites()
+        self.assertEqual(
+            (site['place'], site['stop'], site['visits'], site['known'], site['level']), ('Voi', 'drop_off', 5, 4, 'slow'))
+        self.assertEqual((site['usual_minutes'], site['worst_minutes'], site['over_visits']), (210, 300, 3))
+        self.assertEqual((site['lost_minutes'], site['late_visits']), (120 + 180 + 240, 1))
+        self.assertEqual((site['worth']['amount'], site['worth']['currency']), (Decimal('9000.00'), 'KES'))
+        self.log_in(self.office)
+        self.assertNotIn('worth', self.sites()[0])  # money is for owners
+        self.assertNotIn('has_rate', self.sites()[0])
+
+    def test_no_verdict_from_too_few_visits(self):
+        self.visit(20, 9), self.visit(10, 9)
+        self.assertEqual(self.sites()[0]['level'], 'new')
+        self.visit(5, 9, client=None), self.visit(400, 9), self.visit(4, 9, status='cancelled')
+        self.assertEqual(self.sites()[0]['visits'], 2)
+        self.visit(3, 0.1), self.visit(2, 0.1), self.visit(1.9, 0.1), self.visit(1.8, 0.1)
+        self.assertEqual(self.sites()[0]['level'], 'mixed')
+
+    def test_companies_never_see_each_other(self):
+        self.visit(10, 5)
+        rival = make_company('Rival')
+        self.log_in(make_member('rival', company=rival))
+        self.assertEqual(self.sites(), [])
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get('/api/office/sites/').status_code, 403)
+
+    def test_a_driver_says_what_they_found(self):
+        trip = self.visit(1, 3, status='in_progress')
+        self.rate(trip, code=400)  # nothing answered
+        self.rate(trip, is_safe=False, note='Dark yard')
+        stops = self.rate(trip, is_safe=True, has_toilet=False, seconds_ago=7200)['stops']  # changed their mind
+        self.assertEqual((stops[1]['mine']['is_safe'], stops[1]['mine']['note']), (True, ''))
+        rating = StopRating.objects.get()
+        self.assertIsNotNone(rating.sent_at)
+        self.rate(trip, stop='pickup', is_safe=True)  # they are past it
+        self.log_in(self.boss)
+        answers = self.sites()[0]['answers']
+        self.assertEqual((answers['is_safe'], answers['has_toilet'], answers['has_parking']), (
+            {'yes': 1, 'total': 1}, {'yes': 0, 'total': 1}, {'yes': 0, 'total': 0}))
+        self.assertNotIn('Asha', str(self.sites()))
+        self.assertEqual(self.client.post(f'/api/trips/{trip.id}/sites/', {'stop': 'pickup', 'is_safe': True}, format='json').status_code, 403)
+        self.rate(trip, driver=make_driver('other'), code=404, is_safe=True)
+        planned = make_trip(self.me, client=self.tea)
+        self.rate(planned, stop='pickup', code=400, is_safe=True)
+
+    def test_a_driver_knows_what_to_expect_before_saying_yes(self):
+        for days in (30, 20, 10):
+            self.rate(self.visit(days, 4), is_safe=True, note='Gate B')
+        soon = self.now + timedelta(days=1)
+        trip = make_trip(
+            self.me, client=self.tea, pickup_location=self.embu, drop_off_location=self.voi, vehicle=make_vehicle(self.kenya),
+            pickup_time=soon, drop_off_time=soon + timedelta(hours=20))
+        stops = self.client.get(f'/api/trips/{trip.id}/sites/').data['stops']
+        self.assertIsNone(stops[0]['site'])
+        self.assertEqual((stops[1]['site']['usual_minutes'], stops[1]['site']['notes'][0]['note']), (240, 'Gate B'))
+        self.log_in(self.boss)
+        self.client.post(f'/api/office/trips/{trip.id}/ask/')
+        self.log_in(self.me.user)
+        offer, = self.client.get('/api/offers/').data['offers']
+        self.assertEqual([one['site'] and one['site']['level'] for one in offer['sites']], [None, 'slow'])
+
+    def test_slow_loading_moves_the_arrival(self):
+        soon = self.now + timedelta(days=1)
+        trip = make_trip(
+            self.me, client=self.tea, pickup_location=self.embu, drop_off_location=self.voi, vehicle=make_vehicle(self.kenya),
+            pickup_time=soon, drop_off_time=soon + timedelta(hours=20))
+
+        def ask():
+            found = self.client.get('/api/office/match/', {'trip': trip.id, 'client': self.tea.id, 'start': soon.isoformat()}).data
+            return found['loading'], found['options'][0]['arrival']
+        loading, before = ask()
+        self.assertEqual(loading, {'minutes': 60, 'is_known': False})
+        for days in (30, 20, 10):
+            start = self.now - timedelta(days=days)
+            past = make_trip(self.me, client=self.tea, status='completed', pickup_location=self.embu, drop_off_location=self.voi, pickup_time=start, drop_off_time=start + timedelta(hours=9))
+            self.step(past, 'arrived_pickup', start, planned_at=start, free_minutes=60)
+            self.step(past, 'left_pickup', start + timedelta(hours=4))
+        loading, after = ask()
+        self.assertEqual(loading, {'minutes': 240, 'is_known': True})
+        self.assertAlmostEqual((after - before) / timedelta(hours=1), 3, delta=0.1)
+
+    def test_the_agent_writes_to_a_slow_client_once_a_month(self):
+        def found(kind):
+            self.log_in(self.boss)
+            self.client.get('/api/agent/')
+            return [one for one in Suggestion.objects.filter(status='open') if one.key.startswith(kind)]
+        first, second = self.visit(30, 4), self.visit(20, 4, late=1)
+        self.assertEqual(found('slow_stop'), [])
+        self.visit(10, 4)
+        line, = found('slow_stop')
+        self.assertEqual((line.action, line.offer['contact']['email']), ('message', 'tea@example.com'))
+        self.assertIn('Your own truck was late on 1 of 3 visits', line.reason)
+        self.assertIn('usually wait 4h 0m', line.message)
+        line.status = 'dismissed'
+        line.save()
+        self.visit(9, 4)
+        self.assertEqual(found('slow_stop'), [])
+        self.rate(first, is_safe=False)
+        self.assertEqual(found('unsafe_stop'), [])  # one bad day is not a pattern
+        self.rate(second, is_safe=False, note='Robbed at the gate')
+        line, = found('unsafe_stop')
+        self.assertIn('2 of 2 said so. One wrote: "Robbed at the gate"', line.reason)
 
 
 class RestAheadTests(SimpleTestCase):

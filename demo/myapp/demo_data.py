@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, TripOffer, TripPaper, Trips, TripStep, Vehicle,
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -165,6 +165,8 @@ def fill(company, driver_user, sample):
     for number, days_ago in enumerate(past):
         who, truck, town = (me, second, third)[number % 3], trucks[number % 3], number % 4 + 1
         start, finish = (0, town) if number % 2 else (town, 0)
+        if number % 3 == 1:  # one client always has cargo brought to the same place, which is slow
+            start, finish = 0, 1
         leaves = now - timedelta(days=days_ago, hours=6)
         done = trip(who, truck, start, finish, leaves, leaves + timedelta(hours=10), Trips.Status.COMPLETED, number % 3)
         km = road_km(towns[start], towns[finish])
@@ -176,6 +178,11 @@ def fill(company, driver_user, sample):
         # Every third trip was held up at the drop-off
         held = 5 if number % 3 == 1 else 1
         steps(done, [leaves + timedelta(hours=hours) for hours in (-0.2, 0.8, 1, 9.5, 10 + held)])
+        if number % 3 == 1:
+            StopRating.objects.create(
+                trip=done, driver=who, stop='drop_off', is_safe=number != 7, has_parking=number > 7, has_toilet=False, is_respectful=True,
+                note='Come before 7 in the morning, the queue is shorter.' if number == 13 else '', rated_at=leaves + timedelta(hours=16),
+            )
         spend(done, who, leaves, number % 3 == 0)
         bill(done, number, today - timedelta(days=days_ago), len(past) - number)
 

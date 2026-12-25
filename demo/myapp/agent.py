@@ -41,6 +41,7 @@ from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
+from .sites import scorecards
 from .steps import minutes, stage
 from .views import CLOSED, refuse
 
@@ -376,6 +377,45 @@ def deliveries_to_close(trips, now):
         yield Problem(f'delivered:{trip.id}', write, trip)
 
 
+def bad_stops(company, now):
+    """Sites that usually hold trucks past the free time, and sites where drivers did not feel safe."""
+    for site in scorecards(company, now):
+        stop, client_id = 'pickup' if site['stop'] == 'pickup' else 'drop-off', site['client']['id']
+        where = f"{client_id}:{site['stop']}:{site['point'].x:.2f},{site['point'].y:.2f}"
+        safe = site['answers']['is_safe']
+        unsafe = safe['total'] - safe['yes']
+        if unsafe >= 2 and unsafe * 3 >= safe['total']:  # one bad day is not a pattern
+            def write_unsafe(site=site, stop=stop, unsafe=unsafe, total=safe['total']):
+                note = f" One wrote: \"{site['notes'][0]['note']}\"" if site['notes'] else ''
+                return suggest(
+                    f"Drivers do not feel safe at the {stop} of {site['client']['name']}: {nearest_place(site['point']) or 'unnamed place'}",
+                    f'{unsafe} of {total} said so.{note} Talk to your drivers and the client before the next trip there.', link='/sites')
+            # Another driver saying so is news
+            yield Problem(f'unsafe_stop:{where}:{unsafe}', write_unsafe)
+        if site['level'] != 'slow' or site['last_visit'] < now - LOOK_BACK:
+            continue
+
+        def write(site=site, stop=stop, client_id=client_id):
+            place, usual, free = nearest_place(site['point']) or 'your site', long(timedelta(minutes=site['usual_minutes'])), long(timedelta(minutes=site['free_minutes']))
+            client = company.clients.get(id=client_id)
+            contact = to_client(client)
+            reason = (
+                f"Trucks usually wait {usual} there. The free time was used up on {site['over_visits']} of {site['known']} visits, "
+                f"which cost {long(timedelta(minutes=site['lost_minutes']))} in a year."
+            )
+            if site['late_visits']:
+                reason += f" Your own truck was late on {site['late_visits']} of {site['visits']} visits, so check that first."
+            return suggest(
+                f"{client.company_name} often holds trucks at the {stop}: {place}", reason, Action.MESSAGE, '/sites',
+                letter(company, contact['name'], (
+                    f'We looked at the times our drivers recorded at your {stop} in {place}. Our trucks usually wait {usual} there, '
+                    f"and the agreed free time of {free} was used up on {site['over_visits']} of the last {site['known']} visits. "
+                    'Could we agree on a fixed time slot, or another way to release the truck sooner? We are happy to share the times.'
+                )), contact=contact)
+        # Once a month at most, so a client is not written to every week
+        yield Problem(f'slow_stop:{where}:{now:%Y-%m}', write)
+
+
 def late_payments(company):
     for invoice in overdue(company):
         def write(invoice=invoice):
@@ -463,6 +503,7 @@ def find(company, is_owner):
     yield from border_papers(company, now)
     yield from tight_trips(company, now)
     yield from deliveries_to_close(on_road, now)
+    yield from bad_stops(company, now)
     if is_owner:  # money is for owners only
         yield from late_payments(company)
         yield from finished_trips(company, now)
@@ -515,7 +556,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
     }
