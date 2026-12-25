@@ -77,6 +77,15 @@ def fewest_borders(start, end):
     return way[::-1]
 
 
+def usual_waits(company, now):
+    """{(from, to): (the average time there, how many times)} from what this company's own drivers recorded."""
+    return {
+        (one, other): (average, count) for one, other, average, count in BorderCrossing.objects.filter(
+            trip__company=company, left_at__gt=now - LOOK_BACK,
+        ).values_list('leaves__code', 'enters__code').annotate(average=Avg(F('left_at') - F('arrived_at')), count=Count('id'))
+    }
+
+
 def suggest_route(start, end, start_point=None, end_point=None):
     """
     The countries along the main roads between two places, or between two capitals when no places are given.
@@ -371,11 +380,7 @@ def api_borders(request):
     names = country_names({*codes, home})
     if home not in names:
         return refuse('Please choose where the truck is registered.')
-    waits = {
-        (one, other): (average, count) for one, other, average, count in BorderCrossing.objects.filter(
-            trip__company=company_of(request), left_at__gt=timezone.now() - LOOK_BACK,
-        ).values_list('leaves__code', 'enters__code').annotate(average=Avg(F('left_at') - F('arrived_at')), count=Count('id'))
-    }
+    waits = usual_waits(company_of(request), timezone.now())
     touching = neighbours()
     crossings = []
     for one, other in pairwise(codes):

@@ -19,6 +19,7 @@ from rest_framework.response import Response
 
 from .authentication import address_of, count
 from .dashboard import is_late, last_seen
+from .eta import expect, late_by
 from .models import Client, ClientLink, LoadRequest, Trips, TripStep
 from .office import OfficeTripSerializer, company_of, find_towns, save
 from .permissions import IsOffice
@@ -73,7 +74,12 @@ def api_request_link(request):
 @api_view(['GET', 'POST', 'DELETE'])
 @permission_classes([IsOffice])
 def api_share_link(request, trip_id):
-    return switch(request, get_object_or_404(company_of(request).trips, id=trip_id))
+    """The office also gets what the client sees about the arrival."""
+    trip = get_object_or_404(company_of(request).trips, id=trip_id)
+    answer = switch(request, trip)
+    now = timezone.now()
+    answer.data.update(now=now, expected=expect(trip, now))
+    return answer
 
 
 # --- For clients: following a trip ---
@@ -101,11 +107,12 @@ def api_follow(request):
     steps, seen = list(trip.steps.all()), last_seen(trip)
     delivered = next((step for step in steps if step.kind == TripStep.Kind.DELIVERED), None)
     is_moving = trip.status == Trips.Status.IN_PROGRESS and not delivered
+    expected = expect(trip, now)
     return Response({
         'company': link.company.name, 'trip': trip.id, 'status': trip.status, 'now': now,
         'pickup': nearest_place(trip.pickup_location), 'drop_off': nearest_place(trip.drop_off_location),
         'pickup_time': trip.pickup_time, 'drop_off_time': trip.drop_off_time,
-        'is_late': trip.is_open and is_late(trip, now), 'progress': progress(trip, seen, bool(delivered)),
+        'is_late': trip.is_open and (is_late(trip, now) or late_by(expected) > 0), 'expected': expected, 'progress': progress(trip, seen, bool(delivered)),
         'truck': trip.vehicle and trip.vehicle.registration_number,
         'last_seen': {'place': seen['place'], 'at': seen['at']} if is_moving and seen['at'] and seen['place'] else None,
         'cargo': [{'description': item.description, 'quantity': item.quantity} for item in trip.cargo.all()],

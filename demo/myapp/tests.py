@@ -7,6 +7,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qsl
@@ -29,6 +30,7 @@ from rest_framework.test import APITestCase
 
 from .border_rules import SOURCES, papers_for
 from .borders import fewest_borders, suggest_route
+from .eta import expect
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
     RestChoice, StopRating, TripOffer,
@@ -1290,7 +1292,9 @@ class AgentTests(LoggedInTestCase):
         DutyChange.objects.create(driver=self.me, trip=trip, status='driving', started_at=self.hours(-2), location=Point(37, -1), place='Voi')
         line = self.one()
         self.assertIn('was planned 4h 0m ago. Asha Test was last seen near Voi, 2h 0m ago.', line['reason'])
-        self.assertIn('send you a new time', line['message'])
+        self.assertIn('We now expect it', line['message'])
+        DutyChange.objects.all().delete()  # nobody can say when
+        self.assertIn('send you a new time', self.one()['message'])
         Trips.objects.update(client=None)
         self.assertEqual(self.one()['offer']['contact']['email'], 'me@example.com')
 
@@ -1620,7 +1624,7 @@ class PortalTests(LoggedInTestCase):
         response = self.visitor('follow', code=code)
         self.assertEqual(set(response.data), {
             'company', 'trip', 'status', 'now', 'pickup', 'drop_off', 'pickup_time', 'drop_off_time', 'is_late', 'progress', 'truck',
-            'last_seen', 'cargo', 'steps', 'delivery',
+            'last_seen', 'cargo', 'steps', 'delivery', 'expected',
         })
         self.assertEqual((response.data['pickup'], response.data['drop_off'], response.data['is_late']), ('Embu', 'Voi', True))
         self.assertEqual(response.data['last_seen']['place'], 'Embu')
@@ -1641,6 +1645,166 @@ class PortalTests(LoggedInTestCase):
         for days, status, answer in ((29, 'completed', 200), (31, 'completed', 404), (31, 'in_progress', 200)):
             Trips.objects.update(status=status, drop_off_time=timezone.now() - timedelta(days=days))
             self.assertEqual(self.visitor('follow', code=code).status_code, answer)
+
+
+class ArrivalTests(LoggedInTestCase):
+    """Nairobi to Voi: about 330 km, so 5.5 hours of driving at 60 km an hour, and an hour of rest after 4."""
+    nairobi, voi, mombasa = Point(36.82, -1.29), Point(38.57, -3.39), Point(39.66, -4.04)
+
+    def setUp(self):
+        cache.clear()
+        self.kenya, self.now = make_country(), timezone.now()
+        make_town(self.kenya, 'Nairobi', -1.29, 36.82), make_town(self.kenya, 'Voi', -3.39, 38.57)
+        self.me, self.boss = make_driver('me'), make_member('boss')
+        self.tea = Client.objects.create(company=self.me.company, company_name='Tea', email='tea@example.com')
+        self.trip = make_trip(
+            self.me, status='in_progress', vehicle=make_vehicle(self.kenya), client=self.tea, drop_off_location=self.voi,
+            pickup_time=self.now - timedelta(hours=3), drop_off_time=self.now + timedelta(hours=12))
+
+    def at(self, hours):
+        return self.now + timedelta(hours=hours)
+
+    def step(self, kind, hours, point=None):
+        return TripStep.objects.create(trip=self.trip, driver=self.me, kind=kind, happened_at=self.at(hours), location=point or self.nairobi, planned_at=self.at(hours), free_minutes=120)
+
+    def duty(self, status, hours, driver=None, trip='same', point=None):
+        return DutyChange.objects.create(
+            driver=driver or self.me, trip=self.trip if trip == 'same' else trip, status=status, started_at=self.at(hours), location=point or self.nairobi)
+
+    def expected(self, now=None):
+        return expect(Trips.objects.get(id=self.trip.id), now or self.now)
+
+    def hours(self, now=None):
+        return (self.expected(now)['at'] - self.now) / timedelta(hours=1)
+
+    def test_road_and_rests_are_counted(self):
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        found = self.expected()
+        self.assertEqual((found['state'], found['late_minutes'], found['counts_rests'], found['unknown_borders']), ('on_way', 0, True, 0))
+        self.assertAlmostEqual(self.hours(), 4.5, delta=0.4)  # 3.5 more hours of driving, and the hour of rest
+        self.assertFalse(found['is_wide'])
+        self.assertLess(found['from'], found['at'])
+        self.assertLess(found['at'], found['to'])
+        self.assertEqual(found['at'].minute % 5, 0)
+
+    def test_a_night_that_may_not_be_needed_is_a_range(self):
+        # 485 km to Mombasa is a few minutes more than the 8 hours a day the rules allow
+        Trips.objects.filter(id=self.trip.id).update(drop_off_location=self.mombasa)
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        found = self.expected()
+        self.assertEqual((found['is_wide'], found['late_minutes']), (True, 0))  # it may still be on time
+        self.assertLess(found['from'], self.at(8))
+        self.assertGreater(found['to'], self.at(18))
+        Trips.objects.filter(id=self.trip.id).update(drop_off_time=self.at(5))
+        self.assertGreater(self.expected()['late_minutes'], 60)  # late even at the best of the two
+        self.log_in(self.boss)
+        self.client.get('/api/agent/')
+        line = Suggestion.objects.get(key__startswith='late_ahead')
+        self.assertIn('at least', line.title)
+        self.assertIn('We now expect it between', line.message)
+
+    def test_it_does_not_slide_when_only_steps_are_pressed(self):
+        self.step('left_pickup', -2)
+        first = self.hours()
+        self.assertAlmostEqual(first, 4.5, delta=0.4)
+        self.assertEqual(self.hours(self.at(1)), first)  # an hour later it is still the same time
+        self.assertEqual(self.expected(self.at(9))['state'], 'unknown')  # it should be there, and nobody said so
+
+    def test_old_or_missing_records_give_no_time(self):
+        self.assertEqual(self.expected(), {'state': 'unknown'})
+        self.step('left_pickup', -11)
+        duty = self.duty('driving', -10.5)
+        self.assertEqual(self.expected(), {'state': 'unknown'})  # they forgot to record a stop
+        duty.delete()
+        self.duty('driving', -8), self.duty('off_duty', -7)  # resting for the night is normal
+        self.assertEqual(self.expected()['state'], 'on_way')
+        self.assertEqual(self.expected(self.at(8))['state'], 'unknown')
+
+    def test_loading_is_counted_until_it_leaves(self):
+        self.step('arrived_pickup', -0.5)
+        self.assertEqual(self.expected()['state'], 'loading')
+        waiting = self.hours()
+        self.assertAlmostEqual(waiting, 7, delta=0.5)
+        self.duty('driving', -0.1)  # forgot to press "left"
+        self.assertLess(self.hours(), waiting)
+
+    def test_two_drivers_take_turns(self):
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        alone = self.hours()
+        self.trip.co_driver = make_driver('partner')
+        self.trip.save()
+        self.assertAlmostEqual(alone - self.hours(), 1, delta=0.1)
+        self.assertTrue(self.expected()['counts_rests'])
+
+    def test_a_country_without_rules_says_rests_are_not_counted(self):
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        with patch('myapp.eta.rules_for', return_value=('', None)):
+            self.assertFalse(self.expected()['counts_rests'])
+
+    def test_borders_ahead(self):
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        uganda = make_country('UG', 'Uganda', 'UGX')
+        plain = self.hours()
+        for _ in range(3):
+            BorderCrossing.objects.create(
+                trip=make_trip(self.me, status='completed'), position=0, leaves=self.kenya, enters=uganda, arrived_at=self.at(-50), left_at=self.at(-46))
+        crossing = SimpleNamespace(arrived_at=None, left_at=None)
+        with patch('myapp.eta.route_of', return_value=(['KE', 'UG', 'RW'], [crossing], True)):
+            self.assertAlmostEqual(self.hours(), plain + 4, delta=0.1)
+            self.assertEqual(self.expected()['unknown_borders'], 1)  # nobody has been at the second one
+            crossing.arrived_at = self.at(-3)
+            self.assertAlmostEqual(self.hours(), plain + 1, delta=0.1)
+            crossing.left_at = self.now
+            self.assertAlmostEqual(self.hours(), plain, delta=0.1)
+        with patch('myapp.eta.route_of', return_value=(['NL', 'DE'], [], False)):
+            self.assertEqual(self.expected()['unknown_borders'], 0)  # no waiting inside the EU
+
+    def test_the_states_at_both_ends(self):
+        arrived = self.step('arrived_drop_off', -0.2, self.voi)
+        self.assertEqual(self.expected(), {'state': 'arrived', 'at': arrived.happened_at})
+        self.step('delivered', 0, self.voi)
+        self.assertIsNone(self.expected())
+        for status in ('planned', 'completed', 'cancelled'):
+            Trips.objects.filter(id=self.trip.id).update(status=status)
+            self.assertIsNone(self.expected())
+
+    def share(self):
+        self.log_in(self.boss)
+        return self.client.post(f'/api/office/trips/{self.trip.id}/share/').data
+
+    def test_the_client_and_the_office_see_the_same_time(self):
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        Trips.objects.filter(id=self.trip.id).update(drop_off_time=self.at(3))
+        shared = self.share()
+        answer = self.client_class().post('/api/follow/', {'code': shared['code']}, format='json')
+        self.assertEqual(answer.data['expected']['at'], shared['expected']['at'])
+        self.assertTrue(answer.data['is_late'])  # will be, although the planned time has not passed
+        self.assertNotRegex(answer.content.decode(), 'Asha|driving|left_minutes|"lat"|"lng"')
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get(f'/api/office/trips/{self.trip.id}/share/').status_code, 403)
+
+    def test_the_agent_tells_the_client_before_it_is_late(self):
+        def found():
+            self.log_in(self.boss)
+            self.client.get('/api/agent/')
+            return Suggestion.objects.filter(key__startswith='late_ahead', status='open')
+        self.step('left_pickup', -2), self.duty('driving', -2)
+        self.assertFalse(found().exists())  # on time
+        Trips.objects.filter(id=self.trip.id).update(drop_off_time=self.at(3))
+        code = self.share()['code']
+        line = found().get()
+        self.assertEqual((line.action, line.offer['contact']['email']), ('message', 'tea@example.com'))
+        self.assertIn('We now expect it around', line.message)
+        self.assertIn(f'/follow#{code}', line.message)
+        self.assertNotRegex(line.message, 'Asha|rest')  # nothing about the driver
+        line.status = 'dismissed'
+        line.save()
+        self.assertFalse(found().exists())
+        Trips.objects.filter(id=self.trip.id).update(drop_off_time=self.at(0.5))  # another plan, and much later than it
+        self.assertTrue(found().exists())
+        Trips.objects.filter(id=self.trip.id).update(drop_off_time=self.at(-0.5))
+        self.client.get('/api/agent/')
+        self.assertIn('We now expect it around', Suggestion.objects.get(key__startswith='late_finish', status='open').message)
 
 
 class BorderRuleTests(SimpleTestCase):

@@ -20,6 +20,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from cities.models import City
+from django.conf import settings
 from django.contrib.gis.db.models.functions import Distance
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
@@ -34,6 +35,7 @@ from rest_framework.response import Response
 from .borders import not_ready
 from .dashboard import last_seen, papers_running_out
 from .asking import offer_to
+from .eta import expect, late_by
 from .maps import in_unit
 from .matcher import find_matches, load_of
 from .models import Company, RestChoice, Suggestion, TripOffer, Trips, TripStep
@@ -155,11 +157,53 @@ def late_trips(company, trips, now):
                 reason += f" {person_name(trip.driver)} was last seen near {seen['place']}, {long(now - seen['at'])} ago."
                 text += f" The driver was last near {seen['place']}."
             if trip.client:
-                contact, text = to_client(trip.client), text + ' We are checking with the driver, and will send you a new time.'
+                expected = None if is_start else expect(trip, now)
+                contact, text = to_client(trip.client), text + (
+                    f" We now expect it {around(expected, trip.drop_off_location)}." if expected and expected['state'] == 'on_way'
+                    else ' We are checking with the driver, and will send you a new time.')
             else:
                 contact, text = to_driver(trip.driver), text + ' Please tell us where you are and when you expect to arrive.'
             return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', letter(company, contact['name'], text), contact=contact)
         yield Problem(f"{'late_start' if is_start else 'late_finish'}:{trip.id}:{due.isoformat()}", write, trip)
+
+
+def around(expected, point):
+    """"around 14:00", or both ends when they are far apart."""
+    if expected['is_wide']:
+        return f"between {local(expected['from'], point)} and {local(expected['to'], point)}"
+    return f"around {local(expected['at'], point)}"
+
+
+def late_ahead(company, trips, now):
+    """Trucks that are not late yet, but will be. The client hears it before they have to call."""
+    for trip in trips:
+        expected = expect(trip, now)
+        late = late_by(expected)
+        if not late:
+            continue
+
+        def write(trip=trip, expected=expected, late=late):
+            late = long(timedelta(minutes=late))
+            title = f"Will arrive {'at least' if expected['is_wide'] else 'about'} {late} late: {route(trip)}"
+            reason = (
+                f"Expected {around(expected, trip.drop_off_location)}, counting the road that is left"
+                f"{' and the rests' if expected['counts_rests'] else ', but no rests'}. The plan was {local(trip.drop_off_time, trip.drop_off_location)}."
+            )
+            if expected['unknown_borders']:
+                reason += ' Waiting at a border is not counted, so it could be later.'
+            if not trip.client:
+                return suggest(title, reason + ' This trip has no client to write to.', link=f'/trips/{trip.id}')
+            contact = to_client(trip.client)
+            link = trip.client_links.filter(ended_at=None).first()
+            text = (
+                f'Trip {trip.id}, {route(trip)}, will be later than planned. We now expect it '
+                f"{around(expected, trip.drop_off_location)}. The plan was {local(trip.drop_off_time, trip.drop_off_location)}. We are sorry for the delay."
+            )
+            if link:
+                text += f'\n\nYou can follow it here:\n{settings.FRONTEND_URL}/follow#{link.code}'
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', letter(company, contact['name'], text), contact=contact)
+        # Asked again if the plan changes, or for every three hours it gets worse
+        yield Problem(f'late_ahead:{trip.id}:{trip.drop_off_time.isoformat()}:{late // 180}', write, trip)
 
 
 def spare_truck(company, trip, last_day):
@@ -534,6 +578,7 @@ def find(company, is_owner):
     # A truck held at a stop gets one message, not a second one for being late
     known = delivered | {problem.trip.id for problem in held}
     yield from late_trips(company, [trip for trip in on_road if trip.drop_off_time < now and trip.id not in known], now)
+    yield from late_ahead(company, [trip for trip in moving if trip.drop_off_time >= now and trip.id not in known], now)
     yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
     yield from trips_said_no_to(company, now)
     yield from trucks_to_swap(company, now)
@@ -594,7 +639,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue'),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
     }
