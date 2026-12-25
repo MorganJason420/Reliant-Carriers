@@ -8,6 +8,7 @@ What happens on Approve depends on the action:
   message     the words are saved, and the person sends them from their own WhatsApp or email. The app sends nothing.
   close_trip  the trip is marked as completed
   swap_truck  the trip gets another truck
+  offer       the trip goes to another driver, who is asked to accept it
   invoice     the invoice is made
   check       nothing. It only says that someone dealt with it.
 """
@@ -32,7 +33,9 @@ from rest_framework.response import Response
 
 from .borders import not_ready
 from .dashboard import last_seen, papers_running_out
-from .models import Company, RestChoice, Suggestion, Trips, TripStep
+from .asking import offer_to
+from .matcher import find_matches, load_of
+from .models import Company, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
@@ -193,6 +196,53 @@ def trucks_to_swap(company, now):
                 truck={'id': spare.id, 'from': truck.registration_number, 'to': spare.registration_number},
             )
         yield Problem(f'truck_papers:{trip.id}:{truck.id}:{last_day}', write, trip)
+
+
+FIX_FIRST = {
+    TripOffer.Reason.TIME: 'Give the trip more time first, because the next driver would have the same problem.',
+    TripOffer.Reason.ROUTE: 'Sort out the route or the stop first, because the next driver would have the same problem.',
+}
+
+
+def trips_said_no_to(company, now):
+    """Finds the next best driver. A trip that was called unsafe is not simply passed on to someone else."""
+    current = TripOffer.objects.filter(trip__company=company, is_current=True, trip__status=Trips.Status.PLANNED).select_related(
+        'driver', 'vehicle', 'trip__driver', 'trip__co_driver', 'trip__vehicle', 'trip__company__country').order_by('trip__pickup_time', 'id')
+    for offer in current.filter(status=TripOffer.Status.DECLINED):
+        def write(offer=offer, trip=offer.trip):
+            who, is_driver = person_name(offer.driver), offer.driver_id == trip.driver_id
+            title = f"{who} said no{' for safety' if offer.is_safety else ''}: {route(trip)}"
+            reason = f'Their reason: {offer.get_reason_display()}.' + (f' "{offer.note}"' if offer.note else '')
+            if offer.late_minutes:
+                reason += f' By their duty log they would have arrived {long(timedelta(minutes=offer.late_minutes))} late, with every rest.'
+            edit = f'/trips/{trip.id}/edit'
+            if offer.reason in FIX_FIRST:
+                return suggest(title, f'{reason} {FIX_FIRST[offer.reason]}', link=edit)
+            if not is_driver:
+                return suggest(title, f'{reason} They were the co-driver, so choose another one, or check that one driver has enough time.', link=edit)
+            if offer.reason == TripOffer.Reason.TRUCK and offer.vehicle:  # the matcher leaves this truck out
+                reason += f' Have {offer.vehicle.registration_number} checked before anyone drives it.'
+            best = next((one for one in find_matches(company, load_of(trip, for_another=True), trip.id)['options'] if (
+                one['arrival'] and not one['late_minutes'] and not one['late_start_minutes'])), None)
+            if not best:
+                return suggest(title, f'{reason} Nobody else can do it in time, so give it more time or tell the client.', link=edit)
+            reason += f" The next best is {best['driver']['name']} with {best['truck']['name']}, who can be there on time."
+            if best['check']:
+                reason += f" Check first: {' '.join(best['check'])}"
+            return suggest(title, reason, Action.OFFER, f'/trips/{trip.id}', next={'driver': best['driver'], 'truck': best['truck']})
+        yield Problem(f'declined:{offer.id}', write, offer.trip)
+    for offer in current.filter(status=TripOffer.Status.OPEN, answer_by__lt=now):
+        def write(offer=offer, trip=offer.trip):
+            contact = to_driver(offer.driver)
+            return suggest(
+                f'{person_name(offer.driver)} has not answered: {route(trip)}',
+                f'They were asked {long(now - offer.asked_at)} ago. The pickup is on {local(trip.pickup_time, trip.pickup_location)}. '
+                'Ask them again, or open the trip and offer it to someone else.', Action.MESSAGE, f'/trips/{trip.id}',
+                letter(company, contact['name'], (
+                    f'Could you please tell us if you can take trip {trip.id}, {route(trip)}? The pickup is on '
+                    f'{local(trip.pickup_time, trip.pickup_location)}. You can accept or say no in the app. Saying no is fine, we only need to know.'
+                )), contact=contact)
+        yield Problem(f'no_answer:{offer.id}', write, offer.trip)
 
 
 def border_papers(company, now):
@@ -408,6 +458,7 @@ def find(company, is_owner):
     known = delivered | {problem.trip.id for problem in held}
     yield from late_trips(company, [trip for trip in on_road if trip.drop_off_time < now and trip.id not in known], now)
     yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
+    yield from trips_said_no_to(company, now)
     yield from trucks_to_swap(company, now)
     yield from border_papers(company, now)
     yield from tight_trips(company, now)
@@ -464,7 +515,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
     }
@@ -491,7 +542,7 @@ class DecisionSerializer(serializers.Serializer):
     message = serializers.CharField(max_length=2000, required=False, allow_blank=True)
 
 
-def carry_out(suggestion, details):
+def carry_out(suggestion, details, user):
     """Does what was approved. Returns what happened, or a reason it could not be done."""
     trip, offer = suggestion.trip, details['offer']
     if suggestion.action == Action.CLOSE_TRIP:
@@ -502,6 +553,13 @@ def carry_out(suggestion, details):
         trip.vehicle_id = offer['truck']['id']
         trip.save(update_fields=['vehicle'])
         return f"The truck was changed from {offer['truck']['from']} to {offer['truck']['to']}.", None
+    if suggestion.action == Action.OFFER:
+        wanted = offer['next']
+        company = suggestion.company
+        problem = offer_to(trip, company.drivers.get(id=wanted['driver']['id']), company.vehicles.get(id=wanted['truck']['id']), user)
+        if problem:
+            return None, problem
+        return f"The trip was offered to {wanted['driver']['name']}, with {wanted['truck']['name']}.", None
     if suggestion.action == Action.INVOICE:
         wanted = offer['invoice']
         invoice, problem = create_invoice(trip, wanted['due_on'], wanted['tax_percent'], wanted['notes'], include_waiting=True)
@@ -543,7 +601,7 @@ def api_agent_decision(request, suggestion_id):
                 if not data.get('message'):
                     raise serializers.ValidationError({'message': 'Please write a message.'})
                 suggestion.message = data['message']
-            result, reason = carry_out(suggestion, details)
+            result, reason = carry_out(suggestion, details, request.user)
             if reason:
                 return refuse(reason)
             suggestion.status, suggestion.result = Status.APPROVED, result

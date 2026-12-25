@@ -6,7 +6,7 @@ from django.views import View
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
-from django.db.models import Max, OuterRef, Q, Subquery, Sum
+from django.db.models import Exists, Max, OuterRef, Q, Subquery, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -21,7 +21,7 @@ from .authentication import TOO_MANY, is_blocked, token_for
 from .emails import send_confirmation
 from .fuel import consumption, units_for
 from .hours import hours_left
-from .models import Driver, DutyChange, FillUp, Membership, Trips, Vehicle
+from .models import Driver, DutyChange, FillUp, Membership, TripOffer, Trips, Vehicle
 from .office import trip_warnings
 from .permissions import InCompany
 from cities.models import Country
@@ -143,7 +143,9 @@ def trips_for(user):
     trips = Trips.objects.filter(company=user.membership.company_id)
     if user.membership.is_office:
         return trips
-    return trips.filter(Q(driver__user=user) | Q(co_driver__user=user))
+    # A trip someone said no to leaves their list, until they are asked again (see asking.py)
+    said_no = TripOffer.objects.filter(trip=OuterRef('pk'), driver__user=user, is_current=True, status=TripOffer.Status.DECLINED)
+    return trips.filter(Q(driver__user=user) | Q(co_driver__user=user)).exclude(Q(status=Trips.Status.PLANNED) & Exists(said_no))
 
 
 @api_view(['GET'])

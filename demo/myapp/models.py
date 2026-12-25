@@ -419,6 +419,59 @@ class BorderCrossing(PlacedRecord):
         return f"Trip {self.trip_id}: {self.leaves.name} to {self.enters.name}"
 
 
+class TripOffer(models.Model):
+    """
+    One driver being asked to take one trip, and their answer. Old ones are kept, with is_current off, as the record of
+    who was asked and what they said. See asking.py and offers.py.
+    """
+    class Status(models.TextChoices):
+        OPEN = 'open', 'No answer yet'
+        ACCEPTED = 'accepted', 'Accepted'
+        DECLINED = 'declined', 'Declined'
+        WITHDRAWN = 'withdrawn', 'Ended without an answer'
+
+    class Reason(models.TextChoices):
+        REST = 'rest', 'I need rest, or my hours do not fit'
+        TIME = 'time', 'The times cannot be met safely'
+        TRUCK = 'truck', 'The truck is not safe or not ready'
+        ROUTE = 'route', 'The route or a stop is not safe'
+        PERSONAL = 'personal', 'A personal reason'
+        PAY = 'pay', 'The pay or the terms'
+        OTHER = 'other', 'Another reason'
+
+    SAFETY = (Reason.REST, Reason.TIME, Reason.TRUCK, Reason.ROUTE)
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='offers')
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='offers')
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', help_text="The truck when they answered")
+    is_current = models.BooleanField(default=True)
+    is_changed = models.BooleanField(default=False, help_text="Asked again because the times or places changed")
+    terms = models.CharField(max_length=100, editable=False, help_text="The times and places the answer is about")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    reason = models.CharField(max_length=20, choices=Reason.choices, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    asked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    asked_at = models.DateTimeField(default=now)
+    answer_by = models.DateTimeField(help_text="After this the office is told that there is no answer")
+    answered_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    late_minutes = models.PositiveIntegerField(
+        null=True, blank=True, help_text="How late they would arrive with every rest, as worked out when they answered")
+
+    class Meta:
+        ordering = ['asked_at', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['trip', 'driver'], condition=models.Q(is_current=True), name='one_offer_at_a_time'),
+        ]
+
+    @property
+    def is_safety(self):
+        return self.reason in self.SAFETY
+
+    def __str__(self):
+        return f"{self.driver}: {self.get_status_display()}"
+
+
 class RestChoice(PlacedRecord):
     """
     What a driver decided about resting. The app advises and the driver decides, so this never stops anyone.
@@ -597,6 +650,7 @@ class Suggestion(models.Model):
         CLOSE_TRIP = 'close_trip', 'Complete the trip'
         SWAP_TRUCK = 'swap_truck', 'Change the truck'
         INVOICE = 'invoice', 'Make the invoice'
+        OFFER = 'offer', 'Offer the trip to another driver'
         CHECK = 'check', 'Look at it'
 
     class Status(models.TextChoices):

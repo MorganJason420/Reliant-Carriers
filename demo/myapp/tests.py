@@ -31,7 +31,7 @@ from .border_rules import SOURCES, papers_for
 from .borders import fewest_borders, suggest_route
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
-    RestChoice,
+    RestChoice, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
     Notification, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
@@ -3058,7 +3058,8 @@ class TrialTests(LoggedInTestCase):
         self.assertEqual(self.client.post('/api/office/clients/', {'company_name': 'Tea'}).status_code, 201)
 
 
-class MatcherTests(LoggedInTestCase):
+class MatcherCase(LoggedInTestCase):
+    """Drivers, trucks and towns to match, shared by the two groups of tests below."""
     nairobi, voi, mombasa = (36.82, -1.29), (38.57, -3.39), (39.66, -4.04)
 
     def setUp(self):
@@ -3107,6 +3108,8 @@ class MatcherTests(LoggedInTestCase):
     def why(self, found, name):
         return next(one['why'] for one in found['left_out'] if one['name'].startswith(name))
 
+
+class MatcherTests(MatcherCase):
     def test_the_nearest_pair_comes_first_and_says_why(self):
         found = self.match(weight=9000)
         self.assertEqual(self.names(found), [('KAA 1', 'Asha'), ('KBB 2', 'Ben')])
@@ -3205,6 +3208,179 @@ class MatcherTests(LoggedInTestCase):
             self.assertEqual(len(self.match()['options']), 3)
         print(f'\nmatched 42 trucks in {time.perf_counter() - begun:.2f} s')
         self.assertLess(len(queries), 60)
+
+
+class OfferTests(MatcherCase):
+    """Uses the same drivers and trucks as the matcher: Asha and KAA 1 in Nairobi, Ben and KBB 2 in Mombasa."""
+
+    def setUp(self):
+        super().setUp()
+        self.office = User.objects.get(username='office')
+        self.job = self.trip(self.asha, self.near, 24, 48, self.nairobi, self.voi)
+
+    def ask(self, code=200, trip=None, **who):
+        self.log_in(self.office)
+        response = self.client.post(f'/api/office/trips/{(trip or self.job).id}/ask/', who, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return TripOffer.objects.filter(trip=trip or self.job, is_current=True).first()
+
+    def answer(self, driver, offer, answer='accept', code=200, **data):
+        self.log_in(driver.user)
+        response = self.client.post(f'/api/trips/{offer.trip_id}/offer/', {'offer': offer.id, 'answer': answer, **data}, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        offer.refresh_from_db()
+        return response.data
+
+    def mine(self, driver):
+        self.log_in(driver.user)
+        return self.client.get('/api/offers/').data['offers']
+
+    def bell(self, user):
+        self.log_in(user)
+        return [item['kind'] for item in self.client.get('/api/notifications/').data['items']]
+
+    def agent(self):
+        self.log_in(self.office)
+        return {line['title'].split(':')[0]: line for line in self.client.get('/api/agent/').data['suggestions']}
+
+    def edit(self, **changes):
+        self.log_in(self.office)
+        self.assertEqual(self.client.patch(f'/api/office/trips/{self.job.id}/', changes, format='json').status_code, 200)
+
+    def test_a_driver_is_asked_and_accepts(self):
+        self.assertEqual(self.bell(self.asha.user), ['new_trip'])  # planned without asking, as before
+        offer = self.ask()
+        self.assertEqual(self.bell(self.asha.user), ['offer'])
+        shown, = self.mine(self.asha)
+        self.assertEqual((shown['truck'], shown['late_minutes'], shown['clash'], shown['has_rules']), ('KAA 1', 0, '', True))
+        self.answer(self.asha, offer)
+        self.answer(self.asha, offer)  # sent twice
+        self.assertEqual((offer.status, offer.late_minutes), ('accepted', 0))
+        self.assertEqual((self.mine(self.asha), self.bell(self.office)), ([], ['accepted']))
+
+    def test_saying_no_takes_it_off_their_list_and_can_be_undone(self):
+        offer = self.ask()
+        self.answer(self.asha, offer, 'decline', 400)  # needs a reason
+        self.answer(self.asha, offer, 'accept', 400, reason='rest')
+        self.answer(self.asha, offer, 'decline', reason='personal', note='Family')
+        self.assertNotIn(self.job.id, [trip['id'] for trip in self.client.get('/api/trips/').data])
+        self.assertEqual(self.client.get(f'/api/trips/{self.job.id}/').status_code, 404)
+        self.assertEqual(self.bell(self.asha.user), [])
+        self.assertEqual(self.bell(self.office), ['declined'])
+        self.assertEqual(self.mine(self.asha)[0]['status'], 'declined')
+        self.answer(self.asha, offer)
+        self.assertEqual((offer.status, offer.reason, offer.note), ('accepted', '', ''))
+        self.answer(self.asha, offer, 'decline', reason='personal')  # and something can come up later
+        Trips.objects.filter(id=self.job.id).update(status='in_progress')
+        self.answer(self.asha, offer, 'accept', 400)
+
+    def test_the_agent_offers_it_to_the_next_best(self):
+        self.answer(self.asha, self.ask(), 'decline', reason='personal')
+        line = self.agent()['Asha Test said no']
+        self.assertEqual((line['action'], line['offer']['next']['driver']['name'], line['urgent']), ('offer', 'Ben Test', True))
+        response = self.client.post(f"/api/agent/{line['id']}/", {'decision': 'approve', 'version': line['version']}, format='json')
+        self.assertIn('offered to Ben Test', response.data['result'])
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.driver, self.ben)
+        self.assertEqual(len(self.mine(self.ben)), 1)
+        self.assertEqual(self.mine(self.asha), [])
+        self.assertEqual(self.job.offers.count(), 2)  # her answer is kept
+        found = self.client.get('/api/office/match/', {'trip': self.job.id, 'another': True, 'start': self.job.pickup_time.isoformat()})
+        self.assertEqual(found.status_code, 403)  # Asha is not the office
+        self.log_in(self.office)
+        found = self.client.get('/api/office/match/', {'trip': self.job.id, 'another': True, 'start': self.job.pickup_time.isoformat()}).data
+        self.assertEqual((self.why(found, 'Asha'), self.why(found, 'Ben')), ('said no to this trip', 'already has this trip'))
+
+    def test_an_unsafe_trip_is_not_passed_on(self):
+        offer = self.ask()
+        for reason, words in (('time', 'Give the trip more time first'), ('route', 'Sort out the route')):
+            self.answer(self.asha, offer, 'decline', reason=reason, note='Bandits' if reason == 'route' else '')
+            offer.status = 'open'
+            line = self.agent()['Asha Test said no for safety']
+            self.assertEqual(line['action'], 'check')
+            self.assertIn(words, line['reason'])
+            self.answer(self.asha, offer)
+        # Close enough to get there within Kenya's 8 hours. From Mombasa it is just too far.
+        Trips.objects.filter(vehicle=self.far).update(drop_off_location=Point(*self.voi))
+        self.answer(self.asha, offer, 'decline', reason='truck')
+        line = self.agent()['Asha Test said no for safety']
+        self.assertEqual(line['offer']['next']['truck']['name'], 'KBB 2')  # never the truck she called unsafe
+        self.assertIn('Have KAA 1 checked before anyone drives it', line['reason'])
+        Vehicle.objects.filter(id=self.far.id).update(insurance_expiry=timezone.localdate())
+        self.assertEqual(self.agent()['Asha Test said no for safety']['action'], 'check')
+
+    def test_what_the_hours_showed_is_kept(self):
+        Trips.objects.filter(id=self.job.id).update(drop_off_time=self.job.pickup_time + timedelta(hours=4))
+        offer = self.ask()
+        self.assertGreater(self.mine(self.asha)[0]['late_minutes'], 120)
+        self.answer(self.asha, offer, 'decline', reason='rest', seconds_ago=3600)
+        self.assertGreater(offer.late_minutes, 120)
+        self.assertIsNotNone(offer.sent_at)
+        self.assertGreaterEqual(offer.answered_at, offer.asked_at)
+        self.assertIn('late, with every rest', self.agent()['Asha Test said no for safety']['reason'])
+
+    def test_a_clash_a_team_and_no_truck(self):
+        self.ask()
+        other = self.trip(self.asha, None, 30, 40, self.nairobi, self.voi)
+        self.assertEqual(self.mine(self.asha)[0]['clash'], f'is on trip {other.id} then')
+        self.answer(self.asha, self.ask(trip=other), 'decline', reason='personal')
+        self.assertEqual(self.mine(self.asha)[0]['clash'], '')
+        Trips.objects.filter(id=self.job.id).update(co_driver=self.ben)
+        self.assertEqual((self.mine(self.asha)[0]['is_team'], self.mine(self.asha)[0]['arrival']), (True, None))
+        Trips.objects.filter(id=self.job.id).update(co_driver=None, vehicle=None)
+        self.assertIsNone(self.mine(self.asha)[0]['arrival'])
+
+    def test_other_times_ask_again_but_small_changes_do_not(self):
+        offer = self.ask()
+        self.answer(self.asha, offer)
+        self.edit(cargo=[{'description': 'Tea', 'quantity': 1}])
+        offer.refresh_from_db()
+        self.assertTrue(offer.is_current)
+        self.edit(drop_off_time=(self.now + timedelta(hours=60)).isoformat())
+        offer.refresh_from_db()
+        self.assertEqual((offer.is_current, offer.status), (False, 'accepted'))
+        self.assertTrue(self.mine(self.asha)[0]['is_changed'])
+        self.answer(self.asha, offer, code=400)  # the old question
+        self.edit(status='cancelled')
+        self.assertEqual(self.mine(self.asha), [])
+        self.assertEqual(self.job.offers.filter(status='withdrawn').count(), 1)
+
+    def test_the_trip_form_can_ask(self):
+        self.log_in(self.office)
+        details = {
+            'pickup_town': self.towns['Nairobi'].id, 'drop_off_town': self.towns['Voi'].id, 'driver': self.asha.id, 'co_driver': self.ben.id,
+            'pickup_time': (self.now + timedelta(hours=70)).isoformat(), 'drop_off_time': (self.now + timedelta(hours=90)).isoformat()}
+        for ask, count in ((True, 2), (False, 0)):  # both drivers are asked
+            made = self.client.post('/api/office/trips/', {**details, 'ask_driver': ask}, format='json').data
+            self.assertEqual((made['ask_driver'], TripOffer.objects.filter(trip=made['id']).count()), (ask, count))
+
+    def test_no_answer_reaches_the_office(self):
+        offer = self.ask()
+        self.assertAlmostEqual((offer.answer_by - self.now) / timedelta(hours=1), 12, delta=0.1)
+        self.assertEqual(self.bell(self.office), [])
+        TripOffer.objects.update(answer_by=self.now)
+        self.assertEqual(self.bell(self.office), ['no_answer'])
+        line = self.agent()['Asha Test has not answered']
+        self.assertEqual(line['action'], 'message')
+        self.assertIn('Saying no is fine', line['message'])
+
+    def test_who_may_ask_and_answer(self):
+        offer = self.ask()
+        self.answer(self.ben, offer, code=404)
+        rival = make_company('Rival')
+        self.log_in(make_member('rival', company=rival))
+        for method, page in (('get', f'trips/{self.job.id}/offer'), ('post', f'office/trips/{self.job.id}/ask')):
+            self.assertEqual(getattr(self.client, method)(f'/api/{page}/').status_code, 404)
+        self.log_in(self.asha.user)
+        self.assertEqual(self.client.post(f'/api/office/trips/{self.job.id}/ask/').status_code, 403)
+        self.ask(400, driver=make_driver('spy', rival).id)
+        gone = self.driver('gone', 'Gone')
+        User.objects.filter(id=gone.user_id).update(is_active=False)
+        self.ask(400, driver=gone.id)
+        Trips.objects.filter(id=self.job.id).update(co_driver=self.ben)
+        self.ask(400, driver=self.ben.id)
+        Trips.objects.filter(id=self.job.id).update(status='in_progress')
+        self.ask(400)
 
 
 class RestAheadTests(SimpleTestCase):
@@ -3408,7 +3584,7 @@ class DemoTests(LoggedInTestCase):
                     self.assertEqual(day['business'] is not None, role == 'owner')
                     self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 2)
                     found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
-                    self.assertEqual(found, {'message', 'swap_truck', 'close_trip', 'check'} | ({'invoice'} if role == 'owner' else set()))
+                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check'} | ({'invoice'} if role == 'owner' else set()))
                     if role == 'owner':
                         money = self.client.get('/api/money/?days=90').data
                         self.assertEqual((money['counted'], money['losing'], money['no_price']), (16, 1, 0))

@@ -15,7 +15,7 @@ from rest_framework.response import Response
 
 from .borders import not_ready
 from .dashboard import papers_running_out
-from .models import Driver, Notification, Trips, TripStep
+from .models import Driver, Notification, TripOffer, Trips, TripStep
 from .money import overdue
 from .permissions import InCompanyAnytime
 from .places import nearest_place
@@ -63,8 +63,28 @@ def resting(user, now):
             yield f'{kind}:{trip.id}:{duty.id}', {'kind': kind, 'trip': trip, 'time': duty.started_at, 'name': driver.firstname}
 
 
+def offers(user, now):
+    """For the driver: a trip to answer. For the office: who said no or nothing, and for a day who said yes."""
+    current = TripOffer.objects.filter(
+        trip__company=user.membership.company_id, is_current=True, trip__status=Trips.Status.PLANNED,
+    ).select_related('trip', 'driver').order_by('trip__pickup_time', 'id')
+    if not user.membership.is_office:
+        for offer in current.filter(driver__user=user, status=TripOffer.Status.OPEN):
+            yield f'offer:{offer.id}', {'kind': 'offer', 'trip': offer.trip, 'time': offer.trip.pickup_time, 'link': '/'}
+        return
+    for offer in current:
+        details = {'trip': offer.trip, 'name': offer.driver.firstname, 'time': offer.trip.pickup_time}
+        if offer.status == TripOffer.Status.DECLINED:
+            yield f'declined:{offer.id}', {'kind': 'declined', **details}
+        elif offer.status == TripOffer.Status.OPEN and offer.answer_by < now:
+            yield f'no_answer:{offer.id}', {'kind': 'no_answer', **details}
+        elif offer.status == TripOffer.Status.ACCEPTED and offer.answered_at > now - timedelta(days=1):
+            yield f'accepted:{offer.id}', {'kind': 'accepted', **details}
+
+
 def new_trips(user, now):
-    trips = trips_for(user).filter(status=Trips.Status.PLANNED, pickup_time__gte=now)
+    asked = TripOffer.objects.filter(driver__user=user, is_current=True, status=TripOffer.Status.OPEN)
+    trips = trips_for(user).filter(status=Trips.Status.PLANNED, pickup_time__gte=now).exclude(offers__in=asked)
     for trip in trips.order_by('pickup_time', 'id'):
         yield f'new_trip:{trip.id}', {'kind': 'new_trip', 'trip': trip, 'time': trip.pickup_time}
 
@@ -86,7 +106,7 @@ def paper(page, record_id, name, document, expiry):
 def needs_attention(user):
     """Everything this person should know now, as {key: details}, the most urgent first."""
     now = timezone.now()
-    found = {**dict(resting(user, now)), **dict(late_trips(user, now)), **dict(border_papers(user, now))}
+    found = {**dict(resting(user, now)), **dict(offers(user, now)), **dict(late_trips(user, now)), **dict(border_papers(user, now))}
     if user.membership.is_office:
         found = {**dict(held_or_delivered(user, now)), **found}
         found.update(
@@ -120,8 +140,8 @@ def show(notification, details):
     details = dict(details)
     trip = details.pop('trip', None)
     if trip:
+        details.setdefault('link', f'/trips/{trip.id}')
         details.update(
-            link=f'/trips/{trip.id}',
             pickup=nearest_place(trip.pickup_location), drop_off=nearest_place(trip.drop_off_location),
         )
     return {'id': notification.id, 'is_read': notification.read_at is not None, **details}

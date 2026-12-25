@@ -19,9 +19,10 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from .asking import terms_of
 from .hours import DutyChange, drive, periods_of, rules_for
 from .maps import in_unit, progress
-from .models import Trips, TripStep, Vehicle
+from .models import TripOffer, Trips, TripStep, Vehicle
 from .office import CLOSED, DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .rest import speed_in, way_of
@@ -99,7 +100,9 @@ def look_at_trucks(company, load, diary_of):
                if getattr(truck, name) and getattr(truck, name) < load['last_day']]
         if load['type'] and truck.vehicle_type != load['type']:
             continue  # asked for, so not worth a line
-        if diary.why_not:
+        if truck.id in load['unsafe_trucks']:
+            why = 'was called unsafe by a driver for this trip'
+        elif diary.why_not:
             why = diary.why_not
         elif old:
             why = f"has papers that run out first: {', '.join(old)}"
@@ -125,7 +128,9 @@ def look_at_drivers(company, load, diary_of, now):
         if driver.user and not driver.user.is_active:
             continue
         diary = diary_of(driver=driver)
-        if diary.why_not:
+        if driver.id in load['no_thanks']:
+            why = load['no_thanks'][driver.id]
+        elif diary.why_not:
             why = diary.why_not
         elif driver.licence_expiry and driver.licence_expiry < load['last_day']:
             why = f'has a licence that runs out on {day(driver.licence_expiry)}'
@@ -235,6 +240,49 @@ def explain(pair, load, company, now):
     }
 
 
+def foresee(trip, driver):
+    """
+    For the driver who is asked: does this trip fit them? None for what cannot be known, and always with a co-driver,
+    because two people can take turns.
+    """
+    now = timezone.now()
+    road, _ = way_of(trip)
+    load = {'pickup': trip.pickup_location, 'start': trip.pickup_time, 'metres': road['metres'] if road else straight(trip.pickup_location, trip.drop_off_location)}
+    others = trip.company.trips.exclude(id=trip.id).exclude(status__in=CLOSED).select_related('company__country').prefetch_related('steps')
+    # Not the ones they said no to themselves
+    theirs = others.filter(Q(driver=driver) | Q(co_driver=driver)).exclude(
+        offers__in=TripOffer.objects.filter(driver=driver, is_current=True, status=TripOffer.Status.DECLINED))
+    diary = Diary(list(theirs), None, trip.pickup_time, trip.drop_off_time, now)
+    found = {'metres': load['metres'], 'clash': diary.why_not, 'arrival': None, 'late_minutes': None, 'has_rules': False, 'is_team': bool(trip.co_driver_id)}
+    if not trip.vehicle or trip.co_driver_id:
+        return found
+    truck = Diary(list(others.filter(vehicle=trip.vehicle)), None, trip.pickup_time, trip.drop_off_time, now)
+    truck.place = None  # the empty drive is for the office to plan
+    _, _, arrival = try_out(trip.vehicle, truck, driver, diary, load, now)
+    if arrival < now + NEVER:
+        found.update(arrival=arrival, late_minutes=int(max(arrival - trip.drop_off_time, timedelta()).total_seconds() // 60))
+    return {**found, 'has_rules': bool(rules_for(trip.vehicle.registration_country.code)[0])}
+
+
+def load_of(trip, for_another=False):
+    """A saved trip as a load to match. for_another leaves out whoever has it now."""
+    road, _ = way_of(trip)
+    no_thanks = {
+        offer.driver_id: 'said no to this trip' for offer in trip.offers.filter(status=TripOffer.Status.DECLINED, terms=terms_of(trip))}
+    if for_another:
+        no_thanks.setdefault(trip.driver_id, 'already has this trip')
+    if trip.co_driver_id:
+        no_thanks[trip.co_driver_id] = 'is the co-driver on this trip'
+    return {
+        'pickup': trip.pickup_location, 'drop_off': trip.drop_off_location, 'start': trip.pickup_time, 'end': trip.drop_off_time, 'has_end': True,
+        'metres': road['metres'] if road else straight(trip.pickup_location, trip.drop_off_location), 'has_road': bool(road),
+        'last_day': timezone.localdate(trip.drop_off_time), 'weight': sum(item.weight_kg or 0 for item in trip.cargo.all()),
+        'type': None, 'no_thanks': no_thanks,
+        'unsafe_trucks': set(trip.offers.filter(
+            status=TripOffer.Status.DECLINED, reason=TripOffer.Reason.TRUCK).values_list('vehicle', flat=True)),
+    }
+
+
 def find_matches(company, load, skip_trip=None):
     now = timezone.now()
     trips = company.trips.exclude(id=skip_trip).select_related('company__country').prefetch_related('steps')
@@ -294,6 +342,7 @@ class LoadSerializer(serializers.Serializer):
     weight = serializers.FloatField(required=False, min_value=0, max_value=1_000_000)
     type = serializers.ChoiceField(choices=Vehicle.Type.choices, required=False)
     trip = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)  # when changing a trip
+    another = serializers.BooleanField(default=False)  # someone other than who has the trip now
 
     def validate_weight(self, weight):
         if not isfinite(weight):  # "nan" counts as a number in Python
@@ -319,6 +368,9 @@ def api_match(request):
     serializer.is_valid(raise_exception=True)
     data, company = serializer.validated_data, company_of(request)
     trip = get_object_or_404(company.trips, id=data['trip']) if 'trip' in data else None
+    if trip and data['another']:
+        found = find_matches(company, load_of(trip, for_another=True), trip.id)
+        return Response(found)
     pickup = data['pickup'].location if 'pickup' in data else trip.pickup_location
     drop_off = data['drop_off'].location if 'drop_off' in data else trip.drop_off_location
     road = find_road(pickup, drop_off)
@@ -328,5 +380,6 @@ def api_match(request):
     found = find_matches(company, {
         'pickup': pickup, 'drop_off': drop_off, 'metres': length, 'has_road': bool(road), 'start': data['start'], 'end': end, 'has_end': 'end' in data,
         'last_day': timezone.localdate(end), 'weight': data.get('weight', 0), 'type': data.get('type'),
+        **({name: load_of(trip)[name] for name in ('no_thanks', 'unsafe_trucks')} if trip else {'no_thanks': {}, 'unsafe_trucks': set()}),
     }, trip and trip.id)
     return Response({**found, 'distance': in_unit(length, company)})

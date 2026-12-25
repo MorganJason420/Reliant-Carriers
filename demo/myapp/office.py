@@ -14,6 +14,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from .asking import bring_up_to_date
 from .compliance import RegisterUnavailable, can_check, look_up
 from .fuel import distance_unit, show_distance, to_miles
 from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
@@ -180,6 +181,7 @@ class OfficeTripSerializer(serializers.ModelSerializer):
     vehicle = OwnCompanyField(queryset=Vehicle.objects.all(), required=False, allow_null=True)
     client = OwnCompanyField(queryset=Client.objects.all(), required=False, allow_null=True)
     cargo = OfficeCargoSerializer(many=True, required=False, max_length=50)
+    ask_driver = serializers.BooleanField(required=False, write_only=True)  # see asking.py
     # In km or miles, depending on the company's country (see fuel.py)
     distance = serializers.DecimalField(
         max_digits=6, decimal_places=1, min_value=Decimal('0.1'), required=False, allow_null=True, write_only=True,
@@ -190,11 +192,14 @@ class OfficeTripSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'status', 'pickup_town', 'drop_off_town', 'pickup_location', 'drop_off_location',
             'pickup_time', 'drop_off_time', 'driver', 'co_driver', 'vehicle', 'client', 'cargo',
-            'distance',
+            'distance', 'ask_driver',
         ]
 
     def to_representation(self, trip):
-        return {**super().to_representation(trip), 'distance': show_distance(trip)}
+        return {
+            **super().to_representation(trip), 'distance': show_distance(trip),
+            'ask_driver': trip.offers.filter(is_current=True).exists(),
+        }
 
     def validate(self, data):
         def value(name):
@@ -214,7 +219,7 @@ class OfficeTripSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def save(self, **kwargs):
         data = {**self.validated_data, **kwargs}
-        cargo = data.pop('cargo', None)
+        cargo, ask = data.pop('cargo', None), data.pop('ask_driver', False)
         trip = self.instance or Trips(
             # Not known here. Hours left are worked out from the duty log instead (see hours.py).
             current_cycle_used_hrs=0,
@@ -240,6 +245,7 @@ class OfficeTripSerializer(serializers.ModelSerializer):
         if cargo is not None:  # the form always sends the whole list
             trip.cargo.all().delete()
             Cargo.objects.bulk_create(Cargo(trip=trip, **item) for item in cargo)
+        bring_up_to_date(trip, self.context.get('user'), ask)
         self.instance = trip
         return trip
 
@@ -403,7 +409,7 @@ def api_units(request):
 def api_office_trips(request):
     company = company_of(request)
     if request.method == 'POST':
-        serializer = OfficeTripSerializer(data=request.data, context={'company': company})
+        serializer = OfficeTripSerializer(data=request.data, context={'company': company, 'user': request.user})
         save(serializer, company=company)
         return Response(serializer.data, status=201)
 
@@ -431,7 +437,7 @@ def api_office_trip(request, trip_id):
     trip = get_object_or_404(company.trips, id=trip_id)
     if request.method == 'GET':
         return Response(OfficeTripSerializer(trip).data)
-    serializer = OfficeTripSerializer(trip, data=request.data, partial=True, context={'company': company})
+    serializer = OfficeTripSerializer(trip, data=request.data, partial=True, context={'company': company, 'user': request.user})
     save(serializer)
     return Response(serializer.data)
 

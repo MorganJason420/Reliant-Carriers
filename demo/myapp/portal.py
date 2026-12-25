@@ -268,7 +268,7 @@ def api_accept_request(request, request_id):
         one = LoadRequest.objects.select_for_update().get(id=request_id)
         if one.status != Status.OPEN:
             return refuse(ALREADY)
-        serializer = OfficeTripSerializer(data=request.data, context={'company': company})
+        serializer = OfficeTripSerializer(data=request.data, context={'company': company, 'user': request.user})
         serializer.is_valid(raise_exception=True)
         extra = {'company': company}
         if request.data.get('new_client') is True:

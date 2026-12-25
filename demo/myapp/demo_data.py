@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, TripPaper, Trips, TripStep, Vehicle,
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, TripOffer, TripPaper, Trips, TripStep, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -184,9 +184,16 @@ def fill(company, driver_user, sample):
     hour = timedelta(hours=1)
     current = trip(me, trucks[0], 0, 1, now - 3 * hour, now + 6 * hour, Trips.Status.IN_PROGRESS, 0, seen=0.35)
     late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 4 * hour, Trips.Status.IN_PROGRESS, 2, seen=1)
-    trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
+    asked = trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
     delivered = trip(third, trucks[2], 0, 4, now - 9 * hour, now - hour, Trips.Status.IN_PROGRESS, 1, seen=1)
-    trip(third, trucks[4], 0, 3, now + 20 * hour, now + 27 * hour, Trips.Status.PLANNED, 2)
+    refused = trip(third, trucks[4], 0, 3, now + 90 * hour, now + 102 * hour, Trips.Status.PLANNED, 2)
+    # One driver still has to answer, and one said no because of that truck
+    from .asking import terms_of
+    for on_trip, who, answer in ((asked, me, {}), (refused, third, {
+        'status': 'declined', 'reason': 'truck', 'note': 'The insurance sticker is out of date.', 'answered_at': now - hour, 'vehicle': trucks[4],
+    })):
+        TripOffer.objects.create(
+            trip=on_trip, driver=who, terms=terms_of(on_trip), asked_at=now - 2 * hour, answer_by=now + 10 * hour, **answer)
 
     # The late one is being held at the drop-off, past the free time
     steps(current, [now - number * hour for number in (3.2, 3, 2.8)])

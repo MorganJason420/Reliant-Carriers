@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     BorderCrossing, Cargo, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, Membership,
-    RestChoice,
+    RestChoice, TripOffer,
     Suggestion, TripPaper, Trips, TripStep, Vehicle,
 )
 from .trials import extend
@@ -85,6 +85,11 @@ class BorderCrossingAdmin(LookOnlyAdmin):
     list_display = ('trip', 'leaves', 'enters', 'place', 'arrived_at', 'left_at')
     list_filter = ('trip__company',)
 admin.site.register(BorderCrossing, BorderCrossingAdmin)
+
+class TripOfferAdmin(LookOnlyAdmin):
+    list_display = ('driver', 'trip', 'status', 'reason', 'asked_at', 'answered_at', 'is_current')
+    list_filter = ('trip__company', 'status', 'reason')
+admin.site.register(TripOffer, TripOfferAdmin)
 
 class RestChoiceAdmin(LookOnlyAdmin):
     list_display = ('driver', 'trip', 'choice', 'reason', 'driving_left_minutes', 'made_at')
