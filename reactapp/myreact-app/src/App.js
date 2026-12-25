@@ -1,4 +1,3 @@
-import 'leaflet/dist/leaflet.css';
 import './index.css';
 import './components.css';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -35,6 +34,7 @@ import RequestsPage from './components/RequestsPage';
 import AgentPage from './components/AgentPage';
 import InvoicePage from './components/InvoicePage';
 import InvoicesPage from './components/InvoicesPage';
+import MapPage from './components/MapPage';
 import MoneyPage from './components/MoneyPage';
 import TripReportPage from './components/TripReportPage';
 import NotificationsPage, { Bell } from './components/NotificationsPage';
@@ -179,6 +179,7 @@ function App() {
               <Route path="/AdminHomePage" element={isOffice(user) ? <AdminHomePage user={user} onLogout={handleLogout} /> : goHome} />
               <Route path="/team" element={user?.role === 'owner' ? <TeamPage onLogout={handleLogout} /> : goHome} />
 
+              <Route path="/map" element={user ? <MapPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
               <Route path="/agent" element={isOffice(user) ? <AgentPage onLogout={handleLogout} /> : goHome} />
               <Route path="/borders" element={isOffice(user) ? <BordersPage onLogout={handleLogout} /> : goHome} />
               <Route path="/requests" element={isOffice(user) ? <RequestsPage onLogout={handleLogout} /> : goHome} />

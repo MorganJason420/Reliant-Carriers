@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { changeDuty, getDuty } from '../api';
-import { addDays, duties, formatMinutes, logDays } from '../dutyTime';
-import { whereAmI } from '../whereAmI';
+import { useCallback, useState } from 'react';
+import { getDuty } from '../api';
+import { addDays, duties, dutyLabel, formatMinutes, logDays } from '../dutyTime';
+import { useDuty } from '../useDuty';
+import { useLive } from '../useLive';
 import DutyChart from './DutyChart';
-
-const REFRESH_EVERY = 60 * 1000; // keeps the hours left up to date while the page is open
+import WaitingList from './WaitingList';
 
 function HoursLeft({ hours, country }) {
     if (!hours) {
@@ -39,44 +39,14 @@ function HoursLeft({ hours, country }) {
 }
 
 function DutyLog({ tripId, onLogout }) {
-    const [log, setLog] = useState(null);
-    const [message, setMessage] = useState('Loading the log...');
-    const [isSaving, setIsSaving] = useState(false);
+    const getData = useCallback(() => getDuty(tripId), [tripId]);
+    const { data, message: loading, reload } = useLive(getData, onLogout, 'We could not load the latest log. Please check your connection.', true, `duty-${tripId}`);
+    const log = data?.people ? data : null;
+    const { current, waiting, message, isSaving, press } = useDuty(tripId, log?.my_status, reload, onLogout);
     const [chosenDay, setChosenDay] = useState(null); // null means the latest day
-
-    const load = useCallback(() => getDuty(tripId)
-        .then((response) => {
-            setLog(response.data);
-            setMessage('');
-        })
-        .catch((error) => {
-            if (error.response?.status === 401) onLogout();
-            else setMessage('We could not load the latest log. Please check your connection.');
-        }), [tripId, onLogout]);
-
-    useEffect(() => { load(); }, [load]);
-
-    const canChange = log?.can_change;
-    useEffect(() => {
-        if (!canChange) return undefined;
-        const timer = setInterval(load, REFRESH_EVERY);
-        return () => clearInterval(timer);
-    }, [canChange, load]);
-
-    const handleChange = async (status) => {
-        setIsSaving(true);
-        setMessage('Saving...');
-        try {
-            const response = await changeDuty(tripId, { status, ...await whereAmI() });
-            setLog(response.data);
-            setChosenDay(null);
-            setMessage('Your status has been saved.');
-        } catch (error) {
-            if (error.response?.status === 401) onLogout();
-            else setMessage(error.response?.data?.detail || 'We could not save your status. Please try again.');
-        } finally {
-            setIsSaving(false);
-        }
+    const handleChange = (status) => {
+        setChosenDay(null);
+        press(status);
     };
 
     const days = log && logDays(log.people, log.now);
@@ -94,8 +64,8 @@ function DutyLog({ tripId, onLogout }) {
                             <button
                                 key={status}
                                 type="button"
-                                aria-pressed={log.my_status === status}
-                                disabled={isSaving || log.my_status === status}
+                                aria-pressed={current === status}
+                                disabled={isSaving || current === status}
                                 onClick={() => handleChange(status)}
                             >
                                 {label}
@@ -104,7 +74,8 @@ function DutyLog({ tripId, onLogout }) {
                     </div>
                 </>
             )}
-            <p role="status">{message}</p>
+            <WaitingList items={waiting} text={({ status }) => dutyLabel[status]} />
+            <p role="status">{message || (loading === 'Loading...' ? 'Loading the log...' : loading)}</p>
 
             {log && !days && <p>Nothing has been recorded on this trip yet.</p>}
             {day && (

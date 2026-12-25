@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
-import { addFuel, getFuel } from '../api';
+import { useCallback, useState } from 'react';
+import { getFuel } from '../api';
+import { keepAndSend, useWaiting } from '../outbox';
 import { formatMoney, formatTime } from '../tripText';
+import { useLive } from '../useLive';
+import { useWhenSent } from '../useSaved';
 import { whereAmI } from '../whereAmI';
+import WaitingList from './WaitingList';
 
 const emptyForm = { volume: '', odometer: '', cost: '', full_tank: true };
 
@@ -19,14 +23,15 @@ function FuelForm({ fuel, onSaved, onLogout, tripId }) {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        const at = Date.now(); // finding the place takes a moment
         setErrors({});
         setMessage('Saving...');
         setIsSaving(true);
         try {
-            const response = await addFuel(tripId, { ...form, ...await whereAmI() });
-            onSaved(response.data);
+            const isSent = await keepAndSend('fuel', tripId, { ...form, ...await whereAmI() }, at);
+            if (isSent) await onSaved();
             setForm({ ...emptyForm, currency: form.currency });
-            setMessage('Your fill-up has been saved.');
+            setMessage(isSent ? 'Your fill-up has been saved.' : 'No signal. Your fill-up is kept on your phone and sent when the signal returns.');
         } catch (error) {
             const reasons = error.response?.status === 400 ? error.response.data : {};
             setErrors(reasons);
@@ -121,25 +126,17 @@ function FuelTotals({ fuel }) {
 }
 
 function FuelLog({ tripId, onLogout }) {
-    const [fuel, setFuel] = useState(null);
-    const [message, setMessage] = useState('Loading fuel...');
-
-    useEffect(() => {
-        getFuel(tripId)
-            .then((response) => {
-                setFuel(response.data);
-                setMessage('');
-            })
-            .catch((error) => {
-                if (error.response?.status === 401) onLogout();
-                else setMessage('We could not load the fuel for this trip. Please refresh the page to try again.');
-            });
-    }, [tripId, onLogout]);
+    const getData = useCallback(() => getFuel(tripId), [tripId]);
+    const { data, message, reload } = useLive(getData, onLogout, 'We could not load the fuel for this trip. Please check your connection.', true, `fuel-${tripId}`);
+    const fuel = data?.fill_ups ? data : null;
+    const waiting = useWaiting('fuel', tripId);
+    useWhenSent(waiting.length, false, reload);
 
     return (
         <section className="trip-section">
             <h2>FUEL</h2>
-            {message && <p role="status">{message}</p>}
+            {message && <p role="status">{message === 'Loading...' ? 'Loading fuel...' : message}</p>}
+            <WaitingList items={waiting} text={({ volume, cost, currency }) => `${volume} ${fuel?.units.volume || ''} for ${formatMoney(cost, currency)}`} />
             {fuel && (
                 <>
                     {fuel.fill_ups.length === 0 ? <p>No fuel has been added on this trip yet.</p> : (
@@ -153,13 +150,14 @@ function FuelLog({ tripId, onLogout }) {
                                         {fillUp.place && `, near ${fillUp.place}`}
                                         , at {fillUp.odometer.toLocaleString()} {fuel.units.distance}
                                         {!fillUp.full_tank && ', part fill'}
+                                        {fillUp.sent_at && ', sent later'}
                                         {fillUp.added_by && ` (${fillUp.added_by})`}
                                     </li>
                                 ))}
                             </ul>
                         </>
                     )}
-                    {fuel.can_add && <FuelForm fuel={fuel} tripId={tripId} onSaved={setFuel} onLogout={onLogout} />}
+                    {fuel.can_add && <FuelForm fuel={fuel} tripId={tripId} onSaved={reload} onLogout={onLogout} />}
                     {!fuel.has_truck && <p>Fuel can be added once this trip has a truck.</p>}
                 </>
             )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '../components.css';
 import { getSteps, saveRecord } from '../api';
@@ -7,6 +7,7 @@ import { keepAndSend, useWaiting } from '../outbox';
 import { stepNames, stopNames, waitingText } from '../stepText';
 import { formatTime } from '../tripText';
 import { useLive } from '../useLive';
+import { useWhenSent } from '../useSaved';
 import { whereAmI } from '../whereAmI';
 import FormBox from './FormBox';
 import SignaturePad from './SignaturePad';
@@ -67,16 +68,7 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
     const [isSaving, setIsSaving] = useState(false);
     const [isDelivering, setIsDelivering] = useState(false);
 
-    // What waited was sent, so show what Django made of it
-    const before = useRef(0);
-    useEffect(() => {
-        if (waiting.length < before.current && !isSaving) {
-            setMessage('');
-            reload();
-            onChanged?.();
-        }
-        before.current = waiting.length;
-    }, [waiting.length, isSaving, reload, onChanged]);
+    useWhenSent(waiting.length, isSaving, () => { setMessage(''); reload(); onChanged?.(); });
 
     if (!data?.steps) return loading && loading !== 'Loading...' ? <p role="status">{loading}</p> : null;
     const { steps, left, stops } = data;

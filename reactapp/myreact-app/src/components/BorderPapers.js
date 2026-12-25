@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBorder, saveBorderPaper, saveBorderRoute } from '../api';
 import { formatMinutes } from '../dutyTime';
 import { keepAndSend, useWaiting } from '../outbox';
 import { formatTime } from '../tripText';
 import { useLive } from '../useLive';
+import { useWhenSent } from '../useSaved';
 import { whereAmI } from '../whereAmI';
 import { PaperList, PapersNote, RouteEditor } from './BorderParts';
 
@@ -41,16 +42,7 @@ function BorderPapers({ tripId, isShort = false, onChanged, onLogout }) {
     const [isRouting, setIsRouting] = useState(false);
     const [own, setOwn] = useState('');
 
-    // What waited was sent, so show what Django made of it
-    const before = useRef(0);
-    useEffect(() => {
-        if (waiting.length < before.current && !isBusy) {
-            setMessage('');
-            reload();
-            onChanged?.();
-        }
-        before.current = waiting.length;
-    }, [waiting.length, isBusy, reload, onChanged]);
+    useWhenSent(waiting.length, isBusy, () => { setMessage(''); reload(); onChanged?.(); });
 
     if (live && !live.countries?.length) return null; // inside one country, also without a signal
     if (!live) return loading && loading !== 'Loading...' ? <p role="status">{loading}</p> : null;

@@ -1,45 +1,33 @@
-import { useState } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { changeDuty, getCab } from '../api';
+import { getCab } from '../api';
 import { addDays, duties, dutyLabel, formatMinutes, partsOfDay, startOfDay } from '../dutyTime';
 import { formatTime, greeting, placeName, roadProgress } from '../tripText';
+import { prepareTrip } from '../prepareTrip';
+import { useDuty } from '../useDuty';
 import { useLive } from '../useLive';
-import { whereAmI } from '../whereAmI';
 import Expiry from './Expiry';
 import { TripCards } from './TripCard';
 import BorderPapers from './BorderPapers';
+import { TripStops } from './TripMap';
 import TripSteps from './TripSteps';
+import WaitingList from './WaitingList';
 import { Columns, Gauge, Lamp, Meter, Road } from './TruckParts';
 
 // Hours left and duty buttons, laid out like the instruments behind a steering wheel
-function Cluster({ cab, onChanged, onLogout }) {
+function Cluster({ cab, isOld, onChanged, onLogout }) {
     const { trip, hours, duty, country } = cab;
-    const [message, setMessage] = useState('');
-    const [isSaving, setIsSaving] = useState(false);
     // The limit that will stop them first is the one the big gauge shows
     const tightest = hours?.limits.find((limit) => limit.left_minutes === hours.driving_left_minutes);
-    const current = duty?.is_this_trip ? duty.status : null;
 
-    const handleDuty = async (status) => {
-        setIsSaving(true);
-        setMessage('Saving...');
-        try {
-            await changeDuty(trip.id, { status, ...await whereAmI() });
-            await onChanged();
-            setMessage('Your status has been saved.');
-        } catch (error) {
-            if (error.response?.status === 401) onLogout();
-            else setMessage(error.response?.data?.detail || 'We could not save your status. Please try again.');
-        } finally {
-            setIsSaving(false);
-        }
-    };
+    const { current, waiting, message, isSaving, press } = useDuty(trip?.id, duty?.is_this_trip ? duty.status : null, onChanged, onLogout);
 
     return (
         <section className="cluster" aria-label="Your hours and duty">
             <Gauge minutes={hours?.driving_left_minutes} max={tightest?.limit_minutes || 1} label="Driving time left" />
             <div className="cluster-meters">
                 <h2>HOURS LEFT</h2>
+                {isOld && <p className="old-hours" role="status">Worked out {formatTime(cab.now)}, when there was last a signal. Driving since then is not counted.</p>}
                 {hours ? (
                     <>
                         {hours.limits.map(({ label, left_minutes: left, limit_minutes: max }) => <Meter key={label} label={label} left={left} max={max} />)}
@@ -56,7 +44,7 @@ function Cluster({ cab, onChanged, onLogout }) {
                         {duties.map(([status, label]) => (
                             <button
                                 key={status} type="button" aria-pressed={current === status}
-                                disabled={isSaving || current === status} onClick={() => handleDuty(status)}
+                                disabled={isSaving || current === status} onClick={() => press(status)}
                             >
                                 {label}
                             </button>
@@ -64,6 +52,7 @@ function Cluster({ cab, onChanged, onLogout }) {
                     </div>
                 ) : <p>You can record your duty once you have a trip.</p>}
                 {duty && <p className="trip-note">{dutyLabel[duty.status]} since {formatTime(duty.since)}</p>}
+                <WaitingList items={waiting} text={({ status }) => dutyLabel[status]} />
                 <p role="status">{message}</p>
             </div>
         </section>
@@ -116,6 +105,8 @@ function Week({ cab }) {
 // The driver's home page
 function UserHomePage({ user, onLogout }) {
     const { data: cab, message, reload } = useLive(getCab, onLogout, 'We could not load your latest details. Please check your connection.', true, 'cab');
+    const tripId = cab?.trip?.id;
+    useEffect(() => { if (tripId) prepareTrip(tripId); }, [tripId]);
 
     return (
         <div className="trips-page">
@@ -135,9 +126,10 @@ function UserHomePage({ user, onLogout }) {
             )}
             {cab?.has_profile && (
                 <>
-                    <Cluster cab={cab} onChanged={reload} onLogout={onLogout} />
+                    <Cluster cab={cab} isOld={Boolean(message)} onChanged={reload} onLogout={onLogout} />
                     {cab.trip && <TripSteps key={cab.trip.id} tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
                     {cab.trip && <BorderPapers key={`border-${cab.trip.id}`} isShort tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
+                    {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} onLogout={onLogout} />}
                     {cab.trip ? <CurrentTrip trip={cab.trip} /> : (
                         <section className="trip-section">
                             <h2>NEXT TRIP</h2>

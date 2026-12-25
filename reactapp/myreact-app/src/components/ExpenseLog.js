@@ -1,21 +1,27 @@
 import { useCallback, useState } from 'react';
-import { addExpense, getExpenses, removeExpense } from '../api';
+import { getExpenses, removeExpense } from '../api';
+import { keepAndSend, useWaiting } from '../outbox';
 import { formatMoney, formatTime } from '../tripText';
 import { useLive } from '../useLive';
+import { useWhenSent } from '../useSaved';
 import { whereAmI } from '../whereAmI';
 import FormBox from './FormBox';
+import WaitingList from './WaitingList';
 
 const empty = { kind: '', amount: '', note: '' };
 
 // Tolls, border fees and other costs. Drivers see their own, and the office sees all of them.
 function ExpenseLog({ tripId, onChanged, onLogout }) {
     const getData = useCallback(() => getExpenses(tripId), [tripId]);
-    const { data, message: loading, reload } = useLive(getData, onLogout, 'We could not load the expenses for this trip. Please check your connection.');
+    const { data, message: loading, reload } = useLive(getData, onLogout, 'We could not load the expenses for this trip. Please check your connection.', true, `expenses-${tripId}`);
+    const waiting = useWaiting('expense', tripId);
     const [form, setForm] = useState(empty);
     const [currency, setCurrency] = useState(null); // null means the usual one, from Django
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+
+    useWhenSent(waiting.length, isSaving, () => { setMessage(''); reload(); onChanged?.(); });
 
     if (!data?.expenses) return null;
 
@@ -24,7 +30,10 @@ function ExpenseLog({ tripId, onChanged, onLogout }) {
         setMessage('Saving...');
         setIsSaving(true);
         try {
-            await send();
+            if (await send() === false) {
+                setMessage('No signal. This expense is kept on your phone and sent when the signal returns.');
+                return true;
+            }
             await reload();
             onChanged?.();
             setMessage(done);
@@ -44,8 +53,9 @@ function ExpenseLog({ tripId, onChanged, onLogout }) {
     };
     const handleSubmit = async (e) => {
         e.preventDefault();
+        const at = Date.now(); // finding the place takes a moment
         const isSaved = await run(
-            async () => addExpense(tripId, { ...form, currency: currency ?? data.currency, ...await whereAmI() }), 'The expense has been saved.',
+            async () => keepAndSend('expense', tripId, { ...form, currency: currency ?? data.currency, ...await whereAmI() }, at), 'The expense has been saved.',
         );
         if (isSaved) setForm(empty);
     };
@@ -66,7 +76,7 @@ function ExpenseLog({ tripId, onChanged, onLogout }) {
                             <li key={expense.id}>
                                 <span>
                                     <strong>{expense.kind}</strong>
-                                    <small>{[formatTime(expense.spent_at), expense.place && `near ${expense.place}`, expense.added_by, expense.note].filter(Boolean).join(', ')}</small>
+                                    <small>{[formatTime(expense.spent_at), expense.place && `near ${expense.place}`, expense.added_by, expense.note, expense.sent_at && 'sent later'].filter(Boolean).join(', ')}</small>
                                 </span>
                                 <strong>{formatMoney(expense.amount, expense.currency)}</strong>
                                 {data.can_change && (
@@ -82,6 +92,7 @@ function ExpenseLog({ tripId, onChanged, onLogout }) {
                     </ul>
                 </>
             )}
+            <WaitingList items={waiting} text={({ kind, amount, currency: money }) => `${Object.fromEntries(data.kinds)[kind]}, ${formatMoney(amount, money)}`} />
             {data.can_change && (
                 <form className="profile-form fuel-form" onSubmit={handleSubmit}>
                     <FormBox label="What was it for?" type="select" options={data.kinds} required {...box('kind')} />

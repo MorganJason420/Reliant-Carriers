@@ -1,12 +1,14 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { saveBorderMoment, saveStep } from './api';
+import { addExpense, addFuel, changeDuty, saveBorderMoment, saveStep } from './api';
 
 // What a driver pressed, kept on the phone until Django has it, so nothing is lost without a signal.
-// Each item: { id, user, type: 'step' or 'border', tripId, at, data, problem }
-// at is when the button was pressed. problem is why Django refused it, when it did.
+// Each item: { id, user, type (see senders below), tripId, at, data, problem, reasons }
+// at is when the button was pressed. problem is why Django refused it, when it did,
+// and reasons is its whole answer.
 const BOX = 'outbox';
 const FORGET_AFTER = 30 * 24 * 60 * 60 * 1000; // for people who no longer use this phone
-const senders = { step: saveStep, border: saveBorderMoment };
+const senders = { step: saveStep, border: saveBorderMoment, duty: changeDuty, fuel: addFuel, expense: addExpense };
+const withKey = ['fuel', 'expense']; // two can be exactly alike, so Django needs the key to know one that is sent twice
 const listeners = new Set();
 
 const readText = () => localStorage.getItem(BOX) || '[]';
@@ -55,12 +57,12 @@ async function sendInOrder() {
         // How long ago, not what time, so a phone with a wrong clock still gives the right moment
         const seconds = Math.max(Math.floor((Date.now() - item.at) / 1000), 0);
         try {
-            await senders[item.type](item.tripId, { ...item.data, ...(seconds > 0 && { seconds_ago: seconds }) });
+            await senders[item.type](item.tripId, { ...item.data, ...(withKey.includes(item.type) && { phone_key: item.id }), ...(seconds > 0 && { seconds_ago: seconds }) });
         } catch (error) {
             const status = error.response?.status;
             if (status === 401) throw error; // kept until they log in again
             if (!status || status >= 500 || status === 408 || status === 429) return; // tried again later
-            change(item.id, { problem: reasonOf(error) });
+            change(item.id, { problem: reasonOf(error), reasons: error.response.data });
             continue;
         }
         removeItem(item.id);
@@ -75,14 +77,14 @@ export function sendAll() {
 }
 
 export function tryAgain(id) {
-    change(id, { problem: undefined });
+    change(id, { problem: undefined, reasons: undefined });
     return sendAll();
 }
 
 // Keeps it first, then tries to send it. Gives true if Django has it, false if it waits for a signal,
 // and an error like the ones from axios if Django refused it.
 export async function keepAndSend(type, tripId, data, at) {
-    const id = `${at}-${Math.random()}`;
+    const id = `${at}-${Math.random()}`.slice(0, 40);
     const user = username();
     write([
         ...readAll().filter((item) => item.user === user || Date.now() - item.at < FORGET_AFTER),
@@ -92,5 +94,5 @@ export async function keepAndSend(type, tripId, data, at) {
     const item = readAll().find((one) => one.id === id);
     if (!item?.problem) return !item;
     removeItem(id);
-    throw Object.assign(new Error(item.problem), { response: { status: 400, data: { detail: item.problem } } });
+    throw Object.assign(new Error(item.problem), { response: { status: 400, data: item.reasons || { detail: item.problem } } });
 }

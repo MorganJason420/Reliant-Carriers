@@ -5,16 +5,36 @@ import { features } from './siteContent';
 
 // Pretend server and map, so these tests need no backend or internet
 jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
-jest.mock('react-leaflet', () => {
-  const { createElement } = require('react');
-  return {
-    MapContainer: ({ children }) => createElement('div', null, children),
-    TileLayer: () => null, Marker: () => null, Popup: () => null,
-    Polyline: ({ positions, pathOptions }) => createElement('i', null, `${pathOptions.color} line of ${positions.length}`),
-    CircleMarker: ({ center, children }) => createElement('div', null, children, ` at ${center.lat}, ${center.lng}`),
-    Tooltip: ({ children }) => children,
-  };
+jest.mock('./components/mapPictures', () => ({ signs: { fuel: {}, truck: {} }, drawSign: () => ({}) }));
+// A map that draws nothing, but remembers what it was given
+const mockMaps = [];
+jest.mock('maplibre-gl', () => {
+  class Map {
+    constructor(options) {
+      Object.assign(this, { options, handlers: {}, sources: {}, layers: [], calls: [] });
+      ['addControl', 'setProjection', 'addImage', 'fitBounds', 'flyTo', 'easeTo', 'setTerrain', 'setLayoutProperty', 'remove'].forEach((name) => {
+        this[name] = (...given) => { this.calls.push([name, ...given]); };
+      });
+      mockMaps.push(this);
+      setTimeout(() => this.handlers['style.load']?.(), 0);
+    }
+    on(event, layer, run) { this.handlers[run ? `${event} ${layer}` : event] = run || layer; }
+    setStyle(style) { this.style = style; this.sources = {}; this.handlers['style.load'](); }
+    getStyle() { return { layers: [] }; }
+    hasImage() { return false; }
+    addSource(name, source) { this.sources[name] = { ...source, setData(data) { this.data = data; } }; }
+    getSource(name) { return this.sources[name]; }
+    addLayer(layer) { this.layers.push(layer.id); }
+    getCanvas() { return { style: {} }; }
+    getBearing() { return 0; }
+    getZoom() { return this.zoom || 5; }
+    getBounds() { return { getWest: () => 36, getEast: () => 37, getSouth: () => -2, getNorth: () => -1 }; }
+  }
+  const Control = class {};
+  return { __esModule: true, default: { Map, NavigationControl: Control, FullscreenControl: Control, ScaleControl: Control } };
 });
+const theMap = () => mockMaps[mockMaps.length - 1];
+const onMap = (source) => theMap()?.sources[source]?.data.features || [];
 
 const DRIVER_HOME = '/UserHomePage';
 const ADMIN_HOME = '/AdminHomePage';
@@ -398,8 +418,7 @@ describe('my trips', () => {
     expect(screen.getByText('40 x Tea chests')).toBeInTheDocument();
     expect(screen.getByText('Weight: 2,000 kg')).toBeInTheDocument();
     expect(screen.getByText('Keep dry')).toBeInTheDocument();
-    expect(screen.getByText('Pickup at -1.1, 37.02')).toBeInTheDocument();
-    expect(screen.getByText('Drop-off at -0.57, 37.5')).toBeInTheDocument();
+    await waitFor(() => expect(onMap('ends').map((end) => [end.properties.name, ...end.geometry.coordinates])).toEqual([['Pickup', 37.02, -1.1], ['Drop-off', 37.5, -0.57]]));
   });
 
   test('details of a trip with nothing filled in say so', async () => {
@@ -484,14 +503,14 @@ describe('duty log', () => {
 
   test('saves a new status with the location', async () => {
     useLocation({ getCurrentPosition: (found) => found({ coords: { latitude: -1.2, longitude: 36.8 } }) });
-    axios.post.mockResolvedValue({ data: { ...log, my_status: 'off_duty' } });
+    axios.post.mockImplementation(() => { giveTrip(bareTrip, { ...log, my_status: 'off_duty' }); return Promise.resolve({ data: {} }); });
     await openLog();
     expect(screen.getByRole('button', { name: 'Driving' })).toBeDisabled();
     clickButton('Off duty');
     expect(await screen.findByText('Your status has been saved.')).toBeInTheDocument();
     expect(axios.post).toHaveBeenLastCalledWith(
       'http://localhost:8000/api/trips/3/duty/', { status: 'off_duty', lat: -1.2, lng: 36.8 },
-      { headers: { Authorization: 'Token test-token' } },
+      { headers: { Authorization: 'Token test-token' }, timeout: 20000 },
     );
     expect(screen.getByRole('button', { name: 'Off duty' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -569,7 +588,7 @@ describe('fuel', () => {
   });
 
   test('saves a fill-up in the units of the truck, then clears the form', async () => {
-    axios.post.mockResolvedValue({ data: { ...fuel, total_volume: 480 } });
+    axios.post.mockImplementation(() => { giveTrip(bareTrip, noLog, { ...fuel, total_volume: 480 }); return Promise.resolve({ data: {} }); });
     await openFuel({ units: { volume: 'US gallons', distance: 'miles' } });
     type('Fuel added (US gallons)', '130.5');
     type('Odometer (miles)', '1800');
@@ -580,8 +599,8 @@ describe('fuel', () => {
     expect(await screen.findByText('Your fill-up has been saved.')).toBeInTheDocument();
     expect(axios.post).toHaveBeenLastCalledWith(
       'http://localhost:8000/api/trips/3/fuel/',
-      { volume: '130.5', odometer: '1800', cost: '400', currency: 'USD', full_tank: false },
-      { headers: { Authorization: 'Token test-token' } },
+      { volume: '130.5', odometer: '1800', cost: '400', currency: 'USD', full_tank: false, phone_key: expect.any(String) },
+      { headers: { Authorization: 'Token test-token' }, timeout: 20000 },
     );
     expect(screen.getByText('480 litres')).toBeInTheDocument();
     expect(screen.getByLabelText('Odometer (km)')).toHaveValue(null);
@@ -1023,7 +1042,7 @@ describe('office pages', () => {
       },
     } });
     openAs('owner', ADMIN_HOME);
-    expect(await screen.findByText(/at -0.54, 37.45/)).toBeInTheDocument();
+    await waitFor(() => expect(onMap('trucks')[0]?.geometry.coordinates).toEqual([37.45, -0.54]));
     expect(screen.getByRole('link', { name: 'KDA 123A' })).toHaveAttribute('href', '/fleet');
     expect(screen.getByText(/Driving since .* 2h 30m of driving left/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /KDA 123A.*On the road/ })).toHaveAttribute('href', '/trips/3');
@@ -1243,38 +1262,129 @@ describe('trip steps', () => {
 describe('the road on the map', () => {
   const road = {
     points: [[-1.1, 37.02], [-0.9, 37.1], [-0.7, 37.3], [-0.57, 37.5]], done: 1, has_ferry: false,
-    distance: { value: 1195, unit: 'km' }, left: { value: 60, unit: 'km' },
+    distance: { value: 1195, unit: 'km' }, left: { value: 1000, unit: 'km' },
   };
-  const open = (answer, trip = bareTrip) => {
-    giveTrip(trip);
+  const stop = (id, kind, at, more = {}) => ({ id, kind, name: `${kind} ${id}`, lat: -0.9, lng: 37.1, at, off: 0.2, trucks: false, always_open: false, toilets: false, shower: false, ...more });
+  const places = { unit: 'km', stops: [stop(1, 'fuel', 100), stop(2, 'fuel', 203, { trucks: true }), stop(3, 'rest', 240, { toilets: true }), stop(4, 'fuel', 700)] };
+  const parts = () => onMap('roads').map(({ geometry, properties }) => [properties.part, geometry.coordinates.length]);
+  const open = (answer, { role = 'driver', path = '/trips/3', stops = places, more = () => null } = {}) => {
+    giveTrip(bareTrip);
     const others = axios.get.getMockImplementation();
-    axios.get.mockImplementation((url) => (url.endsWith('/route/') ? answer() : others(url)));
-    openAs('driver', '/trips/3');
+    axios.get.mockImplementation((url) => (url.endsWith('/route/') ? answer()
+      : url.endsWith('/3/stops/') ? Promise.resolve({ data: stops }) : more(url) || others(url)));
+    openAs(role, path);
   };
+  beforeEach(() => { mockMaps.length = 0; });
+  afterEach(() => { delete navigator.vibrate; Object.defineProperty(navigator, 'geolocation', { value: undefined, configurable: true }); });
 
-  test('shows the way by road, with the part behind the truck', async () => {
-    open(() => Promise.resolve({ data: road }));
-    expect(await screen.findByText('#1a1a1a line of 4')).toBeInTheDocument();
-    expect(screen.getByText('#ff9800 line of 3')).toBeInTheDocument();
-    expect(screen.getByText('#9e9e9e line of 2')).toBeInTheDocument();
-    expect(screen.getByText('1,195 km').closest('li')).toHaveTextContent('1,195 km by road, about 60 km left');
-    expect(screen.getByText(/does not know traffic/)).toBeInTheDocument();
+  test('shows the way by road, the part behind the truck and the stops', async () => {
+    open(() => Promise.resolve({ data: road }), { role: 'dispatcher' });
+    await waitFor(() => expect(parts()).toEqual([['ahead', 3], ['done', 2]]));
+    await waitFor(() => expect(onMap('stops')).toHaveLength(4));
+    expect(onMap('trucks')).toHaveLength(1);
+    expect(screen.getByText('1,195 km').closest('li')).toHaveTextContent('1,195 km by road, about 1,000 km left');
+    expect(theMap().calls.some(([name]) => name === 'fitBounds')).toBe(true);
   });
 
-  test('a ferry is named, and an unknown place of the truck draws one line', async () => {
-    open(() => Promise.resolve({ data: { ...road, done: null, left: null, has_ferry: true } }));
-    expect(await screen.findByText('#ff9800 line of 4')).toBeInTheDocument();
-    expect(screen.getByText('1,195 km').closest('li')).toHaveTextContent('1,195 km by road, with a ferry');
-    expect(screen.queryByText('Road behind the truck')).toBeNull();
+  test('says how far the next fuel and rest are, and warns before a long gap', async () => {
+    open(() => Promise.resolve({ data: road }), { role: 'dispatcher' });
+    expect(await screen.findByText(/Fill up at fuel 2. After it we know no fuel for 497 km/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /8.0 km fuel 2/ })).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull(); // the last record is too old to say it is close
+    expect(screen.getAllByRole('button', { name: /45 km rest 3/ })).toHaveLength(2); // the nearest, and in the full list
+    fireEvent.click(screen.getAllByRole('button', { name: /45 km rest 3/ })[0]);
+    expect(await screen.findByRole('region', { name: 'rest 3' })).toHaveTextContent('Rest area, Toilets');
+    expect(theMap().calls.some(([name, to]) => name === 'flyTo' && to.center[0] === 37.1)).toBe(true);
+  });
+
+  test("the driver's own position is used, stays on the phone, and buzzes once near fuel", async () => {
+    let move;
+    Object.defineProperty(navigator, 'geolocation', { value: { watchPosition: (found) => { move = found; return 1; }, clearWatch: () => {} }, configurable: true });
+    navigator.vibrate = jest.fn();
+    axios.post.mockReset();
+    // About 58 km of drawn line, so each drawn km counts as about 20 real ones here
+    open(() => Promise.resolve({ data: { ...road, distance: { value: 81.4, unit: 'km' }, left: null, done: null } }), { stops: { unit: 'km', stops: [stop(1, 'fuel', 20), stop(2, 'fuel', 78)] } });
+    expect(await screen.findByText('Share your position to see the next fuel.')).toBeInTheDocument();
+    clickButton('Use my position');
+    await act(async () => move({ coords: { latitude: -1.0, longitude: 37.06 } }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Fuel in 8\.\d km: fuel 1/);
+    await act(async () => move({ coords: { latitude: -0.99, longitude: 37.064 } }));
+    expect(navigator.vibrate).toHaveBeenCalledTimes(1);
+    expect(onMap('me')).toHaveLength(1);
+    await act(async () => move({ coords: { latitude: 3, longitude: 37 } }));
+    expect(screen.getByText(/from this road, so the next stops are not shown/)).toBeInTheDocument();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test('no fuel left on the way says so', async () => {
+    open(() => Promise.resolve({ data: road }), { role: 'dispatcher', stops: { unit: 'km', stops: [stop(1, 'fuel', 100)] } });
+    expect(await screen.findByText(/know no more fuel on the 1,000 km left/)).toBeInTheDocument();
+  });
+
+  test('night, 3D and stops can be switched, and traffic only shows with a key', async () => {
+    open(() => Promise.resolve({ data: road }), { more: (url) => url.endsWith('/api/map/') && Promise.resolve({ data: { has_traffic: true } }) });
+    await waitFor(() => expect(onMap('stops')).toHaveLength(4));
+    clickButton('Night');
+    await waitFor(() => expect(theMap().style).toMatch(/fiord/));
+    expect(parts()).toEqual([['ahead', 3], ['done', 2]]); // drawn again on the new style
+    clickButton('3D');
+    expect(theMap().calls.filter(([name]) => name === 'setTerrain').pop()[1]).toMatchObject({ source: 'heights' });
+    clickButton('Stops');
+    await waitFor(() => expect(onMap('stops')).toHaveLength(0));
+    clickButton('Traffic');
+    expect(theMap().calls.filter(([name]) => name === 'setLayoutProperty').pop()).toEqual(['setLayoutProperty', 'traffic', 'visibility', 'visible']);
+    const { transformRequest } = theMap().options;
+    expect(transformRequest('http://localhost:8000/api/map/traffic/5/1/1.png').headers.Authorization).toBe('Token test-token');
+    expect(transformRequest('https://tiles.openfreemap.org/planet').headers).toBeUndefined(); // the login never goes elsewhere
+  });
+
+  test('a map without a traffic key has no traffic button', async () => {
+    open(() => Promise.resolve({ data: road }));
+    expect(await screen.findByRole('button', { name: 'Night' })).toBeInTheDocument();
+    await waitFor(() => expect(onMap('roads')).not.toHaveLength(0));
+    expect(screen.queryByRole('button', { name: 'Traffic' })).toBeNull();
+  });
+
+  test('looking closer finds the stops of any place', async () => {
+    const seen = [];
+    open(() => Promise.resolve({ data: road }), { more: (url) => url.includes('/api/map/stops/') && seen.push(url) && Promise.resolve({ data: [stop(1, 'fuel', 1), stop(9, 'parking', 1)] }) });
+    await waitFor(() => expect(onMap('stops')).toHaveLength(4));
+    theMap().zoom = 12;
+    await act(async () => theMap().handlers.moveend());
+    await waitFor(() => expect(onMap('stops')).toHaveLength(5)); // stop 1 is not shown twice
+    expect(seen).toEqual(['http://localhost:8000/api/map/stops/?west=36&south=-2&east=37&north=-1']);
   });
 
   test.each([
     [() => Promise.resolve({ data: { points: [] } }), /found no road between/],
-    [() => Promise.reject(new Error('Network Error')), /could not load the road/],
+    [() => Promise.reject(new Error('Network Error')), /could not load the road, so/],
   ])('says so when there is no road to show', async (answer, message) => {
     open(answer);
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByText('#1a1a1a line of 2')).toBeInTheDocument();
+    await waitFor(() => expect(parts()).toEqual([['guess', 2]]));
+  });
+
+  test('the map page shows the office its trucks, and moves to a town', async () => {
+    const line = { ...bareTrip, vehicle: 'KDA 123A', driver: 'Asha', last_seen: { lat: -1, lng: 37, at: null }, is_late: true, stage: null, duty: null };
+    open(() => Promise.resolve({ data: road }), {
+      role: 'owner', path: '/map',
+      more: (url) => (url.endsWith('/overview/') ? Promise.resolve({ data: { ...quietDay, on_road: [line] } })
+        : url.endsWith('/office/routes/') ? Promise.resolve({ data: [{ id: 3, ...road }] })
+          : url.includes('/map/towns/') && Promise.resolve({ data: [{ id: 5, name: 'Voi, Kenya', lat: -3.39, lng: 38.57 }] })),
+    });
+    await waitFor(() => expect(onMap('trucks')[0]?.properties).toMatchObject({ name: 'KDA 123A', sign: 'reliant-truck-late' }));
+    await waitFor(() => expect(parts()).toHaveLength(2));
+    clickButton(/KDA 123A/);
+    expect(screen.getByRole('link', { name: 'Fuel, rest and trip details' })).toHaveAttribute('href', '/trips/3');
+    fireEvent.change(screen.getByLabelText('Go to a town'), { target: { value: 'Voi' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Voi, Kenya' }));
+    await waitFor(() => expect(theMap().calls.filter(([name]) => name === 'flyTo').pop()[1].center).toEqual([38.57, -3.39]));
+  });
+
+  test('a driver without a trip still gets a map', async () => {
+    open(() => Promise.resolve({ data: road }), { path: '/map', more: (url) => url.endsWith('/cab/') && Promise.resolve({ data: quietCab }) });
+    expect(await screen.findByText(/You have no trip now/)).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Map' })).toBeInTheDocument();
   });
 });
 
@@ -1352,6 +1462,57 @@ describe('without a signal', () => {
     fireEvent.click(left);
     expect(await screen.findByText(/at the border. Arrived .* Kept on this phone/)).toBeInTheDocument();
     expect(kept().map(({ type, data }) => [type, data.position, data.moment])).toEqual([['border', 0, 'arrived'], ['border', 0, 'left']]);
+  });
+
+  test('duty, fuel and expenses are kept too, each with a key that stops doubles', async () => {
+    const log = { ...noLog, can_change: true, my_status: 'driving' };
+    const fuel = { ...noFuel, can_add: true };
+    const expenses = { can_change: true, kinds: [['toll', 'Toll']], currencies: ['KES'], currency: 'KES', totals: [], expenses: [] };
+    giveTrip(bareTrip, log, fuel);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/expenses/') ? Promise.resolve({ data: expenses }) : others(url)));
+    axios.post.mockRejectedValue(offline);
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Off duty' }));
+    expect(await screen.findByText(/hours left do not count it until then/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Off duty' })).toHaveAttribute('aria-pressed', 'true');
+    const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type(/Fuel added/, '100');
+    type(/Odometer/, '2000');
+    type('Total cost', '900');
+    fireEvent.submit(screen.getByRole('button', { name: 'Add fill-up' }).closest('form'));
+    expect(await screen.findByText(/Your fill-up is kept on your phone/)).toBeInTheDocument();
+    type('What was it for?', 'toll');
+    type('Amount', '50');
+    clickButton('Add expense');
+    expect(await screen.findByText(/This expense is kept on your phone/)).toBeInTheDocument();
+    expect(screen.getAllByRole('list', { name: 'Kept on this phone' }).map((list) => list.textContent)).toEqual([
+      expect.stringMatching(/Off duty. Kept/), expect.stringMatching(/100 .* for .*900/), expect.stringMatching(/Toll, KES.50/),
+    ]);
+    expect(screen.getByLabelText('Amount')).toHaveValue(null);
+
+    axios.post.mockReset().mockResolvedValue({ data: {} });
+    await signalReturns();
+    await waitFor(() => expect(kept()).toEqual([]));
+    expect(axios.post.mock.calls.map(([url]) => url.split('/').slice(-2)[0])).toEqual(['duty', 'fuel', 'expenses']);
+    const keys = axios.post.mock.calls.map((call) => call[1].phone_key);
+    expect(keys[0]).toBeUndefined();
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[1].length).toBeLessThanOrEqual(40);
+  });
+
+  test('a trip that was on the home page opens later without a signal', async () => {
+    const listed = { ...bareTrip, vehicle: null, client: null, distance: null, is_late: false, last_seen: { ...point, at: null } };
+    giveTrip(bareTrip);
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/cab/') ? Promise.resolve({ data: { ...quietCab, trip: listed } }) : others(url)));
+    openAs('driver', DRIVER_HOME);
+    await waitFor(() => expect(localStorage.getItem('last:asha:fuel-3')).not.toBeNull());
+    cleanup();
+    axios.get.mockRejectedValue(offline);
+    openAs('driver', '/trips/3');
+    expect(await screen.findByRole('heading', { name: 'FUEL' })).toBeInTheDocument();
+    expect(screen.getByText('We could not load this trip. Please check your connection.')).toBeInTheDocument();
   });
 
   test('a trip inside one country says nothing about borders', async () => {
@@ -1731,7 +1892,7 @@ describe('money', () => {
     axios.post.mockResolvedValue({ data: {} });
     clickButton('Add expense');
     expect(await screen.findByText('The expense has been saved.')).toBeInTheDocument();
-    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/expenses/`, { kind: 'border', amount: '20.50', note: '', currency: 'USD' }]);
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/expenses/`, { kind: 'border', amount: '20.50', note: '', currency: 'USD', phone_key: expect.any(String) }]);
     expect(screen.getByLabelText('Amount')).toHaveValue(null);
     expect(screen.queryByText('Only owners see this')).toBeNull();
     expect(axios.get.mock.calls.some(([url]) => url.includes('/money/'))).toBe(false);

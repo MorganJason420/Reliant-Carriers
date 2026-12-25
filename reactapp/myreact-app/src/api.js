@@ -9,6 +9,9 @@ const withToken = () => ({
   headers: { Authorization: `Token ${localStorage.getItem('token')}` },
 });
 
+// A poor signal can leave a request hanging. After this long the phone keeps it and tries again (see outbox.js).
+const notForever = () => ({ ...withToken(), timeout: 20000 });
+
 export const logIn = (credentials) => axios.post(`${API_URL}/api/Login/`, credentials);
 export const signUp = (details) => axios.post(`${API_URL}/api/SignupForm/`, details);
 export const sendMessage = (details) => axios.post(`${API_URL}/api/contact/`, details);
@@ -29,17 +32,21 @@ export const saveProfile = (details) => axios.put(`${API_URL}/api/profile/`, det
 export const getTrips = () => axios.get(`${API_URL}/api/trips/`, withToken());
 export const getTrip = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/`, withToken());
 export const getDuty = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, withToken());
-export const changeDuty = (id, change) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, change, withToken());
+export const changeDuty = (id, change) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/duty/`, change, notForever());
 export const getSteps = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, withToken());
-// A poor signal can leave a request hanging. After this long the phone keeps it and tries again (see outbox.js).
-const notForever = () => ({ ...withToken(), timeout: 20000 });
 export const saveStep = (id, step) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/steps/`, step, notForever());
 const trip = (id, path) => `${API_URL}/api/trips/${encodeURIComponent(id)}/${path}`;
 export const getRoute = (id) => axios.get(trip(id, 'route/'), withToken());
+export const getStops = (id) => axios.get(trip(id, 'stops/'), withToken());
+export const getMapSettings = () => axios.get(`${API_URL}/api/map/`, withToken());
+export const getStopsInView = (view) => axios.get(`${API_URL}/api/map/stops/?${new URLSearchParams(view)}`, withToken());
+export const findMapTowns = (typed) => axios.get(`${API_URL}/api/map/towns/?q=${encodeURIComponent(typed)}`, withToken());
+export const trafficUrl = `${API_URL}/api/map/traffic/{z}/{x}/{y}.png`;
+export const trafficHeaders = () => withToken().headers;
 export const getRoutes = () => axios.get(`${API_URL}/api/office/routes/`, withToken());
 export const getRoadBetween = (start, end) => axios.get(`${API_URL}/api/office/road/?${new URLSearchParams({ start, end })}`, withToken());
 export const getExpenses = (id) => axios.get(trip(id, 'expenses/'), withToken());
-export const addExpense = (id, expense) => axios.post(trip(id, 'expenses/'), expense, withToken());
+export const addExpense = (id, expense) => axios.post(trip(id, 'expenses/'), expense, notForever());
 export const removeExpense = (id, expenseId) => axios.delete(trip(id, `expenses/${expenseId}/`), withToken());
 // Borders: papers, route and times
 const officeBorder = (id, path) => `${API_URL}/api/office/trips/${encodeURIComponent(id)}/border/${path}/`;
@@ -50,7 +57,7 @@ export const saveBorderPaper = (id, paper) => axios.post(officeBorder(id, 'paper
 export const lookUpBorders = (question) => axios.get(`${API_URL}/api/office/borders/?${new URLSearchParams(question)}`, withToken());
 
 export const getFuel = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, withToken());
-export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, withToken());
+export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, notForever());
 
 export const getCountries = () => axios.get(`${API_URL}/api/countries/`);
 export const checkInvite = (invite) => axios.post(`${API_URL}/api/invite/`, { invite });

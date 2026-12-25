@@ -36,10 +36,10 @@ function DutyChart({ person, day, now }) {
                         </div>
                     </div>
                     <ul className="duty-list">
-                        {parts.map(({ id, status, started_at, ended_at, minutes, place }) => (
+                        {parts.map(({ id, status, started_at, sent_at, ended_at, minutes, place }) => (
                             <li key={id}>
                                 {formatTime(started_at)}: {dutyLabel[status]}{place && `, near ${place}`}
-                                {' '}({formatMinutes(minutes)}{!ended_at && ' so far'})
+                                {' '}({formatMinutes(minutes)}{!ended_at && ' so far'}){sent_at && ', sent later'}
                             </li>
                         ))}
                     </ul>

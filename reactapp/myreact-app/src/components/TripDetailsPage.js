@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import '../components.css';
 import { getTrip } from '../api';
+import { keepPage, lastPage } from '../lastPages';
 import { formatTime, statusLabel, tripTitle } from '../tripText';
 import BorderPapers from './BorderPapers';
 import DutyLog from './DutyLog';
@@ -62,7 +63,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                 </section>
             )}
 
-            <TripMap trip={trip} />
+            <TripMap trip={trip} isDriver={!isOffice} onLogout={onLogout} />
 
             <TripSteps
                 key={`steps-${trip.id}`} tripId={trip.id} isOffice={isOffice} isClosed={['completed', 'cancelled'].includes(trip.status)}
@@ -136,11 +137,15 @@ function TripDetailsPage({ isOffice, isOwner, onLogout }) {
             .then((response) => {
                 setTrip(response.data);
                 setMessage('');
+                keepPage(`trip-${tripId}`, response.data);
             })
             .catch((error) => {
                 if (error.response?.status === 401) onLogout();
                 else if (error.response?.status === 404) setMessage('We could not find this trip in your trips.');
-                else setMessage('We could not load this trip. Please refresh the page to try again.');
+                else {
+                    setMessage('We could not load this trip. Please check your connection.');
+                    if (!error.response) setTrip((shown) => shown || lastPage(`trip-${tripId}`));
+                }
             })
     ), [tripId, onLogout]);
     useEffect(() => { load(); }, [load]);

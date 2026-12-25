@@ -1,11 +1,19 @@
 import { useEffect } from 'react';
 import { removeItem, sendAll, tryAgain, useOutbox } from '../outbox';
+import { dutyLabel } from '../dutyTime';
 import { stepNames } from '../stepText';
 import { formatTime } from '../tripText';
 
 const TRY_EVERY = 30 * 1000;
 
-const nameOf = ({ type, data }) => (type === 'step' ? stepNames[data.kind] : data.moment === 'arrived' ? 'Arrived at the border' : 'Left the border');
+const names = {
+    step: ({ kind }) => stepNames[kind],
+    border: ({ moment }) => (moment === 'arrived' ? 'Arrived at the border' : 'Left the border'),
+    duty: ({ status }) => dutyLabel[status],
+    fuel: ({ volume, odometer }) => `Fuel, ${volume} at ${odometer}`,
+    expense: ({ amount, currency }) => `Expense, ${currency} ${amount}`,
+};
+const nameOf = ({ type, data }) => names[type](data);
 
 // Above every page: what waits on this phone, and what Django did not accept. It also does the sending.
 function OutboxBanner({ onLogout }) {

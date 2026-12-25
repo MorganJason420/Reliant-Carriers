@@ -31,10 +31,10 @@ export const features = [
       ['List the cargo', 'Add each item with its quantity, weight and notes.'],
       ['See clashes early', 'The app warns you if a driver or truck is already on another trip at that time.'],
       ['Check the papers', 'You are warned when a licence or truck paper runs out before the trip ends.'],
-      ['See the road', 'The map draws the shortest way along main roads, with its distance and about how much is left.'],
+      ['See the road', 'A 3D map draws the shortest way along main roads, with fuel, rest areas and truck parking beside it.'],
     ],
     steps: ['The office creates the trip.', 'The driver gets a notification and opens it.', 'Duty and fuel are added on the road.', 'The full record stays with the trip.'],
-    note: 'The map knows main roads, not traffic, closed roads, or height and weight limits. It shows the last place a driver recorded, not live tracking.',
+    note: 'The map knows main roads, not closed roads, or height and weight limits. Stops come from OpenStreetMap, so some are missing. It shows the last place a driver recorded, not live tracking.',
   },
   {
     slug: 'client-links', icon: 'inbox', name: 'Client requests and trip sharing',
@@ -198,7 +198,7 @@ export const faqs = [
       ['What is Reliant Carriers?', 'Software for trucking companies. It keeps trips, driving hours, fuel, trucks, papers, drivers and clients together, so the office and the drivers work from the same record. We are not a transport company.'],
       ['Who should sign up?', 'The owner or manager of the company. You then invite dispatchers and drivers with a link, and they join your company from there.'],
       ['Do I need to install anything?', 'No. It opens in the web browser on a phone, tablet or computer. You need an internet connection.'],
-      ['What if the driver has no signal?', 'Trip steps, signatures and border times are kept on the phone and sent when the signal returns, with the time the button was pressed. The office can see they were sent later. The duty log, fuel and expenses still need a connection.'],
+      ['What if the driver has no signal?', 'Trip steps, signatures, border times, duty, fuel and expenses are kept on the phone and sent when the signal returns, with the time they were entered. The office can see they were sent later. The page has to have been opened with a signal before.'],
       ['Do I need to buy trackers or other devices?', 'No. Everything on this website works without any device. Trackers, dashcams and fuel sensors are planned for later, as optional extras.'],
     ],
   },
@@ -276,7 +276,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Road routes and distances', 'Steps and border times without a signal', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log and hours left', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

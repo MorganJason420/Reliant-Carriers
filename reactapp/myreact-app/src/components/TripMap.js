@@ -1,48 +1,64 @@
-import { useEffect, useState } from 'react';
-import { CircleMarker, MapContainer, Polyline, Tooltip } from 'react-leaflet';
-import { getRoute } from '../api';
-import { RoadLine, roadColours, Tiles } from './RoadLine';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getRoute, getStops } from '../api';
+import { useLive } from '../useLive';
+import { useSaved } from '../useSaved';
+import { roadColours } from './mapLayers';
+import NextStops, { useMyPosition } from './NextStops';
+import RoadMap from './RoadMap';
 
 const amount = ({ value, unit }) => `${value.toLocaleString()} ${unit}`;
+const toPlace = ([lat, lng]) => ({ lat, lng });
+const none = { unit: 'km', stops: [] };
 
-// Shows the way of one trip by road. Django finds it with Dijkstra's algorithm (see roads.py).
-function TripMap({ trip }) {
-    const [road, setRoad] = useState(null); // null while loading. No points means no road was found.
-    const [hasFailed, setHasFailed] = useState(false);
+// The road of one trip and the stops beside it. Django finds the road with Dijkstra's algorithm (see roads.py).
+export function useTripRoad(trip, onLogout) {
+    const getRoad = useCallback(() => getRoute(trip.id), [trip.id]);
+    const getPlaces = useCallback(() => getStops(trip.id), [trip.id]);
+    const { data: road, message, reload } = useLive(getRoad, onLogout, 'We could not load the road.', true, `route-${trip.id}`);
+    const places = useSaved(getPlaces, `stops-${trip.id}`);
+    useEffect(() => { reload(); }, [trip, reload]); // the truck may have moved
+    return { road, message, places: places?.stops ? places : none };
+}
 
-    useEffect(() => { // again when the trip changes, because the truck may have moved
-        let isCurrent = true;
-        getRoute(trip.id)
-            .then(({ data }) => { if (isCurrent) { setRoad(data); setHasFailed(false); } })
-            .catch(() => { if (isCurrent) setHasFailed(true); }); // a route that is already shown stays
-        return () => { isCurrent = false; };
-    }, [trip]);
+// Only the next fuel and rest, for the driver's home page
+export function TripStops({ trip, onLogout }) {
+    const { road, places } = useTripRoad(trip, onLogout);
+    const position = useMyPosition();
+    if (!road?.points?.length) return null;
+    return (
+        <section className="trip-section">
+            <div className="record-title">
+                <h2>FUEL AND REST AHEAD</h2>
+                <Link className="plain-button button-link" to="/map">Open the map</Link>
+            </div>
+            <NextStops road={road} places={places} position={position} isDriver />
+        </section>
+    );
+}
+
+function TripMap({ trip, isDriver = false, isFull = false, onLogout }) {
+    const { road, message, places } = useTripRoad(trip, onLogout);
+    const position = useMyPosition();
+    const [target, setTarget] = useState(null);
 
     const points = road?.points || [];
     const hasRoad = points.length > 0;
+    const hasFailed = !road && message !== 'Loading...';
     const isOnTheWay = hasRoad && road.done > 0 && road.done < points.length - 1;
-    const ends = [trip.pickup_location, trip.drop_off_location];
+    const ends = useMemo(() => [trip.pickup_location, trip.drop_off_location], [trip]);
+    const roads = useMemo(() => {
+        if (road?.points?.length) return [road];
+        return road || hasFailed ? [{ points: ends.map(({ lat, lng }) => [lat, lng]), done: 0, isGuess: true }] : [];
+    }, [road, hasFailed, ends]);
+    const trucks = useMemo(() => (isOnTheWay ? [{ id: trip.id, name: '', ...toPlace(road.points[road.done]) }] : []), [isOnTheWay, road, trip.id]);
 
     return (
-        <>
-            {/* Leaflet only reads bounds when the map is created, so the key makes a new map,
-                zoomed to the right place, for each trip and when its road arrives. */}
-            <MapContainer
-                key={`${trip.id}-${points.length}`} className="trip-map"
-                bounds={hasRoad ? points : ends} boundsOptions={{ padding: [40, 40], maxZoom: 13 }}
-            >
-                <Tiles />
-                {hasRoad && <RoadLine road={road} />}
-                {!hasRoad && (road || hasFailed) && <Polyline positions={ends} pathOptions={{ color: '#1a1a1a', weight: 3, dashArray: '8 8' }} />}
-                {ends.map((position, index) => (
-                    <CircleMarker
-                        key={index ? 'end' : 'start'} center={position} radius={5}
-                        pathOptions={{ color: '#1a1a1a', weight: 3, fillColor: '#ffffff', fillOpacity: 1 }}
-                    >
-                        <Tooltip>{index ? 'Drop-off' : 'Pickup'}</Tooltip>
-                    </CircleMarker>
-                ))}
-            </MapContainer>
+        <section className="trip-section map-section">
+            <RoadMap
+                roads={roads} ends={ends} trucks={position.me ? [] : trucks} stops={places.stops} me={isDriver ? position.me : null} target={target} isFull={isFull}
+                boundsKey={`${trip.id}-${points.length}`} bounds={hasRoad ? points.map(toPlace) : ends}
+            />
             {hasRoad && (
                 <ul className="map-key">
                     {road.done > 0 && <li><span className="line" style={{ backgroundColor: roadColours.done }} />Road behind the truck</li>}
@@ -50,13 +66,14 @@ function TripMap({ trip }) {
                     <li><strong>{amount(road.distance)}</strong>&nbsp;by road{road.has_ferry && ', with a ferry'}{isOnTheWay && `, about ${amount(road.left)} left`}</li>
                 </ul>
             )}
+            {hasRoad && road.done !== points.length - 1 && <NextStops road={road} places={places} position={position} isDriver={isDriver} onShow={setTarget} />}
             <p className="trip-note">
                 {!road && !hasFailed && 'Finding the road...'}
-                {hasRoad && `The shortest way along main roads.${isOnTheWay ? ' The colour changes where the driver last recorded something, not live.' : ''} It does not know traffic, closed roads, or height and weight limits.`}
+                {hasRoad && 'The shortest way along main roads, drawn simply, so close by it does not follow every street. It does not know closed roads, or height and weight limits.'}
                 {!hasRoad && road && 'We found no road between these places, so the dashed line only joins pickup and drop-off.'}
-                {!road && hasFailed && 'We could not load the road, so the dashed line only joins pickup and drop-off.'}
+                {hasFailed && 'We could not load the road, so the dashed line only joins pickup and drop-off.'}
             </p>
-        </>
+        </section>
     );
 }
 
