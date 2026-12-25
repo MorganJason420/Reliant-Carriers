@@ -338,6 +338,7 @@ class DutyChange(PlacedRecord):
     trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='duty_changes')
     status = models.CharField(max_length=20, choices=Status.choices)
     started_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
 
     class Meta:
         ordering = ['started_at']
@@ -453,6 +454,8 @@ class FillUp(PlacedRecord):
     trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='fill_ups')
     driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='fill_ups')
     filled_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    phone_key = models.CharField(max_length=40, blank=True, editable=False)  # so nothing is saved twice when the phone sends it again
     litres = models.DecimalField(max_digits=8, decimal_places=3, validators=[MinValueValidator(Decimal('0.001'))])
     odometer_km = models.DecimalField(max_digits=9, decimal_places=1, validators=[MinValueValidator(0)])
     cost = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
@@ -483,6 +486,8 @@ class Expense(PlacedRecord):
     amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
     currency = models.CharField(max_length=3, help_text="Like USD, EUR or KES")
     spent_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    phone_key = models.CharField(max_length=40, blank=True, editable=False)  # so nothing is saved twice when the phone sends it again
     note = models.CharField(max_length=200, blank=True)
 
     class Meta:

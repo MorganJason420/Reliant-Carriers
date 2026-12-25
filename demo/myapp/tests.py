@@ -35,8 +35,10 @@ from .models import (
     Notification, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
 )
+from . import traffic
 from .roads import FERRY, Network, find_road, network
 from .serializers import ExpiryField
+from .stops import KINDS, all_stops, along, cell_of, find_stops, in_view
 
 PASSWORD = 'Lorry-Route-88'
 
@@ -1991,6 +1993,96 @@ class MapTests(LoggedInTestCase):
         self.assertEqual(self.client.get('/api/office/road/?start=x').status_code, 400)
 
 
+class StopTests(SimpleTestCase):
+    """The real file of stops, beside real roads."""
+    nairobi, mombasa = Point(36.82, -1.29), Point(39.66, -4.04)
+
+    def test_the_file_is_sound(self):
+        stops = all_stops()
+        self.assertGreater(len(stops.lngs), 500_000)
+        self.assertEqual(len(stops.name_starts), len(stops.lngs) + 1)
+        self.assertEqual(stops.name_starts[-1], len(stops.names))
+        self.assertTrue(all(one <= other for one, other in zip(stops.cells, stops.cells[1:])))  # or the search misses some
+        self.assertEqual(set(stops.kinds), set(range(len(KINDS))))
+
+    def test_stops_come_in_the_order_a_truck_passes_them(self):
+        stops, road = find_stops(self.nairobi, self.mombasa), find_road(self.nairobi, self.mombasa)
+        places = [stop['at'] for stop in stops]
+        self.assertEqual(places, sorted(places))
+        self.assertTrue(0 <= places[0] and places[-1] <= road['metres'])
+        self.assertGreater(sum(stop['kind'] == 'fuel' for stop in stops), 20)
+        self.assertLessEqual(max(stop['off'] for stop in stops), 2500)
+        back = find_stops(self.mombasa, self.nairobi)
+        self.assertAlmostEqual(back[0]['at'] + max(places), road['metres'], delta=10_000)
+
+    def test_a_long_road_does_not_send_thousands(self):
+        self.assertLess(len(find_stops(Point(-118.24, 34.05), Point(-74, 40.7))), 1200)
+        self.assertEqual(find_stops(Point(-0.13, 51.5), Point(0, 0)), [])  # no road
+        self.assertEqual(along({'points': [[0, -30], [0, -30.1]], 'metres': 11_000}), [])  # the sea
+
+    def test_a_view_is_thinned_out(self):
+        city = in_view(-0.6, 51.2, 0.4, 51.8)
+        self.assertTrue(50 < len(city) <= 19 * 19)
+        self.assertTrue(all(-0.6 <= stop['lng'] <= 0.4 and 51.2 <= stop['lat'] <= 51.8 for stop in city))
+
+    def test_the_edges_of_the_world(self):
+        self.assertEqual(cell_of(180, 0), cell_of(179.95, 0))
+        for view in ((179, -20, 180, -15), (-180, 65, -175, 70), (0, 85, 5, 90), (-1, 0, -1, 0)):
+            in_view(*view)
+
+
+class MapServiceTests(LoggedInTestCase):
+    def setUp(self):
+        cache.clear()
+        self.kenya = make_country()
+        self.me = make_driver('me')
+        self.trip = make_trip(self.me)
+        self.log_in(self.me.user)
+
+    def test_the_stops_of_a_trip(self):
+        data = self.client.get(f'/api/trips/{self.trip.id}/stops/').data
+        self.assertEqual(data['unit'], 'km')
+        self.assertGreater(len(data['stops']), 20)
+        self.assertTrue(all(0 <= stop['at'] < 520 for stop in data['stops']))
+        self.log_in(make_driver('stranger').user)
+        self.assertEqual(self.client.get(f'/api/trips/{self.trip.id}/stops/').status_code, 404)
+
+    def test_a_view_of_the_map(self):
+        good = {'west': 36.6, 'east': 37.1, 'south': -1.5, 'north': -1.1}
+        self.assertGreater(len(self.client.get('/api/map/stops/', good).data), 20)
+        for wrong in ({'east': 60}, {'west': 38}, {'north': 'nan'}, {'south': 'x'}, {'west': -181}):
+            self.assertEqual(self.client.get('/api/map/stops/', {**good, **wrong}).status_code, 400, wrong)
+        self.client.credentials()
+        self.assertEqual(self.client.get('/api/map/stops/', good).status_code, 401)
+
+    def test_towns_say_where_they_are(self):
+        make_town(self.kenya, 'Voi', -3.39, 38.57)
+        self.assertEqual([(town['lat'], town['lng']) for town in self.client.get('/api/map/towns/?q=Voi').data], [(-3.39, 38.57)])
+
+    @override_settings(TOMTOM_KEY='')
+    def test_no_traffic_without_a_key(self):
+        self.assertFalse(self.client.get('/api/map/').data['has_traffic'])
+        self.assertEqual(self.client.get('/api/map/traffic/5/18/16.png').status_code, 404)
+
+    @override_settings(TOMTOM_KEY='secret-key', TRAFFIC_DAILY_LIMIT=2)
+    def test_traffic_is_shared_limited_and_never_shows_the_key(self):
+        self.assertTrue(self.client.get('/api/map/').data['has_traffic'])
+        with patch.object(traffic, 'fetch', return_value=b'png') as fetch:
+            answers = [self.client.get('/api/map/traffic/5/18/16.png') for _ in range(3)]
+            self.assertEqual((fetch.call_count, answers[2].content, answers[2]['Content-Type']), (1, b'png', 'image/png'))
+            self.assertIn('/5/18/16.png?key=secret-key', fetch.call_args.args[0])
+            self.assertEqual(self.client.get('/api/map/traffic/2/4/0.png').status_code, 404)  # outside the world
+            fetch.side_effect = OSError('secret-key')
+            broken = self.client.get('/api/map/traffic/5/18/17.png')
+            self.assertEqual(broken.status_code, 503)
+            self.assertNotIn('secret-key', str(broken.data))
+            fetch.side_effect = None
+            self.assertEqual(self.client.get('/api/map/traffic/5/18/18.png').status_code, 503)  # used up for today
+            self.assertEqual(fetch.call_count, 2)
+        self.client.credentials()
+        self.assertEqual(self.client.get('/api/map/traffic/5/18/16.png').status_code, 401)
+
+
 class NoSignalTests(LoggedInTestCase):
     """What a phone kept while it had no signal, and sent later."""
     def setUp(self):
@@ -2018,6 +2110,40 @@ class NoSignalTests(LoggedInTestCase):
     def test_impossible_times_are_refused(self):
         for wrong in (-5, 15 * 24 * 3600, 'x'):
             self.assertEqual(self.send('arrived_pickup', wrong).status_code, 400)
+
+    def test_late_duty_counts_from_when_it_happened(self):
+        Trips.objects.update(vehicle=make_vehicle(make_country('US', 'United States')))
+        url = f'/api/trips/{self.trip.id}/duty/'
+        press = lambda status, ago: self.client.post(url, {'status': status, 'seconds_ago': ago}, format='json')
+        press('driving', 7200)
+        log = press('on_duty', 3600).data
+        self.assertAlmostEqual(log['hours']['limits'][0]['limit_minutes'] - log['hours']['limits'][0]['left_minutes'], 60, delta=1)
+        self.assertIsNotNone(log['people'][0]['changes'][0]['sent_at'])
+        self.assertEqual(press('on_duty', 3600).status_code, 201)  # sent again, because the answer got lost
+        self.assertEqual(DutyChange.objects.count(), 2)
+        self.assertEqual(press('off_duty', 5000).status_code, 400)  # before the last one, so it would rewrite the log
+        self.assertEqual(press('on_duty', 0).status_code, 400)
+        self.assertEqual(DutyChange.objects.count(), 2)
+
+    def test_late_fuel_and_expenses_are_saved_once(self):
+        kenya = make_country()
+        Country.objects.filter(id=kenya.id).update(currency='KES')
+        Trips.objects.update(vehicle=make_vehicle(kenya))
+        fuel = {'volume': '100', 'odometer': 5000, 'cost': '900', 'currency': 'KES', 'full_tank': True}
+        toll = {'kind': 'toll', 'amount': '50', 'currency': 'KES'}
+        for path, data, model, time in (('fuel', fuel, FillUp, 'filled_at'), ('expenses', toll, Expense, 'spent_at')):
+            with self.subTest(path=path):
+                url = f'/api/trips/{self.trip.id}/{path}/'
+                first = self.client.post(url, {**data, 'phone_key': 'a', 'seconds_ago': 7200}, format='json')
+                self.assertEqual(first.status_code, 201, first.data)
+                self.assertLess(self.client.post(url, {**data, 'phone_key': 'a', 'seconds_ago': 7300}, format='json').status_code, 300)
+                saved = model.objects.get()
+                self.assertAlmostEqual((timezone.now() - getattr(saved, time)).total_seconds(), 7200, delta=30)
+                self.assertIsNotNone(saved.sent_at)
+        # Two tolls can really be the same, so another key is another toll
+        self.client.post(f'/api/trips/{self.trip.id}/expenses/', {**toll, 'phone_key': 'b'}, format='json')
+        self.assertEqual(Expense.objects.count(), 2)
+        self.assertIsNone(Expense.objects.last().sent_at)
 
     def test_a_late_border(self):
         kenya, uganda = make_country(), make_country('UG', 'Uganda', 'UGX')
@@ -2387,7 +2513,7 @@ class CompanySeparationTests(LoggedInTestCase):
             ('post', f'/api/office/requests/{asked.id}/decline/'),
             ('get', f'/api/trips/{trip}/'), ('get', f'/api/trips/{trip}/duty/'), ('get', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/trips/{trip}/steps/'), ('post', f'/api/trips/{trip}/steps/'),
-            ('get', f'/api/trips/{trip}/route/'), ('get', f'/api/trips/{trip}/border/'), ('post', f'/api/trips/{trip}/border/'),
+            ('get', f'/api/trips/{trip}/route/'), ('get', f'/api/trips/{trip}/stops/'), ('get', f'/api/trips/{trip}/border/'), ('post', f'/api/trips/{trip}/border/'),
             ('put', f'/api/office/trips/{trip}/border/route/'), ('post', f'/api/office/trips/{trip}/border/papers/'),
             ('get', f'/api/trips/{trip}/expenses/'), ('post', f'/api/trips/{trip}/expenses/'),
             ('delete', f'/api/trips/{trip}/expenses/{their_expense.id}/'),

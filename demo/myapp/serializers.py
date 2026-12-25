@@ -163,18 +163,19 @@ class MaybeLateSerializer(WithLocationSerializer):
         return happened_at, now if seconds_ago > LATE_AFTER else None
 
 
-class NewDutyChangeSerializer(WithLocationSerializer):
+class NewDutyChangeSerializer(MaybeLateSerializer):
     """What React sends when a driver presses a duty button. The time is always the server's."""
     status = serializers.ChoiceField(choices=DutyChange.Status.choices)
 
 
-class NewFillUpSerializer(WithLocationSerializer):
+class NewFillUpSerializer(MaybeLateSerializer):
     """A fill-up as typed by the driver, in the truck's own units. Saved as litres and km."""
     volume = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal('0.01'))
     odometer = serializers.IntegerField(min_value=0, max_value=5_000_000)
     cost = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal(0))
     currency = serializers.CharField()
     full_tank = serializers.BooleanField()
+    phone_key = serializers.CharField(max_length=40, required=False)
 
     def validate_currency(self, currency):
         if currency not in self.context['currencies']:
@@ -209,7 +210,7 @@ class FillUpSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FillUp
-        fields = ['id', 'filled_at', 'volume', 'odometer', 'cost', 'currency', 'full_tank', 'place', 'added_by']
+        fields = ['id', 'filled_at', 'sent_at', 'volume', 'odometer', 'cost', 'currency', 'full_tank', 'place', 'added_by']
 
     def get_volume(self, fill_up):
         return round(float(fill_up.litres / self.context['units'].litres), 2)
@@ -223,7 +224,7 @@ class DutyChangeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DutyChange
-        fields = ['id', 'status', 'started_at', 'ended_at', 'place']
+        fields = ['id', 'status', 'started_at', 'sent_at', 'ended_at', 'place']
 
 
 class DriverSerializer(serializers.ModelSerializer):

@@ -191,17 +191,25 @@ def api_trip_duty(request, trip_id):
     trip, me = my_trip(request, trip_id)
 
     if request.method == 'POST':
-        if not trip.is_open:
-            return refuse(CLOSED)
         serializer = NewDutyChangeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        seconds_ago = data.pop('seconds_ago')
+        data['started_at'], data['sent_at'] = serializer.moment(seconds_ago)
         with transaction.atomic():
             # Locking the driver makes a double press wait, so it can't be saved twice
             Driver.objects.select_for_update().get(id=me.id)
             latest = me.duty_changes.last()
-            if latest and (latest.status, latest.trip_id) == (serializer.validated_data['status'], trip.id):
-                return refuse('You are already recorded with that status.')
-            DutyChange.objects.create(driver=me, trip=trip, **serializer.validated_data)
+            is_same = latest and (latest.status, latest.trip_id) == (data['status'], trip.id)
+            # The phone sends a kept change again when it never got the answer to the first try
+            if not (is_same and seconds_ago):
+                if not trip.is_open:
+                    return refuse(CLOSED)
+                if is_same:
+                    return refuse('You are already recorded with that status.')
+                if latest and data['started_at'] <= latest.started_at:  # the log is never rewritten
+                    return refuse('A later change of duty has already been recorded.')
+                DutyChange.objects.create(driver=me, trip=trip, **data)
 
     now = timezone.now()
     # A change ends at the same driver's next one, even if that was on another trip
@@ -243,18 +251,23 @@ def api_trip_fuel(request, trip_id):
     currencies = sorted(set(Country.objects.exclude(currency='').exclude(currency=None).values_list('currency', flat=True)))
 
     if request.method == 'POST':
-        if not trip.is_open:
+        key = request.data.get('phone_key')
+        was_sent = bool(key) and trip.fill_ups.filter(driver=me, phone_key=key).exists()  # the first answer got lost
+        if not trip.is_open and not was_sent:
             return refuse(CLOSED)
         if not trip.vehicle:
             return refuse('This trip needs a truck before fuel can be added.')
-        with transaction.atomic():
-            # Locking the truck stops two people adding fuel from passing the checks together
-            Vehicle.objects.select_for_update().get(id=trip.vehicle_id)
-            serializer = NewFillUpSerializer(
-                data=request.data, context={'vehicle': trip.vehicle, 'units': units, 'currencies': currencies},
-            )
-            serializer.is_valid(raise_exception=True)
-            FillUp.objects.create(vehicle=trip.vehicle, trip=trip, driver=me, **serializer.validated_data)
+        if not was_sent:
+            with transaction.atomic():
+                # Locking the truck stops two people adding fuel from passing the checks together
+                Vehicle.objects.select_for_update().get(id=trip.vehicle_id)
+                serializer = NewFillUpSerializer(
+                    data=request.data, context={'vehicle': trip.vehicle, 'units': units, 'currencies': currencies},
+                )
+                serializer.is_valid(raise_exception=True)
+                data = serializer.validated_data
+                data['filled_at'], data['sent_at'] = serializer.moment(data.pop('seconds_ago'))
+                FillUp.objects.create(vehicle=trip.vehicle, trip=trip, driver=me, **data)
 
     fill_ups = trip.fill_ups.select_related('driver')
     last = fill_ups.last()

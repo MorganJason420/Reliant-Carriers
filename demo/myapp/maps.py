@@ -1,5 +1,6 @@
 """The road route of each trip, for the maps. The way itself is found with Dijkstra's algorithm in roads.py."""
 from cities.models import City
+from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -9,9 +10,10 @@ from .borders import route_of
 from .dashboard import HOME_PAGE_LIMIT, last_seen
 from .fuel import KM_PER_MILE, distance_unit, show_miles
 from .models import Trips, TripStep
-from .office import company_of
+from .office import company_of, find_towns
 from .permissions import InCompany, IsOffice
 from .roads import find_road, metres
+from .stops import MOST_DEGREES, find_stops, in_view
 from .views import trips_for
 
 OFF_THE_ROAD = 50_000  # metres: a truck further than this from the route is not placed on it
@@ -57,6 +59,58 @@ def road_of(trip):
 def api_trip_route(request, trip_id):
     trip = get_object_or_404(trips_for(request.user).select_related('company__country').prefetch_related('steps'), id=trip_id)
     return Response(road_of(trip))
+
+
+@api_view(['GET'])
+@permission_classes([InCompany])
+def api_trip_stops(request, trip_id):
+    """Fuel, rest areas and truck parking beside the trip's road. at is how far from the pickup."""
+    trip = get_object_or_404(trips_for(request.user).select_related('company__country'), id=trip_id)
+    codes, _, is_chosen = route_of(trip)
+    unit = distance_unit(trip.company)
+    size = 1000 * (float(KM_PER_MILE) if unit == 'miles' else 1)
+    stops = find_stops(trip.pickup_location, trip.drop_off_location, codes if is_chosen else ())
+    return Response({
+        'unit': unit, 'stops': [{**stop, 'at': round(stop['at'] / size, 1), 'off': round(stop['off'] / size, 1)} for stop in stops],
+    })
+
+
+@api_view(['GET'])
+@permission_classes([InCompany])
+def api_map(request):
+    """What the map can show for this person."""
+    return Response({'has_traffic': bool(settings.TOMTOM_KEY), 'unit': distance_unit(request.user.membership.company)})
+
+
+@api_view(['GET'])
+@permission_classes([InCompany])
+def api_map_towns(request):
+    """Towns to move the map to."""
+    towns = find_towns(request.query_params.get('q', ''), request.user.membership.company)
+    places = City.objects.in_bulk([town['id'] for town in towns])
+    return Response([{**town, 'lat': places[town['id']].location.y, 'lng': places[town['id']].location.x} for town in towns])
+
+
+class ViewSerializer(serializers.Serializer):
+    west = serializers.FloatField(min_value=-180, max_value=180)
+    east = serializers.FloatField(min_value=-180, max_value=180)
+    south = serializers.FloatField(min_value=-90, max_value=90)
+    north = serializers.FloatField(min_value=-90, max_value=90)
+
+    def validate(self, view):
+        # Written this way round so "nan", which is never smaller or bigger than anything, is refused too
+        if not (0 <= view['east'] - view['west'] <= MOST_DEGREES and 0 <= view['north'] - view['south'] <= MOST_DEGREES):
+            raise serializers.ValidationError('Zoom in to see stops.')
+        return view
+
+
+@api_view(['GET'])
+@permission_classes([InCompany])
+def api_stops(request):
+    """The stops in the part of the world someone is looking at."""
+    serializer = ViewSerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    return Response(in_view(**serializer.validated_data))
 
 
 @api_view(['GET'])

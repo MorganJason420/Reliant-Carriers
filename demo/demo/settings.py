@@ -208,6 +208,10 @@ EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Reliant Carriers <noreply@localhost>')
 CONTACT_EMAIL = os.environ.get('CONTACT_EMAIL', 'info@reliantcarriers.com')  # gets messages from the Contact page
 
+# Live traffic on the map (see traffic.py). TomTom gave 200,000 pictures a month for free in 2026, about 6,000 a day.
+TOMTOM_KEY = os.environ.get('TOMTOM_KEY', '')
+TRAFFIC_DAILY_LIMIT = int(os.environ.get('TRAFFIC_DAILY_LIMIT', 6000))
+
 # World locations from GeoNames, loaded with: python manage.py cities --import=...
 # cities500 has places of about 500 people or more (the default stops at 5,000).
 CITIES_FILES = {

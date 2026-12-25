@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, contact, dashboard, agent, emails, maps, money, notifications, office, passwords, portal, steps, team, trials, views
+from . import borders, contact, dashboard, agent, emails, maps, money, traffic, notifications, office, passwords, portal, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -28,6 +28,11 @@ urlpatterns = [
     path('api/trips/<int:trip_id>/fuel/', views.api_trip_fuel, name='api_trip_fuel'),
     path('api/trips/<int:trip_id>/steps/', steps.api_trip_steps, name='api_trip_steps'),
     path('api/trips/<int:trip_id>/route/', maps.api_trip_route, name='api_trip_route'),
+    path('api/trips/<int:trip_id>/stops/', maps.api_trip_stops, name='api_trip_stops'),
+    path('api/map/', maps.api_map, name='api_map'),
+    path('api/map/towns/', maps.api_map_towns, name='api_map_towns'),
+    path('api/map/stops/', maps.api_stops, name='api_stops'),
+    path('api/map/traffic/<int:z>/<int:x>/<int:y>.png', traffic.api_traffic, name='api_traffic'),
     path('api/office/routes/', maps.api_routes, name='api_routes'),
     path('api/office/road/', maps.api_road, name='api_road'),
     path('api/trips/<int:trip_id>/border/', borders.api_trip_border, name='api_trip_border'),

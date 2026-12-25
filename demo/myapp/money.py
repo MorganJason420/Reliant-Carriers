@@ -22,7 +22,7 @@ from .models import Company, Expense, Invoice, Trips, TripStep
 from .office import company_of, person_name
 from .permissions import InCompany, IsOwner
 from .places import nearest_place
-from .serializers import WithLocationSerializer
+from .serializers import MaybeLateSerializer
 from .steps import stops
 from .views import CLOSED, refuse, trips_for
 
@@ -58,11 +58,12 @@ def as_list(totals):
 
 # --- Expenses: added on the road by drivers, or later by the office ---
 
-class NewExpenseSerializer(WithLocationSerializer):
+class NewExpenseSerializer(MaybeLateSerializer):
     kind = serializers.ChoiceField(choices=Expense.Kind.choices)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=CENT)
     currency = CurrencyField()
     note = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    phone_key = serializers.CharField(max_length=40, required=False)
 
 
 def expenses_seen_by(user, trip):
@@ -85,7 +86,7 @@ def show_expenses(user, trip, status=200):
         'expenses': [
             {
                 'id': expense.id, 'kind': expense.get_kind_display(), 'amount': expense.amount, 'currency': expense.currency,
-                'spent_at': expense.spent_at, 'place': expense.place, 'note': expense.note,
+                'spent_at': expense.spent_at, 'sent_at': expense.sent_at, 'place': expense.place, 'note': expense.note,
                 'added_by': expense.added_by and (expense.added_by.get_full_name() or expense.added_by.username),
             }
             for expense in expenses
@@ -105,11 +106,16 @@ def api_expenses(request, trip_id):
     trip = trip_with_company(request, trip_id)
     if request.method == 'GET':
         return show_expenses(request.user, trip)
+    key = request.data.get('phone_key')
+    if key and trip.expenses.filter(added_by=request.user, phone_key=key).exists():
+        return show_expenses(request.user, trip)  # sent twice, which happens when the signal is poor
     if not trip.is_open and not request.user.membership.is_office:  # bills can reach the office after a trip
         return refuse(CLOSED)
     serializer = NewExpenseSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    Expense.objects.create(trip=trip, added_by=request.user, **serializer.validated_data)
+    data = serializer.validated_data
+    data['spent_at'], data['sent_at'] = serializer.moment(data.pop('seconds_ago'))
+    Expense.objects.create(trip=trip, added_by=request.user, **data)
     return show_expenses(request.user, trip, status=201)
 
 
