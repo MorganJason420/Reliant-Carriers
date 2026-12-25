@@ -10,6 +10,7 @@ import Expiry from './Expiry';
 import { TripCards } from './TripCard';
 import BorderPapers from './BorderPapers';
 import { TripStops } from './TripMap';
+import { DriverOffers } from './TripOffer';
 import TripSteps from './TripSteps';
 import WaitingList from './WaitingList';
 import { Columns, Gauge, Lamp, Meter, Road } from './TruckParts';
@@ -126,6 +127,7 @@ function UserHomePage({ user, onLogout }) {
             )}
             {cab?.has_profile && (
                 <>
+                    <DriverOffers onChanged={reload} onLogout={onLogout} />
                     <Cluster cab={cab} isOld={Boolean(message)} onChanged={reload} onLogout={onLogout} />
                     {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} duty={cab.duty?.status} onLogout={onLogout} />}
                     {cab.trip && <TripSteps key={cab.trip.id} tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}

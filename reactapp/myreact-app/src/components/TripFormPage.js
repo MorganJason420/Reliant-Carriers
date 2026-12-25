@@ -82,6 +82,7 @@ function TripForm({ trip, request, choices, units, onLogout }) {
         pickup_time: request ? atHour(request.pickup_date, '08:00') : toBox(trip?.pickup_time),
         drop_off_time: request ? atHour(request.drop_off_date, '17:00') : toBox(trip?.drop_off_time),
         distance: trip?.distance ?? '',
+        ask_driver: trip ? Boolean(trip.ask_driver) : true,
         ...Object.fromEntries(people.map((name) => [name, trip?.[name] ?? ''])),
         ...(request && { client: request.client ?? NEW_CLIENT }),
     });
@@ -114,6 +115,7 @@ function TripForm({ trip, request, choices, units, onLogout }) {
             cargo: cargo.map(({ key, ...item }) => ({ ...item, weight_kg: item.weight_kg === '' ? null : item.weight_kg })),
         };
         if (form.client === NEW_CLIENT) Object.assign(details, { client: null, new_client: true });
+        if (form.status === 'planned') details.ask_driver = form.ask_driver;
         if (form.status) details.status = form.status; // trips from before statuses existed have none
 
         setIsSaving(true);
@@ -182,6 +184,13 @@ function TripForm({ trip, request, choices, units, onLogout }) {
                     <FormBox label="Client" type="select" options={[...(request && !request.client ? [[NEW_CLIENT, `Add ${request.company_name} as a new client`]] : []), ...choices.clients.map((client) => [client.id, client.company_name])]} {...box('client')} />
                 </div>
             </section>
+
+            {form.status === 'planned' && (
+                <label className="ask-driver">
+                    <input type="checkbox" checked={form.ask_driver} onChange={(e) => setForm({ ...form, ask_driver: e.target.checked })} />
+                    <span><strong>Ask the driver to accept this trip</strong> They see the times, the load and whether it fits their hours, and can say no. If you change the times or towns later, they are asked again.</span>
+                </label>
+            )}
 
             <section className="trip-section">
                 <h2>CARGO</h2>

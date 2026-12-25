@@ -9,6 +9,10 @@ import { Lamp } from './TruckParts';
 
 const tripKinds = {
     new_trip: { title: 'New trip', time: 'Pickup', lamp: 'new' },
+    offer: { title: 'Can you take this trip?', time: 'Pickup', lamp: 'new' },
+    declined: { title: 'Said no', time: 'Pickup', lamp: 'expired' },
+    no_answer: { title: 'Has not answered', time: 'Pickup', lamp: 'expires_soon' },
+    accepted: { title: 'Accepted the trip', time: 'Pickup', lamp: 'valid' },
     late_start: { title: 'Not started yet', time: 'Pickup was planned for', lamp: 'expires_soon' },
     late_finish: { title: 'Past its drop-off time', time: 'Drop-off was planned for', lamp: 'expired' },
     waiting: { title: 'Truck held too long', time: 'Waiting since', lamp: 'expires_soon' },

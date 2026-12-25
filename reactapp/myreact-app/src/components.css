@@ -2096,3 +2096,23 @@ a.bay:hover { background-color: var(--paper); }
 .match button::before { content: none; }
 .match ul + button { margin-top: 14px; }
 .matcher details ul { margin: 10px 0; padding-left: 18px; }
+
+/* TRIP OFFERS */
+.trip-offer { border-left: 5px solid var(--orange); }
+.trip-offer.said-no { border-color: var(--line); }
+.offer-route { margin: 4px 0 12px; font-family: var(--heading); font-size: 20px; font-weight: 700; }
+.offer-fit { margin: 14px 0; padding: 12px 16px; border-left: 4px solid var(--green); border-radius: var(--round-small); background-color: var(--paper); }
+.offer-fit.bad { border-color: var(--red); }
+.offer-fit.unknown { border-color: var(--muted); }
+.offer-list { display: grid; gap: 12px; margin: 0 0 14px; padding: 0; list-style: none; }
+.offer-list li { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--round-small); }
+.offer-list p { margin: 6px 0 0; }
+.offer-note { width: 100%; margin: 0 0 12px; }
+.ask-driver { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 20px; padding: 16px 20px; border-radius: var(--round); background-color: #fff; box-shadow: var(--card); cursor: pointer; }
+.ask-driver input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--orange); flex: none; }
+.ask-driver strong { display: block; }
+.trip-offer .record-title, .offer-list .record-title { flex-wrap: wrap; }
+.trip-offer .record-title h2 { flex: 1 1 240px; }
+.trip-offer .trip-facts { margin-bottom: 14px; }
+.trip-section > p + .form-buttons { margin-top: 14px; }
+.form-buttons ~ .matcher { margin-top: 18px; border-bottom: 0; }

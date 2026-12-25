@@ -12,7 +12,7 @@ function arrivalText({ arrival, late_start_minutes: lateStart, late_minutes: lat
     return late > 0 ? `${words}. That is ${formatMinutes(late)} after the planned drop-off.` : `${words}.`;
 }
 
-function Option({ option, isBest, isChosen, onChoose }) {
+function Option({ option, isBest, isChosen, label, onChoose }) {
     const { truck, driver, good, check } = option;
     const isLate = !option.arrival || option.late_start_minutes > 0 || option.late_minutes > 0;
     return (
@@ -27,15 +27,17 @@ function Option({ option, isBest, isChosen, onChoose }) {
             <ul className="match-good">{good.map((line) => <li key={line}>{line}</li>)}</ul>
             {check.length > 0 && <><h4>Check first</h4><ul className="match-check">{check.map((line) => <li key={line}>{line}</li>)}</ul></>}
             <button type="button" className={isChosen ? 'plain-button' : 'profile-save'} aria-pressed={isChosen} onClick={() => onChoose(option)}>
-                {isChosen ? 'Chosen' : `Choose ${truck.name} and ${driver.name}`}
+                {isChosen ? 'Chosen' : label(option)}
             </button>
         </li>
     );
 }
 
+const chooseLabel = ({ truck, driver }) => `Choose ${truck.name} and ${driver.name}`;
+
 // Suggests a truck and driver for the trip being planned. load is null until the form has the towns and a pickup time.
 // Choosing one only fills in the form: the office still saves it.
-function LoadMatcher({ load, chosen, startNow, onChoose, onLogout }) {
+function LoadMatcher({ load, chosen = {}, startNow, label = chooseLabel, onChoose, onLogout }) {
     const [type, setType] = useState('');
     const [found, setFound] = useState(null); // { asked, data }
     const [message, setMessage] = useState('');
@@ -93,7 +95,7 @@ function LoadMatcher({ load, chosen, startNow, onChoose, onLogout }) {
                         <ul className="matches">
                             {options.map((option, index) => (
                                 <Option
-                                    key={option.truck.id} option={option} isBest={index === 0} onChoose={onChoose}
+                                    key={option.truck.id} option={option} isBest={index === 0} label={label} onChoose={onChoose}
                                     isChosen={chosen.vehicle === option.truck.id && chosen.driver === option.driver.id}
                                 />
                             ))}

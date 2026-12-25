@@ -12,6 +12,7 @@ import FuelLog from './FuelLog';
 import ShareTrip from './ShareTrip';
 import TripMap from './TripMap';
 import TripMoney from './TripMoney';
+import TripOffer from './TripOffer';
 import TripSteps from './TripSteps';
 
 const withUnit = (value, unit) => (value == null ? null : `${value.toLocaleString()} ${unit}`);
@@ -62,6 +63,8 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                     <ul>{trip.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
                 </section>
             )}
+
+            {trip.status === 'planned' && <TripOffer key={`offer-${trip.id}`} tripId={trip.id} isOffice={isOffice} onChanged={onChanged} onLogout={onLogout} />}
 
             <TripMap trip={trip} isDriver={!isOffice} onLogout={onLogout} />
 

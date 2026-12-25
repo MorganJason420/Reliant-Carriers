@@ -11,6 +11,7 @@ const names = {
     border: ({ moment }) => (moment === 'arrived' ? 'Arrived at the border' : 'Left the border'),
     duty: ({ status }) => dutyLabel[status],
     fuel: ({ volume, odometer }) => `Fuel, ${volume} at ${odometer}`,
+    offer: ({ answer }) => (answer === 'accept' ? 'Yes to the trip' : 'No to the trip'),
     rest: ({ choice }) => ({ rest: 'Will rest', tired: 'Tired, will stop', keep: 'Keeps driving' }[choice]),
     expense: ({ amount, currency }) => `Expense, ${currency} ${amount}`,
 };

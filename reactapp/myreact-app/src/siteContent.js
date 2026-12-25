@@ -10,10 +10,10 @@ export const features = [
     problem: 'Most software shows you a red light and leaves the work to you. Someone still has to notice it, look up the details and write the message.',
     points: [
       ['Messages, already written', 'For a late trip, a held truck or an unpaid invoice. Change the words if you like.'],
+      ['When a driver says no', 'It finds the next best one. If the reason is safety, it asks you to fix the problem before anyone else goes.'],
       ['Rest before it is too late', 'It warns about drivers near their limit, and trips planned too tight to rest.'],
       ['Another truck', 'If papers run out before a trip ends, it looks for a free truck with valid ones.'],
       ['Invoices nobody made', 'It prepares the invoice for a completed trip, with the waiting fee.'],
-      ['Trips that lost money', 'It shows owners the loss, and the biggest cost behind it.'],
       ['Nothing without you', 'Each fix waits until a person approves or dismisses it.'],
     ],
     steps: ['The agent checks your records.', 'It explains the problem and prepares a fix.', 'You approve, change or dismiss it.', 'The decision is saved.'],
@@ -26,9 +26,9 @@ export const features = [
     description: 'Plan truck trips with towns, times, drivers, client and cargo in one shared record. Warnings show clashes before a truck leaves.',
     problem: 'A trip planned over calls and messages is easy to get wrong. The driver has one time, the office another, and the client is waiting.',
     points: [
-      ['Pick real towns', 'Search towns across the world. Your own country comes first.'],
       ['Find the best match', 'It compares your trucks and drivers by empty distance, hours, papers and capacity, and says why. You choose.'],
       ['List the cargo', 'Add each item with its quantity, weight and notes.'],
+      ['Ask before you assign', 'Drivers see if a trip fits their hours, then accept or say no with a reason. The answer is kept.'],
       ['See clashes early', 'The app warns you if a driver or truck is already on another trip at that time.'],
       ['Check the papers', 'You are warned when a licence or truck paper runs out before the trip ends.'],
       ['See the road', 'A 3D map draws the shortest way along main roads, with fuel, rest areas and truck parking beside it.'],
@@ -218,6 +218,7 @@ export const faqs = [
       ['Which driving-hour rules are included?', 'The standard limits for the USA, the European countries that follow EU rules, the UK, and Kenya. In other countries the duty log works, but time left is not shown, because a wrong answer would be worse than none.'],
       ['Can the office see where a driver is?', 'Only the last place the driver recorded, and only if they allowed their phone to share it. There is no live tracking today.'],
       ['What if a driver does not want to rest?', 'The app never blocks them. Within their hours they can choose a later stop. Past the limit it says so plainly, saves their choice and tells the office. Feeling fresh does not change the law.'],
+      ['Can a driver say no to a trip?', 'Yes, if the office asks them first. They choose a reason, and what their hours showed at that moment is kept with it. The app never scores drivers for saying no.'],
       ['Can a driver change old duty records?', 'No. Drivers can add to their log but cannot rewrite it, so the record can be trusted.'],
     ],
   },
@@ -277,7 +278,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

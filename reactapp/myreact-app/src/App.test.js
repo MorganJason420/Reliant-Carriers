@@ -1170,7 +1170,7 @@ describe('office pages', () => {
     clickButton('Save trip');
     await expectPath('/trips/3');
     expect(sent('post')).toEqual([`${API}/trips/`, {
-      status: 'planned', pickup_town: 12, drop_off_town: 11, driver: 1, co_driver: null, vehicle: 5, client: null,
+      status: 'planned', ask_driver: true, pickup_town: 12, drop_off_town: 11, driver: 1, co_driver: null, vehicle: 5, client: null,
       pickup_time: new Date('2030-01-01T09:00').toISOString(), drop_off_time: new Date('2030-01-01T17:00').toISOString(),
       distance: '350.5', cargo: [{ description: 'Tea chests', quantity: 1, weight_kg: null, notes: '' }],
     }]);
@@ -1257,6 +1257,71 @@ describe('trip steps', () => {
   test('a missed step says so', async () => {
     open('owner', () => ({ ...delivered, stops: [{ ...stop, is_running: false, waited_minutes: null, over_minutes: null }] }), '/trips/3/report');
     expect(await screen.findByText('Not known, because a step was missed')).toBeInTheDocument();
+  });
+});
+
+describe('trip offers', () => {
+  const offer = {
+    id: 5, status: 'open', reason: '', reason_name: '', note: '', is_current: true, is_changed: false, is_safety: false, late_minutes: 0,
+    asked_at: '2026-02-04T08:00:00Z', answer_by: '2026-02-04T20:00:00Z', answered_at: null, sent_at: null, driver: { id: 1, name: 'Asha Test' },
+    trip: 3, pickup: 'Embu', drop_off: 'Voi', pickup_time: '2026-02-05T06:00:00Z', drop_off_time: '2026-02-05T18:00:00Z', truck: 'KDA 1', partner: null,
+    cargo: [{ description: 'Tea', quantity: 40, weight_kg: 9000 }], distance: { value: 400, unit: 'km' },
+    clash: '', arrival: '2026-02-05T15:00:00Z', has_rules: true, is_team: false,
+  };
+  const reasons = [['rest', 'I need rest, or my hours do not fit'], ['truck', 'The truck is not safe or not ready']];
+  const openCab = (...offers) => {
+    axios.post.mockReset();
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/api/offers/') ? { offers, reasons } : url.endsWith('/cab/') ? quietCab : {} }));
+    openAs('driver', DRIVER_HOME);
+  };
+
+  test('a driver sees the trip and whether it fits before saying yes', async () => {
+    openCab(offer);
+    expect(await screen.findByRole('heading', { name: 'CAN YOU TAKE THIS TRIP?' })).toBeInTheDocument();
+    expect(screen.getByText('Embu to Voi')).toBeInTheDocument();
+    expect(screen.getByText('40 x Tea, 9,000 kg')).toBeInTheDocument();
+    expect(screen.getByText('This fits your hours.')).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: {} });
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/cab/') ? quietCab : { offers: [], reasons } }));
+    clickButton('Accept the trip');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'CAN YOU TAKE THIS TRIP?' })).toBeNull());
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual(['http://localhost:8000/api/trips/3/offer/', expect.objectContaining({ offer: 5, answer: 'accept' })]);
+  });
+
+  test('saying no needs a reason, and waits for a signal', async () => {
+    openCab({ ...offer, late_minutes: 180 });
+    expect(await screen.findByText('The times do not fit your hours.')).toBeInTheDocument();
+    clickButton('Say no');
+    fireEvent.change(screen.getByLabelText(/Anything to add/), { target: { value: ' Brakes ' } });
+    axios.post.mockRejectedValue(new Error('Network Error'));
+    clickButton('The truck is not safe or not ready');
+    expect(await screen.findByText(/You said no. Your phone has no signal/)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('outbox'))[0]).toMatchObject({ type: 'offer', tripId: 3, data: { offer: 5, answer: 'decline', reason: 'truck', note: 'Brakes' } });
+  });
+
+  test.each([
+    [{ clash: 'is on trip 9 then' }, /clashes with another trip/], [{ is_team: true, partner: 'Ben Test', arrival: null }, /share the driving with Ben Test/],
+    [{ truck: null, arrival: null }, /No truck is chosen yet/], [{ has_rules: false }, /Check your hours yourself/],
+    [{ is_changed: true }, /so you are asked again/], [{ status: 'declined', reason_name: 'A personal reason' }, /you can still accept/],
+  ])('says it plainly for %j', async (changes, words) => {
+    openCab({ ...offer, ...changes });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  test('the office sees a safety reason and can offer it to someone else', async () => {
+    const said = { ...offer, status: 'declined', reason: 'truck', reason_name: 'The truck is not safe or not ready', is_safety: true, answered_at: '2026-02-04T09:00:00Z', late_minutes: 0 };
+    axios.post.mockReset();
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/3/offer/') ? { offers: [said], reasons, is_planned: true, match: { trip: 3, start: offer.pickup_time, end: offer.drop_off_time, weight: 9000 } }
+      : url.includes('/office/match/') ? { has_trucks: true, has_drivers: true, left_out: [], options: [{ truck: { id: 2, name: 'KDB 2', model: 'MAN' }, driver: { id: 12, name: 'Ben Test' }, arrival: offer.arrival, late_start_minutes: 0, late_minutes: 0, good: [], check: [] }] }
+        : url.endsWith('/trips/3/') ? { ...bareTrip, status: 'planned' } : url.endsWith('/duty/') ? noLog : url.endsWith('/fuel/') ? noFuel : {} }));
+    openAs('dispatcher', '/trips/3');
+    expect(await screen.findByText(/For safety: The truck is not safe or not ready/)).toBeInTheDocument();
+    expect(screen.getByText(/Fix the safety problem before you ask someone else/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull(); // not as easy as that
+    clickButton('Offer it to someone else');
+    axios.post.mockResolvedValue({ data: {} });
+    fireEvent.click(await screen.findByRole('button', { name: 'Offer it to Ben Test, with KDB 2' }));
+    await waitFor(() => expect(axios.post.mock.calls[0]?.slice(0, 2)).toEqual(['http://localhost:8000/api/office/trips/3/ask/', { driver: 12, vehicle: 2 }]));
   });
 });
 

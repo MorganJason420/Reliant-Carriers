@@ -9,7 +9,7 @@ import { Lamp } from './TruckParts';
 
 const approveNames = {
     message: 'Approve this message', close_trip: 'Approve: complete the trip', swap_truck: 'Approve: change the truck',
-    invoice: 'Approve: make the invoice', check: 'Mark as handled',
+    invoice: 'Approve: make the invoice', offer: 'Approve: offer it to them', check: 'Mark as handled',
 };
 const statusNames = { approved: ['completed', 'Approved'], dismissed: ['', 'Dismissed'], settled: ['', 'Went away by itself'] };
 
@@ -65,6 +65,7 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
         <li className="trip-section suggestion">
             <h2><Lamp status={suggestion.urgent ? 'expired' : 'expires_soon'} /><span>{suggestion.title}{suggestion.urgent && <span className="screen-reader"> (urgent)</span>}</span></h2>
             <p>{suggestion.reason}</p>
+            {offer.next && <p className="offer">Ask <strong>{offer.next.driver.name}</strong> to take it with <strong>{offer.next.truck.name}</strong></p>}
             {offer.truck && <p className="offer"><strong>{offer.truck.from}</strong> is replaced by <strong>{offer.truck.to}</strong></p>}
             {offer.invoice && <InvoiceOffer invoice={offer.invoice} />}
             {action === 'message' && (
