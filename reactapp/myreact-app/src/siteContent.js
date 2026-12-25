@@ -27,7 +27,7 @@ export const features = [
     problem: 'A trip planned over calls and messages is easy to get wrong. The driver has one time, the office another, and the client is waiting.',
     points: [
       ['Pick real towns', 'Search towns across the world. Your own country comes first.'],
-      ['Give it a crew', 'Choose a driver, an optional co-driver, a truck and a client.'],
+      ['Find the best match', 'It compares your trucks and drivers by empty distance, hours, papers and capacity, and says why. You choose.'],
       ['List the cargo', 'Add each item with its quantity, weight and notes.'],
       ['See clashes early', 'The app warns you if a driver or truck is already on another trip at that time.'],
       ['Check the papers', 'You are warned when a licence or truck paper runs out before the trip ends.'],
@@ -277,7 +277,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

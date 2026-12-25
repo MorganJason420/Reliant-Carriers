@@ -1260,6 +1260,72 @@ describe('trip steps', () => {
   });
 });
 
+describe('the load matcher', () => {
+  const request = {
+    id: 7, status: 'open', company_name: 'Tea Exports', contact_person: 'Mary', phone: '', email: 'mary@example.com', client: null,
+    pickup: { id: 1, name: 'Embu' }, drop_off: { id: 2, name: 'Voi' }, pickup_date: '2099-02-05', drop_off_date: null,
+    cargo: 'Tea', quantity: 40, weight_kg: 9000, notes: '',
+  };
+  const option = (id, more = {}) => ({
+    truck: { id, name: `KDA ${id}`, model: 'Scania R450' }, driver: { id: id + 10, name: `Driver ${id}` }, empty: { value: 12, unit: 'km' },
+    arrival: '2099-02-05T15:20:00Z', late_start_minutes: 0, late_minutes: 0, good: [`KDA ${id} drives 12 km empty to the pickup`], check: [], ...more,
+  });
+  const answer = {
+    options: [option(1), option(2, { late_minutes: 90, check: ['We do not know where Driver 2 is.'] })],
+    left_out: [{ name: 'KDA 3', why: 'is on trip 9 then' }], has_trucks: true, has_drivers: true, distance: { value: 400, unit: 'km' },
+  };
+  const records = {
+    vehicles: [1, 2].map((id) => ({ id, registration_number: `KDA ${id}`, make: 'Scania', model: 'R450' })), clients: [],
+    drivers: { drivers: [11, 12].map((id) => ({ id, name: `Driver ${id - 10}`, can_drive: true })), without_profile: [] },
+  };
+  const open = (path, match = () => Promise.resolve({ data: answer })) => {
+    const asked = [];
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/office/match/')) { asked.push(Object.fromEntries(new URL(url).searchParams)); return match(); }
+      const kind = Object.keys(records).find((name) => url.endsWith(`/office/${name}/`));
+      if (kind) return Promise.resolve({ data: records[kind] });
+      if (url.includes('/requests/7/')) return Promise.resolve({ data: request });
+      if (url.includes('/office/units/')) return Promise.resolve({ data: { distance: 'km' } });
+      return Promise.resolve({ data: {} });
+    });
+    openAs('dispatcher', path);
+    return asked;
+  };
+
+  test('a client request is matched at once, and choosing fills in the form', async () => {
+    const asked = open('/trips/new?request=7');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose KDA 1 and Driver 1' }));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ pickup: '1', drop_off: '2', weight: '9000' });
+    expect(screen.getByLabelText('Truck')).toHaveValue('1');
+    expect(screen.getByLabelText('Driver')).toHaveValue('11');
+    expect(screen.getByLabelText('Drop-off time').value).toMatch(/^2099-02-05T/); // it was empty
+    expect(screen.getByRole('button', { name: 'Chosen' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Best match')).toBeInTheDocument();
+    expect(screen.getByText(/1h 30m after the planned drop-off/)).toBeInTheDocument();
+    expect(screen.getByText('We do not know where Driver 2 is.')).toBeInTheDocument();
+    expect(screen.getByText(/is on trip 9 then/)).toBeInTheDocument();
+    expect(axios.post).not.toHaveBeenCalled(); // the office still has to save
+  });
+
+  test('old answers are hidden once the trip changes', async () => {
+    open('/trips/new?request=7');
+    await screen.findByRole('button', { name: 'Choose KDA 1 and Driver 1' });
+    fireEvent.change(screen.getByLabelText('Pickup time'), { target: { value: '2099-03-01T08:00' } });
+    expect(await screen.findByText('You changed the trip, so look again.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Choose KDA/ })).toBeNull();
+  });
+
+  test('waits for the towns, and says when nobody can go', async () => {
+    const asked = open('/trips/new');
+    expect(await screen.findByRole('button', { name: 'Find the best truck and driver' })).toBeDisabled();
+    expect(asked).toHaveLength(0);
+    cleanup();
+    open('/trips/new?request=7', () => Promise.resolve({ data: { ...answer, options: [], has_drivers: false } }));
+    expect(await screen.findByText(/^No driver can take this load then/)).toBeInTheDocument();
+  });
+});
+
 describe('the road on the map', () => {
   const road = {
     points: [[-1.1, 37.02], [-0.9, 37.1], [-0.7, 37.3], [-0.57, 37.5]], done: 1, has_ferry: false,
