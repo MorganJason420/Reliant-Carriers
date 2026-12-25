@@ -24,10 +24,11 @@ MONTH = timedelta(days=30)
 
 
 def last_seen(trip):
-    """Where a driver last recorded their duty or a step on this trip. There is no live tracking yet."""
+    """Where a driver last recorded their duty, a step or a border on this trip. There is no live tracking yet."""
     change = trip.duty_changes.exclude(location=None).last()
     seen = [(change.started_at, change)] if change else []
     seen += [(step.happened_at, step) for step in trip.steps.all() if step.location]
+    seen += [(one.left_at or one.arrived_at, one) for one in trip.crossings.exclude(location=None)]
     if seen:
         time, record = max(seen, key=lambda one: one[0])
         point, place = record.location, record.place

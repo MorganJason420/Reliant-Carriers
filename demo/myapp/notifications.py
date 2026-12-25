@@ -5,12 +5,15 @@ Nothing runs in the background. Each time the bell asks, the things that need at
 The Notification table only remembers which of them each person has read, so a renewed paper or a finished
 trip leaves the bell by itself.
 """
+from datetime import timedelta
+
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from .borders import not_ready
 from .dashboard import papers_running_out
 from .models import Driver, Notification, Trips, TripStep
 from .money import overdue
@@ -21,6 +24,7 @@ from .steps import stage
 from .views import trips_for
 
 SHOWN = 30
+BORDER_SOON = timedelta(days=3)
 
 
 def late_trips(user, now):
@@ -54,6 +58,14 @@ def new_trips(user, now):
         yield f'new_trip:{trip.id}', {'kind': 'new_trip', 'trip': trip, 'time': trip.pickup_time}
 
 
+def border_papers(user, now):
+    """For the office and the drivers: a trip abroad leaves soon, and some of its border papers are not ready."""
+    for trip, codes, missing in not_ready(trips_for(user), now, BORDER_SOON):
+        yield f"border:{trip.id}:{'-'.join(codes)}", {
+            'kind': 'border', 'trip': trip, 'time': trip.pickup_time, 'missing': len(missing),
+        }
+
+
 def paper(page, record_id, name, document, expiry):
     # The status is part of the key, so people hear once before a paper expires and once after
     key = f"paper:{page}:{record_id}:{document}:{expiry['date']}:{expiry['status']}"
@@ -63,9 +75,15 @@ def paper(page, record_id, name, document, expiry):
 def needs_attention(user):
     """Everything this person should know now, as {key: details}, the most urgent first."""
     now = timezone.now()
-    found = dict(late_trips(user, now))
+    found = {**dict(late_trips(user, now)), **dict(border_papers(user, now))}
     if user.membership.is_office:
         found = {**dict(held_or_delivered(user, now)), **found}
+        found.update(
+            (f'load_request:{one.id}', {
+                'kind': 'load_request', 'name': one.company_name, 'pickup': one.pickup_name, 'drop_off': one.drop_off_name,
+                'time': one.created_at, 'link': '/requests',
+            }) for one in user.membership.company.load_requests.filter(status='open').order_by('pickup_date', 'id')
+        )
         found.update(
             paper(line['page'], line['id'], line['name'], line['document'], line['expiry'])
             for line in papers_running_out(user.membership.company)

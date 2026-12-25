@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
-    Cargo, Client, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, Membership, Suggestion, Trips, TripStep,
-    Vehicle,
+    BorderCrossing, Cargo, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, Membership,
+    Suggestion, TripPaper, Trips, TripStep, Vehicle,
 )
 from .trials import extend
 from leaflet.admin import LeafletGeoAdmin
@@ -67,6 +67,28 @@ class InvoiceAdmin(LookOnlyAdmin):
     list_filter = ('company',)
     list_select_related = ('company',)
 admin.site.register(Invoice, InvoiceAdmin)
+
+class LoadRequestAdmin(LookOnlyAdmin):
+    list_display = ('company_name', 'company', 'pickup_name', 'drop_off_name', 'pickup_date', 'status', 'decided_by')
+    list_filter = ('status', 'company')
+    list_select_related = ('company', 'decided_by')
+admin.site.register(LoadRequest, LoadRequestAdmin)
+
+class ClientLinkAdmin(LookOnlyAdmin):
+    list_display = ('__str__', 'created_by', 'created_at', 'ended_at')
+    list_filter = ('company',)
+    list_select_related = ('company', 'created_by')
+admin.site.register(ClientLink, ClientLinkAdmin)
+
+class BorderCrossingAdmin(LookOnlyAdmin):
+    list_display = ('trip', 'leaves', 'enters', 'place', 'arrived_at', 'left_at')
+    list_filter = ('trip__company',)
+admin.site.register(BorderCrossing, BorderCrossingAdmin)
+
+class TripPaperAdmin(LookOnlyAdmin):
+    list_display = ('trip', 'key', 'name', 'status', 'updated_by', 'updated_at')
+    list_filter = ('trip__company', 'status')
+admin.site.register(TripPaper, TripPaperAdmin)
 
 class SuggestionAdmin(LookOnlyAdmin):
     list_display = ('title', 'company', 'action', 'status', 'decided_by', 'decided_at', 'result')

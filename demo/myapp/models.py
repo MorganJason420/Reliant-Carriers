@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db import models
 from django.contrib.gis.geos import Point
 from django.contrib.gis.db import models
-from cities.models import Country
+from cities.models import City, Country
 from django.utils.timezone import localdate, now
 from django.contrib.gis.db.models import Manager
 from django.conf import settings
@@ -366,6 +366,7 @@ class TripStep(PlacedRecord):
     driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     kind = models.CharField(max_length=20, choices=Kind.choices)
     happened_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
     # Only on arrivals: copied from the trip and the client, so later changes can't alter a report
     planned_at = models.DateTimeField(null=True, blank=True)
     free_minutes = models.PositiveIntegerField(null=True, blank=True)
@@ -385,6 +386,64 @@ class TripStep(PlacedRecord):
 
     def __str__(self):
         return f"Trip {self.trip_id}: {self.get_kind_display()}"
+
+
+class BorderCrossing(PlacedRecord):
+    """
+    One border on a trip. All of a trip's rows in order are its route. The app suggests one (see borders.py), and the
+    rows are only made once the office changes it or a driver reaches the first border.
+    """
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='crossings')
+    position = models.PositiveSmallIntegerField()
+    leaves = models.ForeignKey(Country, on_delete=models.PROTECT, related_name='+')
+    enters = models.ForeignKey(Country, on_delete=models.PROTECT, related_name='+')
+    driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    arrived_at = models.DateTimeField(null=True, blank=True)
+    left_at = models.DateTimeField(null=True, blank=True)
+    # Only if the phone had no signal, and sent it later
+    arrived_sent_at = models.DateTimeField(null=True, blank=True)
+    left_sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['position']
+        constraints = [
+            models.UniqueConstraint(fields=['trip', 'position'], name='one_crossing_per_position'),
+        ]
+
+    def clean(self):
+        if self.left_at and (not self.arrived_at or self.left_at < self.arrived_at):
+            raise ValidationError({'left_at': 'A truck must arrive before it leaves.'})
+
+    def __str__(self):
+        return f"Trip {self.trip_id}: {self.leaves.name} to {self.enters.name}"
+
+
+class TripPaper(models.Model):
+    """
+    What the office said about one paper for one trip. The papers themselves come from border_rules.py, so there is
+    only a row once someone answers, or adds a paper of their own.
+    """
+    class Status(models.TextChoices):
+        READY = 'ready', 'Ready'
+        MISSING = 'missing', 'Missing'
+        NOT_NEEDED = 'not_needed', 'Not needed'
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='papers')
+    # The paper, and whose it is, like licence@driver12. Another driver or truck needs its own papers.
+    key = models.CharField(max_length=80)
+    name = models.CharField(max_length=100, blank=True, help_text="Only for a paper the office added itself")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.MISSING)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['id']
+        constraints = [
+            models.UniqueConstraint(fields=['trip', 'key'], name='each_paper_once'),
+        ]
+
+    def __str__(self):
+        return f"Trip {self.trip_id}: {self.name or self.key} {self.get_status_display().lower()}"
 
 
 class FillUp(PlacedRecord):
@@ -531,6 +590,71 @@ class Suggestion(models.Model):
 
     def __str__(self):
         return self.title
+
+
+def new_code():
+    return secrets.token_urlsafe(24)
+
+
+class ClientLink(models.Model):
+    """
+    A private link for someone without an account (see portal.py).
+    With a trip, it lets them follow that trip. Without one, it is the company's form for asking for a truck.
+    """
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='client_links')
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, null=True, blank=True, related_name='client_links')
+    # Kept as it is, unlike an invite, so the office can copy the link again. It only opens what is in this database anyway.
+    code = models.CharField(max_length=64, unique=True, default=new_code, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True, help_text="When it was switched off")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['trip'], condition=models.Q(ended_at=None, trip__isnull=False), name='one_active_link_per_trip'),
+            models.UniqueConstraint(
+                fields=['company'], condition=models.Q(ended_at=None, trip=None), name='one_active_request_link'),
+        ]
+
+    def __str__(self):
+        return f"{self.company}: {f'trip {self.trip_id}' if self.trip_id else 'load requests'}"
+
+
+class LoadRequest(models.Model):
+    """Someone asking a company for a truck, through its link. Accepting it makes a trip."""
+    class Status(models.TextChoices):
+        OPEN = 'open', 'To answer'
+        ACCEPTED = 'accepted', 'Accepted'
+        DECLINED = 'declined', 'Declined'
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='load_requests')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    company_name = models.CharField(max_length=100, help_text="As typed by the sender, not checked")
+    contact_person = models.CharField(max_length=100, blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
+    # The names stay if the list of towns is ever imported again
+    pickup_town = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    pickup_name = models.CharField(max_length=200)
+    drop_off_town = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    drop_off_name = models.CharField(max_length=200)
+    pickup_date = models.DateField()
+    drop_off_date = models.DateField(null=True, blank=True)
+    cargo = models.CharField(max_length=200)
+    quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    weight_kg = models.FloatField(null=True, blank=True, validators=[MinValueValidator(0)])
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='load_requests')
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f"{self.company_name}: {self.pickup_name} to {self.drop_off_name}"
 
 
 class Notification(models.Model):

@@ -436,18 +436,22 @@ def api_office_trip(request, trip_id):
     return Response(serializer.data)
 
 
-@api_view(['GET'])
-@permission_classes([IsOffice])
-def api_towns(request):
+def find_towns(typed, company):
     """Towns starting with what was typed: the company's own country first, then the biggest."""
-    typed = request.query_params.get('q', '').strip()
+    typed = typed.strip()
     if len(typed) < 2:
-        return Response([])
+        return []
     towns = City.objects.filter(Q(name__istartswith=typed) | Q(name_std__istartswith=typed)).select_related(
         'region', 'country',
-    ).annotate(is_home=Q(country=company_of(request).country_id)).order_by('-is_home', '-population', 'name')[:8]
-    return Response([
+    ).annotate(is_home=Q(country=company.country_id)).order_by('-is_home', '-population', 'name')[:8]
+    return [
         {'id': town.id, 'name': ', '.join(filter(None, [
             town.name, town.region and town.region.name, town.country.name,
         ]))} for town in towns
-    ])
+    ]
+
+
+@api_view(['GET'])
+@permission_classes([IsOffice])
+def api_towns(request):
+    return Response(find_towns(request.query_params.get('q', ''), company_of(request)))

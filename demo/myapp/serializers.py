@@ -1,4 +1,5 @@
 import math
+from datetime import timedelta
 from decimal import Decimal
 
 from rest_framework import serializers
@@ -21,6 +22,10 @@ from .places import nearest_place
 from .trials import trial_end
 
 EXPIRES_SOON_DAYS = 30
+
+
+LATE_AFTER = 120  # seconds: a slow connection is not worth mentioning
+LONGEST_WAIT = 14 * 24 * 60 * 60  # seconds a phone may have kept something
 
 
 def show_trip_distance(trip):
@@ -139,6 +144,23 @@ class WithLocationSerializer(serializers.Serializer):
             raise serializers.ValidationError('That is not a real location.')
         lat, lng = data.pop('lat', None), data.pop('lng', None)
         return {**data, 'location': None if lat is None else Point(lng, lat, srid=4326)}
+
+
+class MaybeLateSerializer(WithLocationSerializer):
+    """
+    For what a phone can keep while it has no signal. It says how long ago the button was pressed, not at what time,
+    so a phone whose clock is wrong still gives the right moment.
+    """
+    seconds_ago = serializers.IntegerField(min_value=0, max_value=LONGEST_WAIT, default=0)
+
+    @staticmethod
+    def moment(seconds_ago, last=None):
+        """(when it happened, when it arrived here if that was late). Never before the last thing that happened."""
+        now = timezone.now()
+        happened_at = now - timedelta(seconds=seconds_ago)
+        if last and happened_at < last:
+            happened_at = last
+        return happened_at, now if seconds_ago > LATE_AFTER else None
 
 
 class NewDutyChangeSerializer(WithLocationSerializer):

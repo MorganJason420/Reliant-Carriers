@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import contact, dashboard, agent, emails, money, notifications, office, passwords, steps, team, trials, views
+from . import borders, contact, dashboard, agent, emails, maps, money, notifications, office, passwords, portal, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -27,6 +27,13 @@ urlpatterns = [
     path('api/trips/<int:trip_id>/duty/', views.api_trip_duty, name='api_trip_duty'),
     path('api/trips/<int:trip_id>/fuel/', views.api_trip_fuel, name='api_trip_fuel'),
     path('api/trips/<int:trip_id>/steps/', steps.api_trip_steps, name='api_trip_steps'),
+    path('api/trips/<int:trip_id>/route/', maps.api_trip_route, name='api_trip_route'),
+    path('api/office/routes/', maps.api_routes, name='api_routes'),
+    path('api/office/road/', maps.api_road, name='api_road'),
+    path('api/trips/<int:trip_id>/border/', borders.api_trip_border, name='api_trip_border'),
+    path('api/office/trips/<int:trip_id>/border/route/', borders.api_border_route, name='api_border_route'),
+    path('api/office/trips/<int:trip_id>/border/papers/', borders.api_border_paper, name='api_border_paper'),
+    path('api/office/borders/', borders.api_borders, name='api_borders'),
     path('api/trips/<int:trip_id>/expenses/', money.api_expenses, name='api_expenses'),
     path('api/trips/<int:trip_id>/expenses/<int:expense_id>/', money.api_expense, name='api_expense'),
     path('api/trips/<int:trip_id>/money/', money.api_trip_money, name='api_trip_money'),
@@ -59,6 +66,15 @@ urlpatterns = [
     path('api/plan/', trials.api_plan, name='api_plan'),
     path('api/demo/', trials.api_demo, name='api_demo'),
     path('api/demo/role/', trials.api_demo_role, name='api_demo_role'),
+    path('api/office/trips/<int:trip_id>/share/', portal.api_share_link, name='api_share_link'),
+    path('api/office/requests/', portal.api_load_requests, name='api_load_requests'),
+    path('api/office/requests/link/', portal.api_request_link, name='api_request_link'),
+    path('api/office/requests/<int:request_id>/', portal.api_load_request, name='api_load_request'),
+    path('api/office/requests/<int:request_id>/accept/', portal.api_accept_request, name='api_accept_request'),
+    path('api/office/requests/<int:request_id>/decline/', portal.api_decline_request, name='api_decline_request'),
+    path('api/follow/', portal.api_follow, name='api_follow'),
+    path('api/ask/', portal.api_ask, name='api_ask'),
+    path('api/ask/towns/', portal.api_ask_towns, name='api_ask_towns'),
     path('api/contact/', contact.api_contact, name='api_contact'),
     path('api/email/', emails.api_email, name='api_email'),
     path('api/email/send/', emails.api_send_confirmation, name='api_send_confirmation'),

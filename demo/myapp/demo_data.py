@@ -3,11 +3,14 @@ from datetime import timedelta
 from decimal import Decimal
 from math import asin, cos, radians, sin, sqrt
 
+from cities.models import City
 from django.contrib.gis.geos import Point
 from django.utils import timezone
 
 from .fuel import KM_PER_MILE
-from .models import Cargo, Client, Driver, DutyChange, Expense, FillUp, Invoice, Trips, TripStep, Vehicle
+from .models import (
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, TripPaper, Trips, TripStep, Vehicle,
+)
 
 # Towns are (name, latitude, longitude). The first one is home.
 SAMPLES = {
@@ -17,6 +20,7 @@ SAMPLES = {
         'drivers': [('Achieng', 'Odhiambo'), ('Kiptoo', 'Rotich')],
         'towns': [('Nairobi', -1.286, 36.817), ('Mombasa', -4.043, 39.668), ('Kisumu', -0.102, 34.762),
                   ('Eldoret', 0.514, 35.27), ('Nakuru', -0.303, 36.08)],
+        'abroad': ('Kampala', 0.316, 32.582), 'route': ['KE', 'UG'],
         'trucks': ['DEMO 01A', 'DEMO 02B', 'DEMO 03C', 'DEMO 04D', 'DEMO 05E'],
         'clients': ['Highland Tea Exports', 'Coast Cement Supplies', 'Lakeside Grain Millers'],
         'cargo': ['Tea chests', 'Bags of cement', 'Bags of maize'],
@@ -28,6 +32,7 @@ SAMPLES = {
         'drivers': [('Jordan', 'Hayes'), ('Marcus', 'Reed')],
         'towns': [('Dallas', 32.777, -96.797), ('Atlanta', 33.749, -84.388), ('Memphis', 35.15, -90.049),
                   ('Houston', 29.76, -95.37), ('Oklahoma City', 35.468, -97.516)],
+        'abroad': ('Monterrey', 25.671, -100.309), 'route': ['US', 'MX'],
         'trucks': ['DEMO 101', 'DEMO 102', 'DEMO 103', 'DEMO 104', 'DEMO 105'],
         'clients': ['Red River Foods', 'Gulf Coast Building Supply', 'Prairie Home Goods'],
         'cargo': ['Pallets of canned food', 'Bundles of lumber', 'Boxed furniture'],
@@ -39,6 +44,7 @@ SAMPLES = {
         'drivers': [('Elif', 'Kaya'), ('Lars', 'Jansen')],
         'towns': [('Rotterdam', 51.924, 4.478), ('Berlin', 52.52, 13.405), ('Hamburg', 53.551, 9.994),
                   ('Antwerp', 51.219, 4.402), ('Cologne', 50.938, 6.96)],
+        'abroad': ('London', 51.507, -0.128), 'route': ['NL', 'GB'],
         'trucks': ['DEMO-1-NL', 'DEMO-2-NL', 'DEMO-3-NL', 'DEMO-4-NL', 'DEMO-5-NL'],
         'clients': ['Noordzee Flowers', 'Rhine Machine Parts', 'Polder Dairy'],
         'cargo': ['Trolleys of flowers', 'Crates of machine parts', 'Pallets of cheese'],
@@ -58,7 +64,7 @@ def road_km(start, end):
 def fill(company, driver_user, sample):
     """Gives a new demo company trucks, drivers, clients, two months of trips, and something to fix today."""
     now, today = timezone.now(), timezone.localdate()
-    towns, country = sample['towns'], company.country
+    towns, country = [*sample['towns'], sample['abroad']], company.country
 
     def days(number):
         return today + timedelta(days=number)
@@ -186,6 +192,31 @@ def fill(company, driver_user, sample):
     steps(current, [now - number * hour for number in (3.2, 3, 2.8)])
     steps(late, [now - number * hour for number in (11, 10, 9.5, 3.5)])
     steps(delivered, [now - number * hour for number in (9.2, 8.5, 8.2, 2, 1.5)])
+
+    # A trip abroad in four days, with half of its border papers ready
+    abroad = trip(second, trucks[3], 0, 5, now + 96 * hour, now + 114 * hour, Trips.Status.PLANNED, 0)
+    from .borders import trip_papers  # borders.py needs this file first, through trials.py
+    papers = trip_papers(abroad, sample['route'])
+    TripPaper.objects.bulk_create(
+        TripPaper(trip=abroad, key=paper['key'], status=TripPaper.Status.READY)
+        for paper in [paper for paper in papers if not paper['depends']][::2]
+    )
+
+    # Two clients asking for a truck: one the company knows, and a new one
+    ClientLink.objects.create(company=company)
+    for name, email, start, end, wanted, load in (
+        (sample['clients'][0], 'client@example.com', 0, 2, 4, 0), ('Sunrise Traders (new)', 'sunrise@example.com', 3, 0, 6, 2),
+    ):
+        LoadRequest.objects.create(
+            company=company, company_name=name, contact_person='Demo contact', email=email, pickup_date=days(wanted),
+            drop_off_date=days(wanted + 1), cargo=sample['cargo'][load], quantity=200, weight_kg=12000,
+            **{f'{stop}_name': towns[index][0] for stop, index in (('pickup', start), ('drop_off', end))},
+            **{
+                f'{stop}_town': City.objects.filter(
+                    name=towns[index][0], location__dwithin=(Point(towns[index][2], towns[index][1]), 0.5)).first()
+                for stop, index in (('pickup', start), ('drop_off', end))
+            },
+        )
 
     status = DutyChange.Status
     log = [

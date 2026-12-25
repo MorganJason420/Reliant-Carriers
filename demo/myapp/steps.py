@@ -13,7 +13,7 @@ from rest_framework.response import Response
 
 from .models import FREE_WAITING_MINUTES, Trips, TripStep
 from .permissions import InCompany
-from .serializers import WithLocationSerializer
+from .serializers import MaybeLateSerializer
 from .views import CLOSED, my_trip, refuse
 
 Kind = TripStep.Kind
@@ -70,7 +70,7 @@ def show(trip, me):
         'left': ORDER[last + 1:] if can_add else [],
         'steps': [
             {
-                'kind': step.kind, 'happened_at': step.happened_at, 'place': step.place,
+                'kind': step.kind, 'happened_at': step.happened_at, 'sent_at': step.sent_at, 'place': step.place,
                 'lat': step.location and step.location.y, 'lng': step.location and step.location.x,
                 'by': step.driver and f'{step.driver.firstname} {step.driver.lastname}',
                 'receiver_name': step.receiver_name, 'signature': step.signature,
@@ -81,8 +81,8 @@ def show(trip, me):
     })
 
 
-class NewStepSerializer(WithLocationSerializer):
-    """The time is always the server's. The last step also needs who received the cargo."""
+class NewStepSerializer(MaybeLateSerializer):
+    """The server's clock sets the time, even when the phone sends it later. The last step also needs who received the cargo."""
     kind = serializers.ChoiceField(choices=Kind.choices)
     receiver_name = serializers.CharField(max_length=100, required=False)
     # Lines drawn with a finger, as [[[x, y], ...], ...] on a box of 600 by 200
@@ -104,7 +104,7 @@ class NewStepSerializer(WithLocationSerializer):
         data = super().validate(data)
         could_not_sign = data.pop('could_not_sign')
         if data['kind'] != Kind.DELIVERED:
-            return {name: data[name] for name in ('kind', 'location')}
+            return {name: data[name] for name in ('kind', 'location', 'seconds_ago')}
         if not data.get('receiver_name'):
             raise serializers.ValidationError({'receiver_name': 'Who received the cargo?'})
         if could_not_sign:
@@ -128,12 +128,13 @@ def api_trip_steps(request, trip_id):
         # Locking the trip makes a double press, or the co-driver's, wait its turn
         locked = Trips.objects.select_for_update().get(id=trip.id)
         last = locked.steps.last()
-        if last and last.kind == data['kind']:
+        if locked.steps.filter(kind=data['kind']).exists():
             return show(trip, me)  # sent twice, which happens when the signal is poor
         if not locked.is_open:
             return refuse(CLOSED)
         if last and ORDER.index(data['kind']) < ORDER.index(last.kind):
             return refuse('A later step has already been saved.')
+        data['happened_at'], data['sent_at'] = serializer.moment(data.pop('seconds_ago'), last and last.happened_at)
         if data['kind'] == Kind.ARRIVED_PICKUP:
             data['planned_at'] = locked.pickup_time
         elif data['kind'] == Kind.ARRIVED_DROP_OFF:

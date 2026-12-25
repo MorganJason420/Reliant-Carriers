@@ -30,6 +30,7 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from .borders import not_ready
 from .dashboard import last_seen, papers_running_out
 from .models import Company, Suggestion, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
@@ -41,6 +42,7 @@ from .views import CLOSED, refuse
 
 SHOWN = 30
 LOOK_BACK = timedelta(days=30)  # for finished trips
+BORDER_SOON = timedelta(days=7)  # some papers take days to get
 FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
 Action, Status = Suggestion.Action, Suggestion.Status
 
@@ -191,6 +193,28 @@ def trucks_to_swap(company, now):
         yield Problem(f'truck_papers:{trip.id}:{truck.id}:{last_day}', write, trip)
 
 
+def border_papers(company, now):
+    """Trips to another country whose papers are not ready. The driver gets a message about the ones they carry."""
+    for trip, codes, missing in not_ready(company.trips, now, BORDER_SOON):
+        def write(trip=trip, missing=missing):
+            names = list(dict.fromkeys(paper['name'] for paper in missing))
+            count = f"{len(missing)} {'paper is' if len(missing) == 1 else 'papers are'} not ready"
+            title = f'Border papers not ready: {route(trip)}'
+            reason = f"{count}: {', '.join(names[:5])}{f' and {len(names) - 5} more' if len(names) > 5 else ''}."
+            personal = list(dict.fromkeys(paper['name'] for paper in missing if paper['key'].endswith(f'@driver{trip.driver_id}')))
+            if not personal:
+                return suggest(title, reason, link=f'/trips/{trip.id}')
+            contact = to_driver(trip.driver)
+            text = letter(company, contact['name'], (
+                f'Trip {trip.id}, {route(trip)}, crosses a border. The pickup is on {local(trip.pickup_time, trip.pickup_location)}. '
+                'Please check that you have these with you, and that they are valid for the whole trip:\n\n'
+                + '\n'.join(f'- {name}' for name in personal) + '\n\nTell us today if anything is missing.'
+            ))
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', text, contact=contact)
+        # Other countries, another truck or another driver need other papers, so that is a new problem
+        yield Problem(f"border:{trip.id}:{'-'.join(codes)}:{trip.vehicle_id}:{trip.driver_id}", write, trip)
+
+
 def papers(company):
     drivers = {driver.id: driver for driver in company.drivers.filter(licence_expiry__isnull=False)}
     for line in papers_running_out(company):
@@ -305,6 +329,7 @@ def find(company, is_owner):
     yield from late_trips(company, [trip for trip in on_road if trip.drop_off_time < now and trip.id not in known], now)
     yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
     yield from trucks_to_swap(company, now)
+    yield from border_papers(company, now)
     yield from deliveries_to_close(on_road, now)
     if is_owner:  # money is for owners only
         yield from late_payments(company)
@@ -358,7 +383,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('waiting', 'late_finish', 'late_start', 'truck_papers', 'overdue'),
+        'urgent': suggestion.key.split(':')[0] in ('waiting', 'late_finish', 'late_start', 'truck_papers', 'border', 'overdue'),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
     }

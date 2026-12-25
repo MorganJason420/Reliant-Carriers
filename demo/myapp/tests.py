@@ -27,11 +27,15 @@ from django.utils.http import urlsafe_base64_encode
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
+from .border_rules import SOURCES, papers_for
+from .borders import fewest_borders, suggest_route
 from .hours import europe, kenya, make_periods, rules_for, usa
 from .models import (
-    Cargo, Client, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, Membership, Notification, Suggestion,
+    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
+    Notification, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
 )
+from .roads import FERRY, Network, find_road, network
 from .serializers import ExpiryField
 
 PASSWORD = 'Lorry-Route-88'
@@ -1453,6 +1457,578 @@ class AgentTests(LoggedInTestCase):
         self.assertEqual(self.client.post(f'{self.url}999999/', {'decision': 'approve'}).status_code, 404)
 
 
+class PortalTests(LoggedInTestCase):
+    def setUp(self):
+        cache.clear()
+        self.kenya = make_country()
+        self.embu, self.voi = make_town(self.kenya, 'Embu', -0.54, 37.45), make_town(self.kenya, 'Voi', -3.39, 38.57)
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.log_in(self.office)
+
+    def visitor(self, page, **data):
+        """The same as a client: nobody is logged in."""
+        visitor = self.client_class()
+        return visitor.post(f'/api/{page}/', data, format='json')
+
+    def link(self, page='requests/link'):
+        return self.client.post(f'/api/office/{page}/').data['code']
+
+    def ask(self, code, **changes):
+        details = {
+            'company_name': 'Tea Exports', 'contact_person': 'Mary', 'phone': '', 'email': 'mary@example.com',
+            'pickup_town': self.embu.id, 'drop_off_town': self.voi.id, 'pickup_date': str(timezone.localdate() + timedelta(days=2)),
+            'cargo': 'Tea chests', 'quantity': 40, 'weight_kg': 9000,
+        }
+        return self.visitor('ask', code=code, **{**details, **changes})
+
+    def accept(self, one, **changes):
+        start = timezone.now() + timedelta(days=2)
+        return self.client.post(f'/api/office/requests/{one.id}/accept/', {
+            'pickup_town': self.embu.id, 'drop_off_town': self.voi.id, 'pickup_time': start, 'drop_off_time': start + timedelta(hours=9),
+            'driver': self.me.id, 'cargo': [{'description': 'Tea', 'quantity': 40, 'weight_kg': 9000, 'notes': ''}], **changes,
+        }, format='json')
+
+    # --- Links ---
+
+    def test_a_link_can_be_switched_off_and_a_new_one_is_different(self):
+        url = '/api/office/requests/link/'
+        self.assertIsNone(self.client.get(url).data['code'])
+        first = self.link()
+        self.assertEqual((self.link(), self.client.get(url).data['code']), (first, first))
+        self.assertEqual(self.visitor('ask', code=first).data, {'company': 'Test Haulage'})
+        self.assertIsNone(self.client.delete(url).data['code'])
+        self.assertEqual(self.visitor('ask', code=first).status_code, 404)
+        self.assertNotEqual(self.link(), first)
+        self.assertEqual(self.ask(first).status_code, 404)
+
+    def test_wrong_codes_open_nothing(self):
+        trip = make_trip(self.me)
+        share, form = self.link(f'trips/{trip.id}/share'), self.link()
+        for page, codes in (('follow', [form]), ('ask', [share]), ('ask/towns', [share])):
+            for code in (*codes, '', 'x', None, 5, ['x'], {'a': 1}):
+                with self.subTest(page=page, code=code):
+                    self.assertEqual(self.visitor(page, code=code, q='Em').status_code, 404)
+
+    def test_drivers_and_visitors_cannot_make_links_or_answer(self):
+        trip = make_trip(self.me)
+        self.ask(self.link())
+        one = LoadRequest.objects.get()
+        self.log_in(self.me.user)
+        for method, page in (
+            ('get', 'requests/'), ('post', 'requests/link/'), ('post', f'trips/{trip.id}/share/'), ('get', f'requests/{one.id}/'),
+            ('post', f'requests/{one.id}/accept/'), ('post', f'requests/{one.id}/decline/'),
+        ):
+            self.assertEqual(getattr(self.client, method)(f'/api/office/{page}').status_code, 403)
+            self.assertEqual(getattr(self.client_class(), method)(f'/api/office/{page}').status_code, 401)
+
+    # --- Asking for a truck ---
+
+    def test_a_request_reaches_the_office_and_becomes_a_trip_with_a_new_client(self):
+        code = self.link()
+        self.assertEqual([town['name'] for town in self.visitor('ask/towns', code=code, q='Em').data], ['Embu, Kenya'])
+        response = self.ask(code)
+        self.assertEqual(response.status_code, 201)
+        one = self.client.get('/api/office/requests/').data['requests'][0]
+        self.assertEqual((one['id'], one['pickup'], one['client']), (response.data['reference'], {'id': self.embu.id, 'name': 'Embu'}, None))
+        item = self.client.get('/api/notifications/').data['items'][0]
+        self.assertEqual((item['kind'], item['name'], item['link']), ('load_request', 'Tea Exports', '/requests'))
+
+        saved = LoadRequest.objects.get()
+        done = self.accept(saved, new_client=True)
+        self.assertEqual(done.status_code, 201)
+        trip = Trips.objects.get()
+        self.assertEqual((trip.id, trip.status, trip.company, trip.client.email), (done.data['id'], 'planned', self.company, 'mary@example.com'))
+        self.assertEqual(self.client.get('/api/notifications/').data['total'], 0)
+        past = self.client.get('/api/office/requests/?show=closed').data['requests'][0]
+        self.assertEqual((past['status'], past['trip'], past['decided_by']), ('accepted', trip.id, 'office'))
+        for again in (self.accept(saved), self.client.post(f'/api/office/requests/{saved.id}/decline/')):
+            self.assertEqual(again.status_code, 400)
+        self.assertEqual(Trips.objects.count(), 1)
+
+    def test_nothing_is_saved_when_the_trip_is_refused(self):
+        self.ask(self.link())
+        one = LoadRequest.objects.get()
+        self.assertIn('driver', self.accept(one, driver=None, new_client=True).data)
+        other = make_driver('other', make_company('Other'))
+        self.assertIn('driver', self.accept(one, driver=other.id, new_client=True).data)
+        self.assertEqual((Client.objects.count(), LoadRequest.objects.get().status), (0, 'open'))
+
+    def test_a_known_client_is_recognised_by_email_and_never_by_name_alone(self):
+        known = Client.objects.create(company=self.company, company_name='Tea Exports', email='Mary@example.com')
+        Client.objects.create(company=make_company('Other'), company_name='Theirs', email='new@example.com')
+        code = self.link()
+        self.ask(code)
+        self.ask(code, email='new@example.com')
+        first, second = self.client.get('/api/office/requests/').data['requests']
+        self.assertEqual((first['client'], first['same_name']), (known.id, False))
+        self.assertEqual((second['client'], second['same_name']), (None, True))
+        self.assertEqual(self.accept(LoadRequest.objects.get(id=first['id']), client=known.id).data['client'], known.id)
+        self.assertEqual(self.client.post(f"/api/office/requests/{second['id']}/decline/").data['status'], 'declined')
+
+    def test_bad_requests_are_refused(self):
+        code, today = self.link(), timezone.localdate()
+        for wrong in (
+            {'company_name': ''}, {'contact_person': ''}, {'email': ''}, {'email': 'x'}, {'pickup_town': None}, {'pickup_town': 999999},
+            {'drop_off_town': self.embu.id}, {'pickup_date': str(today - timedelta(days=5))}, {'pickup_date': str(today + timedelta(days=900))},
+            {'drop_off_date': str(today)}, {'cargo': ''}, {'quantity': 0}, {'weight_kg': -1}, {'weight_kg': 'nan'}, {'weight_kg': 'inf'},
+            {'notes': 'x' * 1001}, {'cargo': 'x' * 201}, {'phone': '1' * 21},
+        ):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.ask(code, **wrong).status_code, 400)
+        self.assertFalse(LoadRequest.objects.exists())
+
+    def test_a_sender_cannot_set_what_only_the_office_decides(self):
+        other = make_company('Other')
+        self.ask(self.link(), status='accepted', company=other.id, trip=make_trip(self.me).id)
+        one = LoadRequest.objects.get()
+        self.assertEqual((one.status, one.company, one.trip), ('open', self.company, None))
+
+    def test_requests_are_limited(self):
+        code = self.link()
+        self.assertEqual([self.ask(code).status_code for _ in range(6)], [201] * 5 + [429])
+        cache.clear()
+        with patch('myapp.portal.REQUESTS_PER_COMPANY', 0):
+            self.assertEqual(self.ask(code).status_code, 429)
+        with patch('myapp.portal.SEARCHES_PER_ADDRESS', 0):
+            self.assertEqual(self.visitor('ask/towns', code=code, q='Em').status_code, 429)
+
+    def test_a_company_whose_trial_ended_takes_no_requests_but_trips_can_still_be_followed(self):
+        code, share = self.link(), self.link(f'trips/{make_trip(self.me).id}/share')
+        Company.objects.update(trial_ends_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self.ask(code).status_code, 404)
+        self.assertEqual(self.visitor('follow', code=share).status_code, 200)
+
+    # --- Following a trip ---
+
+    def test_following_a_trip_never_shows_money_people_or_exact_places(self):
+        Driver.objects.filter(id=self.me.id).update(phone='0711222333', licence_number='SECRET-LICENCE')
+        client = Client.objects.create(company=self.company, company_name='Tea', email='mary@example.com', phone='0799888777')
+        now = timezone.now()
+        trip = make_trip(
+            self.me, client=client, status='in_progress', price=45678, price_currency='KES', vehicle=make_vehicle(self.kenya),
+            pickup_location=self.embu.location, drop_off_location=self.voi.location,
+            pickup_time=now - timedelta(hours=9), drop_off_time=now - timedelta(hours=1),
+        )
+        Cargo.objects.create(trip=trip, description='Tea chests', quantity=40, notes='Private note')
+        DutyChange.objects.create(driver=self.me, trip=trip, status='driving', started_at=now, location=Point(37.4567, -0.5432), place='Embu')
+        TripStep.objects.create(trip=trip, driver=self.me, kind='left_pickup', happened_at=now - timedelta(hours=8), location=Point(37.4567, -0.5432))
+        code = self.link(f'trips/{trip.id}/share')
+        response = self.visitor('follow', code=code)
+        self.assertEqual(set(response.data), {
+            'company', 'trip', 'status', 'now', 'pickup', 'drop_off', 'pickup_time', 'drop_off_time', 'is_late', 'progress', 'truck',
+            'last_seen', 'cargo', 'steps', 'delivery',
+        })
+        self.assertEqual((response.data['pickup'], response.data['drop_off'], response.data['is_late']), ('Embu', 'Voi', True))
+        self.assertEqual(response.data['last_seen']['place'], 'Embu')
+        self.assertLess(response.data['progress'], 0.1)
+        self.assertNotRegex(response.content.decode(), '45678|0711|0799|SECRET|Asha|mary|Private|37[.]45|0[.]54')
+
+        TripStep.objects.create(trip=trip, driver=self.me, kind='delivered', receiver_name='John', signature=[[[1, 1]]])
+        data = self.visitor('follow', code=code).data
+        self.assertEqual((data['delivery']['receiver_name'], data['progress'], data['is_late'], data['last_seen']), ('John', 1, False, None))
+
+    def test_a_link_stops_by_hand_or_30_days_after_the_trip(self):
+        trip = make_trip(self.me)
+        url = f'/api/office/trips/{trip.id}/share/'
+        code = self.link(f'trips/{trip.id}/share')
+        self.client.delete(url)
+        self.assertEqual(self.visitor('follow', code=code).status_code, 404)
+        code = self.link(f'trips/{trip.id}/share')
+        for days, status, answer in ((29, 'completed', 200), (31, 'completed', 404), (31, 'in_progress', 200)):
+            Trips.objects.update(status=status, drop_off_time=timezone.now() - timedelta(days=days))
+            self.assertEqual(self.visitor('follow', code=code).status_code, answer)
+
+
+class BorderRuleTests(SimpleTestCase):
+    """The rules themselves, without a database."""
+
+    def codes(self, *countries, home=None, sure=False):
+        names = {code: code for code in [*countries, home or countries[0]]}
+        papers = papers_for(list(countries), home or countries[0], names)
+        self.assertEqual(len({paper.code for paper in papers}), len(papers))  # each paper once
+        self.assertTrue(all(paper.source in SOURCES for paper in papers if paper.official or paper.source))
+        return {paper.code for paper in papers if not (sure and paper.depends)}
+
+    def test_every_pair_of_countries_gets_the_papers_borders_ask_for_everywhere(self):
+        everywhere = 'KE UG US CA MX NL GB TR BR AR CL ZA ZW MZ NG GH CM TD SA AE KZ RU TH LA IN BD GT PA AU SO'.split()
+        for start in everywhere:
+            for end in everywhere:
+                if start != end:
+                    with self.subTest(route=(start, end)):
+                        found = self.codes(start, end)
+                        self.assertLessEqual({'passport', 'licence', 'registration', 'inspection', 'packing_list', 'dangerous'}, found)
+                        self.assertTrue(any('insurance' in code or 'card' in code.split(':')[0] for code in found - {'fast'}))
+                        self.assertTrue(found & {'cmr', 'crt', 'bill_of_lading', 'lvo', 'consignment_note'})
+
+    def test_east_africa_uses_one_customs_entry(self):
+        found = self.codes('KE', 'UG', 'RW', sure=True)
+        self.assertLessEqual({'sct_entry', 'sct_t1', 'sct_c2', 'sct_bond', 'yellow_card', 'transit_licence'}, found)
+        self.assertFalse(found & {'export', 'import', 'transit:UG', 'insurance:UG', 'permit:UG'})
+
+    def test_inside_the_eu_there_are_no_customs_papers(self):
+        found = self.codes('NL', 'DE', 'PL', sure=True)
+        self.assertLessEqual({'cmr', 'community_licence', 'cpc', 'tachograph', 'insurance'}, found)
+        self.assertFalse(found & {'export', 'import', 'invoice', 'permit:DE', 'transit:DE', 'temporary_import:DE'})
+        self.assertLessEqual({'export', 'import', 'gmr'}, self.codes('NL', 'GB'))
+        self.assertIn('green_card', self.codes('DE', 'AT', 'HU', 'RS', 'BG', 'TR'))
+        self.assertIn('permit:TR', self.codes('BG', 'TR'))
+
+    def test_other_regions(self):
+        self.assertLessEqual({'us_manifest', 'us_authority', 'insurance:US'}, self.codes('MX', 'US'))
+        self.assertLessEqual({'ca_manifest', 'ca_carrier_code'}, self.codes('US', 'CA'))
+        self.assertLessEqual({'crt', 'mic_dta', 'mercosur_permit'}, self.codes('BR', 'AR'))
+        self.assertLessEqual({'brown_card', 'export', 'transit:TG', 'import'}, self.codes('GH', 'TG', 'BJ'))
+        self.assertLessEqual({'zw_guarantee', 'insurance:ZW', 'permit:ZW', 'temporary_import:ZW'}, self.codes('ZA', 'ZW', 'ZM'))
+        self.assertLessEqual({'transit_visa:SA', 'transit:SA'}, self.codes('JO', 'SA', 'AE'))
+
+    def test_a_uk_guide_is_only_a_source_for_uk_trips(self):
+        def sources(*route):
+            return {paper.source for paper in papers_for(list(route), route[0], {code: code for code in route})}
+        self.assertFalse(any(source.startswith('uk_') for source in sources('KE', 'UG')))
+        self.assertLessEqual({'uk_driver', 'uk_truck'}, sources('GB', 'FR'))
+
+    def test_the_country_of_the_truck_decides(self):
+        """A Kenyan truck bringing a load home needs its papers for Uganda, not for Kenya."""
+        found = self.codes('UG', 'KE', home='KE')
+        self.assertIn('yellow_card', found)
+        self.assertFalse(self.codes('ZA', 'ZW', home='ZW') & {'insurance:ZW', 'zw_guarantee', 'permit:ZW'})
+        self.assertIn('insurance:ZA', self.codes('ZA', 'ZW', home='ZW'))
+
+
+class BorderTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya, self.uganda = make_country(), make_country('UG', 'Uganda', 'UGX')
+        self.rwanda, self.tanzania = make_country('RW', 'Rwanda', 'RWF'), make_country('TZ', 'Tanzania', 'TZS')
+        for one, other in ((self.kenya, self.uganda), (self.kenya, self.tanzania), (self.uganda, self.rwanda), (self.tanzania, self.rwanda)):
+            one.neighbours.add(other)
+        make_town(self.kenya, 'Nairobi', -1.29, 36.82), make_town(self.uganda, 'Kampala', 0.32, 32.58)
+        make_town(self.rwanda, 'Kigali', -1.95, 30.06), make_town(self.uganda, 'Malaba', 0.65, 34.26)
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.truck = make_vehicle(self.kenya)
+        self.trip = self.make(Point(32.58, 0.32))
+        self.url, self.papers_url = f'/api/trips/{self.trip.id}/border/', f'/api/office/trips/{self.trip.id}/border/papers/'
+        self.log_in(self.office)
+
+    def make(self, to, **fields):
+        start = timezone.now() + timedelta(days=2)
+        return make_trip(self.me, **{
+            'vehicle': self.truck, 'pickup_location': Point(36.82, -1.29), 'drop_off_location': to, 'pickup_time': start,
+            'drop_off_time': start + timedelta(days=1), **fields,
+        })
+
+    def look(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def paper(self, code):
+        return next(paper for paper in self.look()['papers'] if paper['key'].split('@')[0] == code)
+
+    def mark(self, status, **data):
+        return self.client.post(self.papers_url, {**data, 'status': status}, format='json')
+
+    def route(self, *codes):
+        return self.client.put(f'/api/office/trips/{self.trip.id}/border/route/', {'countries': codes}, format='json')
+
+    def record(self, moment, position=0, **data):
+        return self.client.post(self.url, {'moment': moment, 'position': position, **data}, format='json')
+
+    def test_a_trip_inside_one_country_has_no_border_papers(self):
+        self.url = f"/api/trips/{self.make(Point(36.82, -1.29)).id}/border/"
+        self.assertEqual(self.look()['countries'], [])
+        self.url = f"/api/trips/{self.make(Point(0, 0)).id}/border/"  # nobody knows which country that is
+        self.assertEqual(self.look()['countries'], [])
+
+    def test_the_route_and_papers_are_suggested(self):
+        page = self.look()
+        self.assertEqual([country['code'] for country in page['countries']], ['KE', 'UG'])
+        self.assertEqual((page['is_saved'], page['is_well_known'], page['ready']), (False, True, 0))
+        self.assertGreater(page['counted'], 8)
+        self.assertEqual(self.paper('yellow_card')['owner'], self.truck.registration_number)
+        self.assertEqual(self.paper('passport')['owner'], 'Asha Test')
+        self.assertFalse(BorderCrossing.objects.exists())  # looking saves nothing
+
+    def test_the_route_follows_the_roads(self):
+        self.assertEqual(suggest_route(self.kenya, self.rwanda, Point(36.82, -1.29), Point(30.06, -1.95)), ['KE', 'UG', 'RW'])
+        # Without places it goes between the capitals
+        for code, capital in (('KE', 'Nairobi'), ('UG', 'Kampala')):
+            Country.objects.filter(code=code).update(capital=capital)
+        self.assertEqual(suggest_route(self.kenya, self.uganda), ['KE', 'UG'])
+
+    def test_without_a_road_it_takes_the_fewest_borders(self):
+        self.assertEqual(suggest_route(self.kenya, self.rwanda), ['KE', 'TZ', 'RW'])  # no capitals known
+        self.assertEqual(suggest_route(self.kenya, make_country('MG', 'Madagascar')), ['KE', 'MG'])  # an island
+        self.assertEqual(fewest_borders('NL', 'GB'), ['NL', 'GB'])  # a ferry
+
+    def test_the_office_marks_papers(self):
+        before, key = self.look(), self.paper('passport')['key']
+        after = self.mark('ready', key=key).data
+        self.assertEqual((after['ready'], after['counted']), (1, before['counted']))
+        self.assertEqual(TripPaper.objects.get().updated_by, self.office)
+        self.assertEqual(self.mark('not_needed', key=key).data['counted'], before['counted'] - 1)
+        self.assertEqual(self.mark('', key=key).data['counted'], before['counted'])
+        # Papers that depend on the load count once they are missing
+        self.assertEqual(self.mark('missing', key='dangerous').data['counted'], before['counted'] + 1)
+        self.assertEqual(self.mark('ready', key='nonsense').status_code, 400)
+        self.assertEqual(self.mark('lost', key=key).status_code, 400)
+        self.assertEqual(self.client.post(self.papers_url, {}, format='json').status_code, 400)
+
+    def test_the_office_can_add_a_paper_and_take_it_off(self):
+        page = self.client.post(self.papers_url, {'name': 'Tea board letter'}, format='json').data
+        own = page['papers'][-1]
+        self.assertEqual((own['name'], own['is_own'], own['is_open']), ('Tea board letter', True, True))
+        self.assertFalse(self.mark('ready', key=own['key']).data['papers'][-1]['is_open'])
+        self.assertFalse(any(paper['is_own'] for paper in self.mark('', key=own['key']).data['papers']))
+
+    def test_a_paper_that_runs_out_during_the_trip_is_never_ready(self):
+        Driver.objects.update(licence_expiry=timezone.localdate() + timedelta(days=1))
+        page = self.mark('ready', key=self.paper('licence')['key']).data
+        self.assertEqual(page['ready'], 0)
+        self.assertIsNotNone(self.paper('licence')['runs_out'])
+
+    def test_another_truck_or_driver_needs_its_own_papers(self):
+        self.mark('ready', key=self.paper('yellow_card')['key'])
+        self.assertEqual(self.paper('yellow_card')['status'], 'ready')
+        Trips.objects.filter(id=self.trip.id).update(vehicle=make_vehicle(self.kenya, registration_number='KDB 2'), co_driver=make_driver('two'))
+        self.assertIsNone(self.paper('yellow_card')['status'])
+        self.assertEqual(sum(paper['key'].startswith('passport@') for paper in self.look()['papers']), 2)
+
+    def test_the_office_can_change_the_route_until_a_border_is_reached(self):
+        self.assertEqual([one['enters'] for one in self.route('KE', 'TZ', 'RW', 'UG').data['crossings']], ['Tanzania', 'Rwanda', 'Uganda'])
+        self.assertTrue(self.look()['is_saved'])
+        for wrong in (['KE', 'KE', 'UG'], ['TZ', 'UG'], ['KE', 'XX', 'UG'], ['KE'], 'KE'):
+            self.assertEqual(self.route(*wrong).status_code, 400, wrong)
+        self.route('KE', 'UG')
+        self.log_in(self.me.user)
+        self.record('arrived')
+        self.log_in(self.office)
+        self.assertEqual(self.route('KE', 'TZ', 'UG').status_code, 400)
+        self.assertFalse(self.look()['can_change_route'])
+
+    def test_new_towns_make_an_old_route_disappear(self):
+        self.route('KE', 'TZ', 'UG')
+        Trips.objects.filter(id=self.trip.id).update(drop_off_location=Point(30.06, -1.95))
+        page = self.look()
+        self.assertEqual((page['countries'][-1]['code'], page['is_saved']), ('RW', False))
+
+    def test_a_driver_records_the_border_times(self):
+        self.log_in(self.me.user)
+        self.assertEqual(self.look()['next'], {'position': 0, 'moment': 'arrived'})
+        self.assertEqual(self.record('left').status_code, 400)
+        page = self.record('arrived', lat=0.65, lng=34.26).data
+        self.assertEqual((page['crossings'][0]['place'], page['next']['moment']), ('Malaba', 'left'))
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.status, 'in_progress')
+        self.assertEqual(self.client.get(f'/api/trips/{self.trip.id}/').status_code, 200)
+        first = BorderCrossing.objects.get().arrived_at
+        self.record('arrived')  # a double press changes nothing
+        self.assertEqual(BorderCrossing.objects.get().arrived_at, first)
+        BorderCrossing.objects.update(arrived_at=timezone.now() - timedelta(hours=5))
+        page = self.record('left').data
+        self.assertEqual((page['crossings'][0]['minutes'], page['next']), (300, None))
+        self.assertEqual(self.record('arrived', 7).status_code, 400)
+        self.log_in(self.office)
+        line = self.client.get('/api/office/borders/?from=KE&to=UG').data['crossings'][0]
+        self.assertEqual((line['times'], line['minutes']), (1, 300))
+
+    def test_who_may_do_what(self):
+        self.assertEqual(self.record('arrived').status_code, 403)  # the office was not there
+        self.assertIsNone(self.look()['next'])
+        self.log_in(self.me.user)
+        self.assertFalse(self.look()['can_change'])
+        self.assertEqual(self.mark('ready', key='invoice').status_code, 403)
+        self.assertEqual(self.route('KE', 'UG').status_code, 403)
+        self.assertEqual(self.client.get('/api/office/borders/?from=KE&to=UG').status_code, 403)
+        Trips.objects.update(status='completed')
+        self.assertEqual(self.record('arrived').status_code, 400)
+        self.log_in(self.office)
+        self.assertEqual((self.mark('ready', key='invoice').status_code, self.route('KE', 'UG').status_code), (400, 400))
+
+    def test_looking_up_any_border(self):
+        def ask(query):
+            return self.client.get(f'/api/office/borders/?{query}')
+        page = ask('from=KE&to=RW').data
+        self.assertEqual(len(page['countries']), 3)
+        self.assertTrue(all(one['is_neighbour'] for one in page['crossings']))
+        self.assertFalse(ask('route=KE,RW').data['crossings'][0]['is_neighbour'])
+        names = [paper['why'] for paper in ask('from=KE&to=UG&truck=UG').data['papers'] if paper['key'] == 'yellow_card']
+        self.assertIn('Kenya', names[0])  # abroad for a truck from Uganda
+        for wrong in ('', 'from=KE&to=KE', 'from=KE&to=XX', 'route=KE', 'route=KE,XX', 'from=KE&to=UG&truck=XX'):
+            self.assertEqual(ask(wrong).status_code, 400, wrong)
+
+    def test_the_agent_and_the_bell_speak_up_before_the_truck_leaves(self):
+        def agent():
+            return [line for line in self.client.get('/api/agent/').data['suggestions'] if line['title'].startswith('Border')]
+
+        def bell():
+            return [item for item in self.client.get('/api/notifications/').data['items'] if item['kind'] == 'border']
+        line = agent()[0]
+        self.assertEqual((line['action'], line['urgent']), ('message', True))
+        self.assertIn('- Passport', line['message'])
+        self.assertNotIn('Yellow Card', line['message'])  # the driver only hears about their own papers
+        self.assertEqual(bell()[0]['missing'], self.look()['counted'])
+        for paper in self.look()['papers']:
+            if paper['is_open'] and paper['who'] == 'driver':
+                self.mark('ready', key=paper['key'])
+        self.assertEqual(agent()[0]['action'], 'check')
+        self.log_in(self.me.user)
+        self.assertEqual(len(bell()), 1)
+        self.log_in(self.office)
+        for paper in self.look()['papers']:
+            if paper['is_open']:
+                self.mark('ready', key=paper['key'])
+        self.assertEqual((agent(), bell()), ([], []))
+        # A trip next month is not urgent yet
+        self.make(Point(32.58, 0.32), pickup_time=timezone.now() + timedelta(days=30), drop_off_time=timezone.now() + timedelta(days=31))
+        self.assertEqual((agent(), bell()), ([], []))
+
+
+class RoadTests(SimpleTestCase):
+    """Dijkstra's algorithm, first on a small made-up network and then on the real roads."""
+
+    def small(self, *roads):
+        """roads are (from, to, metres, kind), with points numbered from 0."""
+        net = Network.__new__(Network)
+        size = max(max(road[:2]) for road in roads) + 1
+        net.starts, net.ends, net.lengths, net.kinds = [0], [], [], []
+        for point in range(size):
+            for one, other, length, kind in [*roads, *((other, one, *rest) for one, other, *rest in roads)]:
+                if one == point:
+                    net.ends.append(other), net.lengths.append(length), net.kinds.append(kind)
+            net.starts.append(len(net.ends))
+        net.countries = [number % 2 for number in range(size)]
+        return net
+
+    def test_the_shortest_way_wins_even_with_more_stops(self):
+        net = self.small((0, 1, 10, 0), (1, 2, 10, 0), (2, 3, 10, 0), (0, 3, 40, 0), (4, 5, 1, 0))
+        self.assertEqual(net.dijkstra(0, 3), [0, 1, 2, 3])
+        self.assertEqual(net.dijkstra(3, 0), [3, 2, 1, 0])
+        self.assertEqual(net.dijkstra(2, 2), [2])
+        self.assertIsNone(net.dijkstra(0, 5))  # no road between them
+
+    def test_a_first_guess_is_corrected(self):
+        """0 to 2 is found first as 10, and later the way through 1 turns out to be 3."""
+        self.assertEqual(self.small((0, 2, 10, 0), (0, 1, 1, 0), (1, 2, 2, 0), (2, 3, 1, 0)).dijkstra(0, 3), [0, 1, 2, 3])
+
+    def test_highways_are_worth_a_small_detour(self):
+        self.assertEqual(self.small((0, 1, 55, 0), (1, 2, 55, 0), (0, 2, 100, 2)).dijkstra(0, 2), [0, 1, 2])
+        self.assertEqual(self.small((0, 1, 90, 0), (1, 2, 90, 0), (0, 2, 100, 2)).dijkstra(0, 2), [0, 2])
+
+    def test_chosen_countries_come_first_but_others_are_not_closed(self):
+        net = self.small((0, 1, 10, 0), (1, 2, 10, 0), (0, 4, 50, 0), (4, 2, 50, 0))
+        self.assertEqual((net.dijkstra(0, 2), net.dijkstra(0, 2, {0})), ([0, 1, 2], [0, 4, 2]))
+        self.assertEqual(self.small((0, 1, 10, 0), (1, 2, 10, 0)).dijkstra(0, 2, {0}), [0, 1, 2])
+
+    def test_real_roads_have_real_lengths(self):
+        towns = {
+            'Nairobi': (36.82, -1.29), 'Mombasa': (39.66, -4.04), 'Kampala': (32.58, 0.32), 'Rotterdam': (4.48, 51.92),
+            'Berlin': (13.4, 52.52), 'London': (-0.13, 51.5), 'Dallas': (-96.8, 32.78), 'Atlanta': (-84.39, 33.75),
+        }
+        for start, end, km, countries, has_ferry in (
+            ('Nairobi', 'Mombasa', 485, ['KE'], False), ('Mombasa', 'Kampala', 1150, ['KE', 'UG'], False),
+            ('Rotterdam', 'Berlin', 700, ['NL', 'DE'], False), ('Dallas', 'Atlanta', 1260, ['US'], False),
+            ('Rotterdam', 'London', 400, ['NL', 'GB'], True),
+        ):
+            with self.subTest(start=start, end=end):
+                road = find_road(Point(*towns[start]), Point(*towns[end]))
+                self.assertAlmostEqual(road['metres'] / 1000, km, delta=km * 0.08)
+                self.assertEqual((road['countries'], road['has_ferry']), (countries, has_ferry))
+        self.assertIsNone(find_road(Point(*towns['London']), Point(0, 0)))  # the sea
+        self.assertIsNone(find_road(Point(-157.86, 21.3), Point(-118.24, 34.05)))  # an island
+
+    def test_the_file_is_sound(self):
+        net = network()
+        self.assertEqual(len(net.starts), len(net.lngs) + 1)
+        self.assertLess(max(net.ends), len(net.lngs))
+        self.assertGreater(min(net.lengths), 0)
+        self.assertLessEqual(max(net.kinds), FERRY)
+
+
+class MapTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya = make_country()
+        self.me, self.office = make_driver('me'), make_member('office', 'dispatcher')
+        self.trip = make_trip(self.me, status='in_progress')  # Nairobi to Mombasa
+        self.url = f'/api/trips/{self.trip.id}/route/'
+        self.log_in(self.me.user)
+
+    def test_a_trip_shows_the_road_and_how_far_is_left(self):
+        road = self.client.get(self.url).data
+        self.assertGreater(len(road['points']), 30)
+        self.assertEqual((road['points'][0], road['points'][-1]), ([-1.29, 36.82], [-4.04, 39.66]))
+        self.assertAlmostEqual(road['distance']['value'], 485, delta=30)
+        self.assertIsNone(road['done'])  # nothing was recorded yet
+        DutyChange.objects.create(driver=self.me, trip=self.trip, status='driving', location=Point(38.57, -3.39))  # Voi
+        road = self.client.get(self.url).data
+        self.assertAlmostEqual(road['left']['value'], 155, delta=20)
+        self.assertTrue(0 < road['done'] < len(road['points']) - 1)
+        DutyChange.objects.update(location=Point(3, 6))  # nowhere near the route
+        self.assertIsNone(self.client.get(self.url).data['left'])
+
+    def test_planned_and_finished_trips(self):
+        for status, left in (('planned', True), ('completed', False)):
+            Trips.objects.update(status=status)
+            road = self.client.get(self.url).data
+            self.assertEqual((road['done'] == 0, road['left']['value'] > 0), (left, left))
+
+    def test_no_road(self):
+        Trips.objects.update(drop_off_location=Point(0, 0))
+        self.assertEqual(self.client.get(self.url).data, {'points': []})
+
+    def test_the_office_sees_every_route_and_the_distance_between_towns(self):
+        self.assertEqual(self.client.get('/api/office/routes/').status_code, 403)
+        self.assertEqual(self.client.get('/api/office/road/').status_code, 403)
+        self.log_in(self.office)
+        make_trip(self.me)
+        self.assertEqual([one['id'] for one in self.client.get('/api/office/routes/').data], [self.trip.id])
+        start, end = make_town(self.kenya, 'Nairobi', -1.29, 36.82), make_town(self.kenya, 'Mombasa', -4.04, 39.66)
+        road = self.client.get(f'/api/office/road/?start={start.id}&end={end.id}').data
+        self.assertEqual((road['distance']['unit'], road['has_ferry']), ('km', False))
+        self.assertAlmostEqual(road['distance']['value'], 485, delta=30)
+        sea = make_town(self.kenya, 'Sea', 0, 0)
+        self.assertIsNone(self.client.get(f'/api/office/road/?start={start.id}&end={sea.id}').data['distance'])
+        self.assertEqual(self.client.get('/api/office/road/?start=x').status_code, 400)
+
+
+class NoSignalTests(LoggedInTestCase):
+    """What a phone kept while it had no signal, and sent later."""
+    def setUp(self):
+        self.me = make_driver('me')
+        self.trip = make_trip(self.me)
+        self.log_in(self.me.user)
+
+    def send(self, kind, seconds_ago, **data):
+        return self.client.post(f'/api/trips/{self.trip.id}/steps/', {'kind': kind, 'seconds_ago': seconds_ago, **data}, format='json')
+
+    def test_a_late_step_keeps_the_time_it_happened(self):
+        step = self.send('arrived_pickup', 7200).data['steps'][0]
+        self.assertAlmostEqual((timezone.now() - step['happened_at']).total_seconds(), 7200, delta=30)
+        self.assertIsNotNone(step['sent_at'])
+        self.assertIsNone(self.send('loaded', 5).data['steps'][1]['sent_at'])  # only a slow connection
+
+    def test_steps_stay_in_order_and_are_never_doubled(self):
+        self.send('arrived_pickup', 600)
+        first = TripStep.objects.get().happened_at
+        self.assertEqual(self.send('loaded', 9000).data['steps'][1]['happened_at'], first)
+        self.assertEqual(self.send('arrived_pickup', 60).status_code, 200)  # the first answer was lost on the way
+        self.assertEqual(TripStep.objects.count(), 2)
+        self.assertEqual(TripStep.objects.first().happened_at, first)
+
+    def test_impossible_times_are_refused(self):
+        for wrong in (-5, 15 * 24 * 3600, 'x'):
+            self.assertEqual(self.send('arrived_pickup', wrong).status_code, 400)
+
+    def test_a_late_border(self):
+        kenya, uganda = make_country(), make_country('UG', 'Uganda', 'UGX')
+        make_town(kenya, 'Nairobi', -1.29, 36.82), make_town(uganda, 'Kampala', 0.32, 32.58)
+        Trips.objects.update(drop_off_location=Point(32.58, 0.32))
+        url = f'/api/trips/{self.trip.id}/border/'
+        self.client.post(url, {'position': 0, 'moment': 'arrived', 'seconds_ago': 18000}, format='json')
+        crossing = self.client.post(url, {'position': 0, 'moment': 'left', 'seconds_ago': 3600}, format='json').data['crossings'][0]
+        self.assertEqual((crossing['minutes'], crossing['was_late']), (240, True))
+
+
 class DutyLogTests(LoggedInTestCase):
     def setUp(self):
         self.me, self.mate = make_driver('me'), make_driver('mate')
@@ -1800,11 +2376,19 @@ class CompanySeparationTests(LoggedInTestCase):
             client_name='Theirs', description='Theirs', currency='KES', price=9,
         )
         Trips.objects.filter(id=trip).update(status='completed', drop_off_time=timezone.now(), price=9, price_currency='KES')
+        asked = LoadRequest.objects.create(
+            company=self.theirs, company_name='Theirs', pickup_name='A', drop_off_name='B', pickup_date=timezone.localdate(), cargo='x')
         theirs = Suggestion.objects.create(company=self.theirs, key='x', title='Theirs', reason='Theirs', action='check')
         attempts = [
             ('post', f'/api/agent/{theirs.id}/'),
+            ('get', f'/api/office/trips/{trip}/share/'),
+            ('post', f'/api/office/trips/{trip}/share/'), ('delete', f'/api/office/trips/{trip}/share/'),
+            ('get', f'/api/office/requests/{asked.id}/'), ('post', f'/api/office/requests/{asked.id}/accept/'),
+            ('post', f'/api/office/requests/{asked.id}/decline/'),
             ('get', f'/api/trips/{trip}/'), ('get', f'/api/trips/{trip}/duty/'), ('get', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/trips/{trip}/steps/'), ('post', f'/api/trips/{trip}/steps/'),
+            ('get', f'/api/trips/{trip}/route/'), ('get', f'/api/trips/{trip}/border/'), ('post', f'/api/trips/{trip}/border/'),
+            ('put', f'/api/office/trips/{trip}/border/route/'), ('post', f'/api/office/trips/{trip}/border/papers/'),
             ('get', f'/api/trips/{trip}/expenses/'), ('post', f'/api/trips/{trip}/expenses/'),
             ('delete', f'/api/trips/{trip}/expenses/{their_expense.id}/'),
             ('get', f'/api/trips/{trip}/money/'), ('patch', f'/api/trips/{trip}/money/'), ('post', f'/api/trips/{trip}/invoice/'),
@@ -1826,6 +2410,7 @@ class CompanySeparationTests(LoggedInTestCase):
                 self.assertNotRegex(str(data), 'rival|KDA|Theirs')
             if user.membership.is_office:
                 self.assertEqual(self.client.get('/api/agent/').data['suggestions'], [])
+                self.assertEqual(self.client.get('/api/office/requests/').data['requests'], [])
                 self.assertEqual(self.client.get('/api/agent/?show=history').data['suggestions'], [])
             if user.membership.is_owner:
                 self.assertEqual(self.client.get('/api/invoices/').data['invoices'], [])
@@ -2249,7 +2834,8 @@ class AdminTests(TestCase):
             with self.subTest(page=page):
                 self.assertEqual(self.client.get(page).status_code, 200)
         # The record of approvals can be read, but not added to or changed
-        self.assertEqual(self.client.get('/admin/myapp/suggestion/').status_code, 200)
+        for name in ('suggestion', 'loadrequest', 'clientlink'):
+            self.assertEqual(self.client.get(f'/admin/myapp/{name}/').status_code, 200)
         self.assertEqual(self.client.get('/admin/myapp/suggestion/add/').status_code, 403)
 
     def test_free_use_can_be_extended_or_ended_by_paying(self):
@@ -2318,7 +2904,8 @@ class TrialTests(LoggedInTestCase):
             (self.driver.user, 'post', f'trips/{trip.id}/duty/'), (self.driver.user, 'post', f'trips/{trip.id}/fuel/'),
             (self.driver.user, 'post', f'trips/{trip.id}/steps/'), (self.driver.user, 'post', f'trips/{trip.id}/expenses/'),
             (self.boss, 'patch', f'trips/{trip.id}/money/'), (self.boss, 'post', f'trips/{trip.id}/invoice/'),
-            (self.boss, 'post', 'agent/1/'),
+            (self.boss, 'post', 'agent/1/'), (self.boss, 'post', 'office/requests/link/'),
+            (self.boss, 'post', 'office/requests/1/accept/'), (self.boss, 'post', f'office/trips/{trip.id}/share/'),
             (self.driver.user, 'put', 'profile/'),
         ]
         for user, method, page in changes:
@@ -2347,7 +2934,10 @@ class TrialTests(LoggedInTestCase):
 class DemoTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()
-        for code, name, currency in (('KE', 'Kenya', 'KES'), ('US', 'USA', 'USD'), ('NL', 'Netherlands', 'EUR')):
+        for code, name, currency in (
+            ('KE', 'Kenya', 'KES'), ('US', 'USA', 'USD'), ('NL', 'Netherlands', 'EUR'),
+            ('UG', 'Uganda', 'UGX'), ('MX', 'Mexico', 'MXN'), ('GB', 'United Kingdom', 'GBP'),  # for the trip abroad
+        ):
             make_country(code, name, currency)
 
     def start(self, role='owner', country='KE'):
@@ -2376,6 +2966,7 @@ class DemoTests(LoggedInTestCase):
                     waits = [trip['stage']['waiting'] for trip in day['on_road']]
                     self.assertEqual([wait and wait['over_minutes'] > 0 for wait in waits], [True, None, None])
                     self.assertEqual(day['business'] is not None, role == 'owner')
+                    self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 2)
                     found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
                     self.assertEqual(found, {'message', 'swap_truck', 'close_trip', 'check'} | ({'invoice'} if role == 'owner' else set()))
                     if role == 'owner':
