@@ -93,6 +93,12 @@ export const switchRequestLink = (isOn) => (isOn ? axios.post(requests('link/'),
 export const getLoadRequests = (show, page) => axios.get(requests(`?show=${show}&page=${page}`), withToken());
 export const getLoadRequest = (id) => axios.get(requests(`${encodeURIComponent(id)}/`), withToken());
 export const acceptRequest = (id, trip) => axios.post(requests(`${encodeURIComponent(id)}/accept/`), trip, withToken());
+export const getEstimate = (id, currency) => axios.get(requests(`${encodeURIComponent(id)}/estimate/${currency ? `?currency=${currency}` : ''}`), withToken());
+export const savePrice = (id, figures) => axios.put(requests(`${encodeURIComponent(id)}/estimate/`), figures, withToken());
+export const removePrice = (id) => axios.delete(requests(`${encodeURIComponent(id)}/estimate/`), withToken());
+const usualCosts = `${API_URL}/api/office/usual-costs/`;
+export const saveUsualCosts = (figures) => axios.put(usualCosts, figures, withToken());
+export const forgetUsualCosts = () => axios.delete(usualCosts, withToken());
 export const declineRequest = (id) => axios.post(requests(`${encodeURIComponent(id)}/decline/`), {}, withToken());
 // For clients without an account, so without a token. The code from the link goes in the body.
 export const followTrip = (code) => axios.post(`${API_URL}/api/follow/`, { code });

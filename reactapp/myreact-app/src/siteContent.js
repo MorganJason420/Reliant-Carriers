@@ -163,8 +163,8 @@ export const features = [
     problem: 'The trucks were busy all month, but the bank balance did not grow. Without the cost of each trip, nobody can say which one was the problem.',
     points: [
       ['Costs from the road', 'Drivers add tolls, border fees, parking, repairs and allowances as they happen.'],
-      ['Profit for each trip', 'The price, minus the fuel and expenses recorded on that trip.'],
-      ['Losses first', 'Compare trips, trucks and clients over a month, three months or a year.'],
+      ['Profit for each trip', 'The price, minus the fuel and expenses recorded on that trip. Losses are shown first.'],
+      ['A price before you say yes', 'See what a requested job should cost, change any figure, and choose your price.'],
       ['Charge for waiting', 'Set an hourly fee for each client. The clock works out the amount.'],
       ['Invoices in a minute', 'Numbered, with your own tax rate, ready to print or save as a PDF.'],
       ['For owners only', 'Drivers and dispatchers never see prices, invoices or profit.'],
@@ -298,7 +298,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

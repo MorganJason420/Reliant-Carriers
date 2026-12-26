@@ -1,6 +1,7 @@
 import { minutesLeft } from './restPlan';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
+import { roundUp, workOut } from './estimate';
 import App from './App';
 import { features } from './siteContent';
 
@@ -2041,6 +2042,66 @@ describe('client requests and shared trips', () => {
       pickup_town: 11, drop_off_town: 12, driver: 1, client: null, new_client: true,
       cargo: [{ description: 'Tea chests', quantity: 40, weight_kg: 9000, notes: 'Keep dry' }],
     });
+  });
+
+  const figure = (value, source, note = '') => ({ value, source, note });
+  const estimate = {
+    units: { distance: 'km', volume: 'litre', consumption: 'litres per 100 km', volume_per_gallon: null }, currency: 'KES', currencies: ['KES', 'USD'],
+    distance: 500, has_ferry: false, speed: 60, working_hours: 10, has_usual: false, saved: null,
+    figures: {
+      consumption: figure('30', 'records', '900 km between full tanks'), fuel_price: figure('200', 'records', '4 fill-ups in 90 days'),
+      road_rate: figure('10', 'records', 'the expenses of 3 trips'), truck_rate: figure('', 'none'), day_rate: figure('5000', 'yours'),
+      empty_percent: figure('100', 'start'), profit_percent: figure('20', 'start'), stop_hours: figure('2', 'start'),
+    },
+    before: [{ trip: 9, client: 'Coffee Ltd', day: '2026-01-05T08:00:00Z', price: '90000.00', currency: 'KES' }],
+  };
+
+  test('an owner works out a price, changes the figures and saves it', async () => {
+    office({ '/requests/7/estimate/': estimate, '/requests/7/estimate/?currency=KES': estimate });
+    axios.put.mockReset();
+    axios.put.mockResolvedValue({ data: {} });
+    openAs('owner', '/requests');
+    fireEvent.click(await screen.findByRole('button', { name: 'Work out a price' }));
+    // 1,000 km: 300 litres = 60,000, road 10,000, and 2 days = 10,000. With 20% profit that is 100,000.
+    expect(await screen.findByText(/You would keep KES\s20,000.00, 20%/)).toBeInTheDocument();
+    expect(screen.getByText(/Not counted: repairs, tyres and service/)).toBeInTheDocument();
+    expect(screen.getByText('From your records: 4 fill-ups in 90 days')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Coffee Ltd' })).toHaveAttribute('href', '/trips/9');
+
+    type('Driving back empty (%)', '0');
+    expect(screen.getByText('Changed for this job. Usually 100')).toBeInTheDocument();
+    expect(screen.getByText('Worked out: 1.5')).toBeInTheDocument(); // 42,500 in all
+    type('Price without tax (KES)', '40000');
+    expect(screen.getByText(/You would lose KES\s2,500.00/)).toBeInTheDocument();
+    type('Price without tax (KES)', '50000');
+    clickButton('Save this price');
+    expect(await screen.findByText(/The client has not been told/)).toBeInTheDocument();
+    const [url, body] = axios.put.mock.calls[0];
+    expect(url).toBe(`${API}/office/requests/7/estimate/`);
+    expect(body).toMatchObject({ currency: 'KES', distance: 500, empty_percent: '0', truck_rate: null, days: null, price: '50000.00' });
+    expect(screen.getByText(/Your price:/)).toHaveTextContent('50,000.00');
+    expect(decodeURIComponent(screen.getAllByRole('link', { name: 'Open in email' })[0].href)).toMatch(/Our price is KES\s50,000.00, without tax/);
+
+    type('Fuel price for one litre', '210');
+    clickButton('Save as my usual figures');
+    expect(await screen.findByText(/The next request starts with them/)).toBeInTheDocument();
+    // What the records say is left out, so it keeps following them
+    expect(axios.put.mock.calls[1]).toEqual([`${API}/office/usual-costs/`, { currency: 'KES', fuel_price: '210', day_rate: '5000', empty_percent: '0' }, expect.anything()]);
+  });
+
+  test('a dispatcher sees nothing about prices', async () => {
+    office();
+    openAs('dispatcher', '/requests');
+    expect(await screen.findByRole('link', { name: 'Accept and plan the trip' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Work out a price' })).toBeNull();
+  });
+
+  test('prices are rounded up, and miles per gallon work the other way round', () => {
+    expect([61843, 100000, 999.1, 0.128, 0].map(roundUp)).toEqual([61900, 100000, 1000, 0.13, 0]);
+    const form = { distance: '600', empty_percent: '', consumption: '6', fuel_price: '4', road_rate: '', truck_rate: '', day_rate: '', days: '', stop_hours: '', extra: '', profit_percent: '', price: '' };
+    const data = { units: { volume_per_gallon: 1 }, speed: 50, working_hours: 10 };
+    expect(workOut(form, data)).toMatchObject({ volume: 100, cost: 400, price: 400, profit: 0, days: 1.5 });
+    expect(workOut({ ...form, consumption: '' }, data).cost).toBe(0);
   });
 
   test('a known client is already chosen, and an answered request cannot be accepted again', async () => {

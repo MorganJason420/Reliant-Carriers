@@ -2203,3 +2203,30 @@ a.bay:hover { background-color: var(--paper); }
     .sos-call { padding: 10px 14px; }
     .sos-hold { width: 180px; height: 180px; }
 }
+
+/* Price estimates on load requests */
+.request-price { margin: 16px 0 0; font-size: 17px; }
+.request-price .chip { margin-left: 6px; }
+.price-estimate { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 32px; margin: 20px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.price-estimate > .form-buttons, .price-estimate > p { grid-column: 1 / -1; margin: 0; }
+.price-estimate h3 { margin: 0; font-size: 16px; }
+.price-estimate .fuel-form { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); margin: 12px 0 0; }
+.price-figures .fuel-form + h3, .price-answer .money-list { margin-top: 24px; }
+.price-answer .fuel-form { background: none; }
+.price-figures > .trip-note { margin: 14px 0; }
+.price-answer { align-self: start; padding: 20px; border-radius: var(--round-small); background-color: var(--paper); }
+.price-answer .money-list { margin-top: 8px; }
+.price-answer > h3:not(:first-child) { margin-top: 20px; }
+.figure-note { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.cost-bars { margin: 12px 0 0; padding: 0; list-style: none; }
+.cost-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 0; }
+.cost-bars strong { font-variant-numeric: tabular-nums; }
+.cost-bars small { margin-left: 8px; color: var(--muted); font-size: 13px; }
+.cost-bars i { grid-column: 1 / -1; height: 5px; border-radius: 3px; background-color: var(--orange); transition: width 0.2s; }
+.cost-bars .cost-total { margin-top: 6px; border-top: 1px solid var(--line); font-weight: 600; }
+.not-counted { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid var(--orange); background-color: var(--card); }
+.price-answer .price-result { margin: 18px 0; padding: 14px 18px; border-radius: var(--round-small); background-color: var(--ink); color: #fff; }
+.price-result strong { display: block; font-family: var(--heading); font-size: 25px; }
+.price-answer .price-result.is-loss { background-color: var(--red); }
+@media (max-width: 900px) { .price-estimate { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .cost-bars i { transition: none; } }

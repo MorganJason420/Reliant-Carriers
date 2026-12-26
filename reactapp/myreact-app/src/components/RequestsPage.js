@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '../components.css';
 import { declineRequest, getLoadRequests, getRequestLink, switchRequestLink } from '../api';
-import { formatDate, formatTime } from '../tripText';
+import { formatDate, formatMoney, formatTime } from '../tripText';
+import PriceEstimate from './PriceEstimate';
 import { LinkBox, SendButtons } from './SendButtons';
 
 // After the # so it is never sent to a web server, where it could end up in a log
@@ -57,7 +58,9 @@ function FormLink({ onLogout }) {
     );
 }
 
-function Request({ one, onDeclined, onLogout }) {
+function Request({ one, isOwner, onDeclined, onLogout }) {
+    const [price, setPrice] = useState(one.price == null ? null : { price: one.price, currency: one.price_currency });
+    const [isPricing, setIsPricing] = useState(false);
     const [problem, setProblem] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const route = `${one.pickup.name} to ${one.drop_off.name}`;
@@ -87,14 +90,18 @@ function Request({ one, onDeclined, onLogout }) {
             <dl className="trip-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
             {one.notes && <p className="offer invoice-notes">{one.notes}</p>}
             {one.status === 'open' && one.same_name && <p className="offer">You already have a client called {one.company_name}, but with a different email. Please check that it is really them.</p>}
+            {isOwner && price && <p className="request-price">Your price: <strong>{formatMoney(price.price, price.currency)}</strong> without tax. <span className="chip">Only owners see this</span></p>}
             {one.status === 'open' ? (
                 <>
+                    {isPricing && <PriceEstimate one={one} onSaved={setPrice} onClose={() => setIsPricing(false)} onLogout={onLogout} />}
                     <div className="form-buttons">
                         <Link className="profile-save button-link" to={`/trips/new?request=${one.id}`}>Accept and plan the trip</Link>
+                        {isOwner && !isPricing && <button className="plain-button" type="button" onClick={() => setIsPricing(true)}>{price ? 'Change the price' : 'Work out a price'}</button>}
                         <button className="plain-button" type="button" disabled={isSaving} onClick={decline}>Decline</button>
                     </div>
                     <details><summary>Answer {one.contact_person || one.company_name}</summary>
-                        <SendButtons contact={one} subject={`Your request: ${route}`} message={`Hello ${one.contact_person || one.company_name},\n\nThank you for your request ${one.id}, ${route}, on ${formatDate(one.pickup_date)}.`} />
+                        <SendButtons contact={one} subject={`Your request: ${route}`} message={`Hello ${one.contact_person || one.company_name},\n\nThank you for your request ${one.id}, ${route}, on ${formatDate(one.pickup_date)}.${isOwner && price ? `\n\nOur price is ${formatMoney(price.price, price.currency)}, without tax.` : ''}`} />
+                        {isOwner && price && <p className="trip-note">The message includes your price. Nothing is sent until you send it yourself.</p>}
                     </details>
                 </>
             ) : one.trip && <Link className="back-link" to={`/trips/${one.trip}`}>Open the trip</Link>}
@@ -104,7 +111,7 @@ function Request({ one, onDeclined, onLogout }) {
 }
 
 // Clients asking for a truck, for owners and dispatchers
-function RequestsPage({ onLogout }) {
+function RequestsPage({ isOwner, onLogout }) {
     const [show, setShow] = useState('open');
     const [page, setPage] = useState(1);
     const [data, setData] = useState(null);
@@ -144,7 +151,7 @@ function RequestsPage({ onLogout }) {
                 ))}
             </div>
             <p role="status">{message}</p>
-            {data?.requests?.length > 0 && <ul className="suggestions">{data.requests.map((one) => <Request key={one.id} one={one} onDeclined={() => load()} onLogout={onLogout} />)}</ul>}
+            {data?.requests?.length > 0 && <ul className="suggestions">{data.requests.map((one) => <Request key={one.id} one={one} isOwner={isOwner} onDeclined={() => load()} onLogout={onLogout} />)}</ul>}
             {data && (page > 1 || data.more) && (
                 <div className="list-choice">
                     <button type="button" className="plain-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous page</button>

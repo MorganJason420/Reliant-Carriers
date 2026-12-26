@@ -195,7 +195,7 @@ function App() {
               <Route path="/borders" element={isOffice(user) ? <BordersPage onLogout={handleLogout} /> : goHome} />
               <Route path="/returns" element={isOffice(user) ? <ReturnsPage onLogout={handleLogout} /> : goHome} />
               <Route path="/sites" element={isOffice(user) ? <SitesPage onLogout={handleLogout} /> : goHome} />
-              <Route path="/requests" element={isOffice(user) ? <RequestsPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/requests" element={isOffice(user) ? <RequestsPage isOwner={user.role === 'owner'} onLogout={handleLogout} /> : goHome} />
               <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices" element={user?.role === 'owner' ? <InvoicesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />
