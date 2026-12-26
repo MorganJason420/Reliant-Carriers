@@ -203,7 +203,8 @@ def api_ask_towns(request):
 
 # --- For the office: answering requests ---
 
-def show(one):
+def show(one, user=None):
+    """Give user only for the office. The price is left out for everyone but owners."""
     by = one.decided_by
     same_email = one.company.clients.filter(email__iexact=one.email).first() if one.email else None
     return {
@@ -214,6 +215,7 @@ def show(one):
         'pickup': {'id': one.pickup_town_id, 'name': one.pickup_name},
         'drop_off': {'id': one.drop_off_town_id, 'name': one.drop_off_name},
         'trip': one.trip_id, 'decided_by': by and (by.get_full_name() or by.username),
+        **({'price': one.price, 'price_currency': one.price_currency} if user and user.membership.is_owner else {}),
         # Anyone with the link can type any name, so a client is only recognised by email
         'client': same_email and same_email.id,
         'same_name': not same_email and one.company.clients.filter(company_name__iexact=one.company_name).exists(),
@@ -236,13 +238,13 @@ def api_load_requests(request):
     except ValueError:
         page = 1
     lines = list(found[(page - 1) * PER_PAGE:page * PER_PAGE + 1])
-    return Response({'requests': [show(one) for one in lines[:PER_PAGE]], 'more': len(lines) > PER_PAGE})
+    return Response({'requests': [show(one, request.user) for one in lines[:PER_PAGE]], 'more': len(lines) > PER_PAGE})
 
 
 @api_view(['GET'])
 @permission_classes([IsOffice])
 def api_load_request(request, request_id):
-    return Response(show(get_object_or_404(requests_of(request), id=request_id)))
+    return Response(show(get_object_or_404(requests_of(request), id=request_id), request.user))
 
 
 def decide(request, one, status, trip=None):
@@ -262,7 +264,7 @@ def api_decline_request(request, request_id):
         if one.status != Status.OPEN:
             return refuse(ALREADY)
         decide(request, one, Status.DECLINED)
-    return Response(show(one))
+    return Response(show(one, request.user))
 
 
 @api_view(['POST'])
@@ -278,6 +280,8 @@ def api_accept_request(request, request_id):
         serializer = OfficeTripSerializer(data=request.data, context={'company': company, 'user': request.user})
         serializer.is_valid(raise_exception=True)
         extra = {'company': company}
+        if one.price is not None:  # chosen by an owner earlier. A dispatcher who accepts does not see it.
+            extra.update(price=one.price, price_currency=one.price_currency)
         if request.data.get('new_client') is True:
             extra['client'] = Client.objects.create(
                 company=company, company_name=one.company_name, contact_person=one.contact_person, phone=one.phone, email=one.email,

@@ -24,7 +24,7 @@ SAMPLES = {
         'trucks': ['DEMO 01A', 'DEMO 02B', 'DEMO 03C', 'DEMO 04D', 'DEMO 05E'],
         'clients': ['Highland Tea Exports', 'Coast Cement Supplies', 'Lakeside Grain Millers'],
         'cargo': ['Tea chests', 'Bags of cement', 'Bags of maize'],
-        'currency': 'KES', 'litre': Decimal('185'), 'km': 130, 'wait': 2500, 'fee': 1500,
+        'currency': 'KES', 'litre': Decimal('185'), 'km': 130, 'wait': 2500, 'fee': 1500, 'day': 9000,
     },
     'US': {
         'company': 'Lone Star Freight (demo)',
@@ -36,7 +36,7 @@ SAMPLES = {
         'trucks': ['DEMO 101', 'DEMO 102', 'DEMO 103', 'DEMO 104', 'DEMO 105'],
         'clients': ['Red River Foods', 'Gulf Coast Building Supply', 'Prairie Home Goods'],
         'cargo': ['Pallets of canned food', 'Bundles of lumber', 'Boxed furniture'],
-        'currency': 'USD', 'litre': Decimal('1.05'), 'km': Decimal('1.5'), 'wait': 60, 'fee': 25,
+        'currency': 'USD', 'litre': Decimal('1.05'), 'km': Decimal('1.5'), 'wait': 60, 'fee': 25, 'day': 340,
     },
     'NL': {
         'company': 'Delta Wegtransport (demo)',
@@ -48,7 +48,7 @@ SAMPLES = {
         'trucks': ['DEMO-1-NL', 'DEMO-2-NL', 'DEMO-3-NL', 'DEMO-4-NL', 'DEMO-5-NL'],
         'clients': ['Noordzee Flowers', 'Rhine Machine Parts', 'Polder Dairy'],
         'cargo': ['Trolleys of flowers', 'Crates of machine parts', 'Pallets of cheese'],
-        'currency': 'EUR', 'litre': Decimal('1.62'), 'km': Decimal('1.6'), 'wait': 55, 'fee': 20,
+        'currency': 'EUR', 'litre': Decimal('1.62'), 'km': Decimal('1.6'), 'wait': 55, 'fee': 20, 'day': 320,
     },
 }
 MODELS = [('Scania', 'R450'), ('Volvo', 'FH16'), ('Mercedes-Benz', 'Actros'), ('DAF', 'XF'), ('MAN', 'TGX')]
@@ -218,6 +218,10 @@ def fill(company, driver_user, sample):
 
     # Clients asking for a truck: one the company knows, and two new ones
     ClientLink.objects.create(company=company)
+    # For price estimates (see prices.py). Everything else there comes from the trips above.
+    from .prices import units_of
+    company.usual_costs = {'day_rate': str(sample['day']), 'currency': sample['currency'], 'units': units_of(company).consumption}
+    company.save(update_fields=['usual_costs'])
     for name, email, start, end, wanted, load in (
         (sample['clients'][0], 'client@example.com', 0, 2, 4, 0), ('Sunrise Traders (new)', 'sunrise@example.com', 3, 0, 6, 2),
         # On the way for the driver who would drive back empty after the next trip (see returns.py)

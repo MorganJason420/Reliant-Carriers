@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, rest, returns, sites, sos, steps, team, trials, views
+from . import borders, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, rest, returns, sites, sos, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -88,6 +88,8 @@ urlpatterns = [
     path('api/office/requests/', portal.api_load_requests, name='api_load_requests'),
     path('api/office/requests/link/', portal.api_request_link, name='api_request_link'),
     path('api/office/requests/<int:request_id>/', portal.api_load_request, name='api_load_request'),
+    path('api/office/requests/<int:request_id>/estimate/', prices.api_estimate, name='api_estimate'),
+    path('api/office/usual-costs/', prices.api_usual_costs, name='api_usual_costs'),
     path('api/office/requests/<int:request_id>/accept/', portal.api_accept_request, name='api_accept_request'),
     path('api/office/requests/<int:request_id>/decline/', portal.api_decline_request, name='api_decline_request'),
     path('api/follow/', portal.api_follow, name='api_follow'),

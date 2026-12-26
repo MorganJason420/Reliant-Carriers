@@ -27,6 +27,8 @@ class Company(models.Model):
     # Made for a visitor trying the app, and deleted with everything in it once it has ended (see trials.py)
     is_demo = models.BooleanField("demo", default=False, editable=False)
     emergency_phone = models.CharField(max_length=20, blank=True, help_text="The number drivers see on their SOS page")
+    # What the owner types for price estimates. Anything missing comes from the records (see prices.py).
+    usual_costs = models.JSONField(default=dict, blank=True, editable=False)
 
     class Meta:
         verbose_name_plural = "companies"
@@ -804,6 +806,10 @@ class LoadRequest(models.Model):
     weight_kg = models.FloatField(null=True, blank=True, validators=[MinValueValidator(0)])
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Chosen by the owner, without tax, and copied onto the trip. Only owners see it (see prices.py).
+    price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    price_currency = models.CharField(max_length=3, blank=True)
+    estimate = models.JSONField(default=dict, blank=True, help_text="The figures behind the price")
     trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='load_requests')
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     decided_at = models.DateTimeField(null=True, blank=True)

@@ -3427,6 +3427,145 @@ class MatcherCase(LoggedInTestCase):
         return next(one['why'] for one in found['left_out'] if one['name'].startswith(name))
 
 
+class PriceTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya = make_country()
+        make_country('US', 'USA', 'USD')
+        self.nairobi, self.mombasa = make_town(self.kenya, 'Nairobi', -1.286, 36.817), make_town(self.kenya, 'Mombasa', -4.043, 39.668)
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.company.country = self.kenya
+        self.company.save()
+        self.truck = make_vehicle(self.kenya)
+        self.one = LoadRequest.objects.create(
+            company=self.company, company_name='Tea', email='tea@example.com', pickup_town=self.nairobi, pickup_name='Nairobi',
+            drop_off_town=self.mombasa, drop_off_name='Mombasa', pickup_date=timezone.localdate() + timedelta(days=2), cargo='Tea')
+        self.url = f'/api/office/requests/{self.one.id}/estimate/'
+        self.log_in(self.boss)
+
+    def past(self, spent=(('toll', 1000),), currency='KES', **fields):
+        now = timezone.now()
+        trip = make_trip(self.me, vehicle=self.truck, status='completed', estimated_distance_miles=100 / 1.609344,
+                         pickup_time=now - timedelta(days=3), drop_off_time=now - timedelta(days=2), **fields)
+        for kind, amount in spent:
+            Expense.objects.create(trip=trip, kind=kind, amount=amount, currency=currency)
+        return trip
+
+    def fill(self, odometer, litres, cost, full=True, currency='KES', truck=None):
+        FillUp.objects.create(vehicle=truck or self.truck, litres=litres, odometer_km=odometer, cost=cost, currency=currency, full_tank=full)
+
+    def look(self, **asked):
+        return self.client.get(self.url, asked).data
+
+    def job(self, **changes):
+        return {'currency': 'KES', 'distance': '480', 'fuel_price': '185', 'consumption': '32.5', 'price': '95000', **changes}
+
+    def test_only_owners_of_the_company_see_or_change_prices(self):
+        stranger = make_member('stranger', company=make_company('Other Ltd'))
+        for user, status in ((self.office, 403), (self.me.user, 403), (stranger, 404)):
+            self.log_in(user)
+            for method in ('get', 'put', 'delete'):
+                self.assertEqual(getattr(self.client, method)(self.url, self.job(), format='json').status_code, status)
+        for user in (self.office, self.me.user):
+            self.log_in(user)
+            self.assertEqual(self.client.put('/api/office/usual-costs/', {'currency': 'KES'}, format='json').status_code, 403)
+        self.log_in(self.boss)
+        self.client.put(self.url, self.job(), format='json')
+        self.assertEqual(self.client.get('/api/office/requests/').data['requests'][0]['price'], Decimal('95000'))
+        self.log_in(self.office)
+        for data in (self.client.get('/api/office/requests/').data['requests'][0], self.client.get(f'/api/office/requests/{self.one.id}/').data):
+            self.assertFalse({'price', 'price_currency', 'estimate'} & set(data))
+
+    def test_without_records_nothing_is_made_up(self):
+        data = self.look()
+        self.assertTrue(400 < data['distance'] < 600)
+        self.assertEqual((data['currency'], data['units']['distance'], data['saved'], data['before']), ('KES', 'km', None, []))
+        for name in ('consumption', 'fuel_price', 'road_rate', 'truck_rate', 'day_rate'):
+            self.assertEqual(data['figures'][name], {'value': '', 'source': 'none', 'note': ''})
+        self.assertEqual({data['figures'][name]['source'] for name in ('empty_percent', 'profit_percent', 'stop_hours')}, {'start'})
+
+    def test_figures_come_from_the_records(self):
+        self.fill(1000, 300, 60000)  # fills the tank, so it says nothing about what was burned before
+        self.fill(1200, 50, 10000, full=False)
+        self.fill(1500, 100, 20000)
+        self.fill(1600, 100, 20000, full=False)  # after the last full tank
+        self.fill(5000, 100, 1, currency='USD', truck=make_vehicle(self.kenya, registration_number='KDB 2'))
+        for _ in range(3):
+            self.past([('toll', 1000), ('allowance', 500), ('repair', 300)])
+        self.past([])  # nobody wrote anything down
+        self.past([('toll', 9)], currency='USD')
+        figures = self.look()['figures']
+        self.assertEqual({name: figures[name]['value'] for name in ('consumption', 'fuel_price', 'road_rate', 'truck_rate', 'day_rate')},
+                         {'consumption': '30', 'fuel_price': '200', 'road_rate': '15', 'truck_rate': '3', 'day_rate': ''})
+        self.assertEqual(figures['consumption']['note'], '500 km between full tanks')
+        self.assertEqual(figures['road_rate']['note'], 'the expenses of 3 trips')
+        in_dollars = self.look(currency='USD')  # never converted
+        self.assertEqual((in_dollars['currency'], in_dollars['figures']['fuel_price']['value'], in_dollars['figures']['road_rate']['value']), ('USD', '0.01', ''))
+
+    def test_a_us_company_gets_miles_and_gallons(self):
+        self.company.country = Country.objects.get(code='US')
+        self.company.save()
+        self.fill(0, 100, 100, currency='USD')
+        self.fill(1000, 392, 392, currency='USD')  # 6 miles per gallon
+        data = self.look()
+        self.assertEqual((data['units']['distance'], data['units']['volume'], data['currency']), ('miles', 'US gallon', 'USD'))
+        self.assertEqual((data['figures']['consumption']['value'], data['figures']['fuel_price']['value']), ('6', '3.785'))
+        self.assertEqual(data['units']['volume_per_gallon'], 1)
+
+    def test_usual_figures_come_before_the_records_and_can_be_forgotten(self):
+        self.fill(1000, 100, 20000)
+        url = '/api/office/usual-costs/'
+        self.client.put(url, {'currency': 'KES', 'fuel_price': '190', 'day_rate': '9000', 'profit_percent': '20'}, format='json')
+        figures = self.look()['figures']
+        self.assertEqual([(figures[name]['value'], figures[name]['source']) for name in ('fuel_price', 'day_rate', 'profit_percent')],
+                         [('190', 'yours'), ('9000', 'yours'), ('20', 'yours')])
+        dollars = self.look(currency='USD')['figures']
+        self.assertEqual((dollars['day_rate']['value'], dollars['profit_percent']['value']), ('', '20'))
+        self.client.put(url, {'currency': 'USD', 'profit_percent': '25'}, format='json')  # their amounts in shillings stay
+        figures = self.look()['figures']
+        self.assertEqual((figures['day_rate']['value'], figures['profit_percent']['value']), ('9000', '25'))
+        self.assertTrue(self.look()['has_usual'])
+        self.client.delete(url)
+        data = self.look()
+        self.assertEqual((data['has_usual'], data['figures']['fuel_price']['value'], data['figures']['fuel_price']['source']), (False, '200', 'records'))
+
+    def test_a_saved_price_opens_again_and_goes_onto_the_trip(self):
+        saved = self.client.put(self.url, self.job(days=None, extra='1500.50'), format='json').data['saved']
+        self.assertEqual((saved['price'], saved['distance'], saved['extra'], 'days' in saved), (Decimal('95000'), '480', '1500.5', False))
+        self.assertIsNone(self.look(currency='USD')['saved'])
+        self.log_in(self.office)
+        start = timezone.now() + timedelta(days=2)
+        response = self.client.post(f'/api/office/requests/{self.one.id}/accept/', {
+            'pickup_town': self.nairobi.id, 'drop_off_town': self.mombasa.id, 'pickup_time': start, 'drop_off_time': start + timedelta(hours=9),
+            'driver': self.me.id, 'cargo': []}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn('price', response.data)
+        trip = Trips.objects.get(id=response.data['id'])
+        self.assertEqual((trip.price, trip.price_currency), (95000, 'KES'))
+        self.log_in(self.boss)
+        for method in ('put', 'delete'):
+            self.assertEqual(getattr(self.client, method)(self.url, self.job(), format='json').status_code, 400)
+
+    def test_a_price_can_be_removed_and_bad_figures_are_refused(self):
+        for change in ({'price': None}, {'price': '0'}, {'profit_percent': '91'}, {'fuel_price': '-1'}, {'currency': 'ABC'}, {'distance': 'NaN'}, {'days': '400'}):
+            with self.subTest(change):
+                self.assertEqual(self.client.put(self.url, self.job(**change), format='json').status_code, 400)
+        self.client.put(self.url, self.job(), format='json')
+        self.assertIsNone(self.client.delete(self.url).data['saved'])
+        self.one.refresh_from_db()
+        self.assertEqual((self.one.price, self.one.price_currency, self.one.estimate), (None, '', {}))
+
+    def test_it_shows_what_the_route_was_sold_for(self):
+        customer = Client.objects.create(company=self.company, company_name='Coffee Ltd')
+        sold = self.past(client=customer, price=90000, price_currency='KES')
+        self.past(price=1, price_currency='KES', drop_off_location=Point(34.76, -0.1))  # another route
+        self.past()  # never priced
+        stranger = make_driver('stranger', make_company('Other Ltd'))
+        make_trip(stranger, price=5, price_currency='KES')
+        line, = self.look()['before']
+        self.assertEqual((line['trip'], line['client'], line['price']), (sold.id, 'Coffee Ltd', 90000))
+
+
 class ReturnTests(MatcherCase):
     """Asha and KAA 1 are free in Nairobi and came from Mombasa. Ben and KBB 2 are the other way round."""
 
