@@ -10,6 +10,7 @@ What happens on Approve depends on the action:
   swap_truck  the trip gets another truck
   offer       the trip goes to another driver, who is asked to accept it
   invoice     the invoice is made
+  regular     the trip of that day is created, and the driver is asked (see regular.py). Dismissing it skips the day.
   follow      a usual figure the owner typed for prices is forgotten, so the records are used instead
   check       nothing. It only says that someone dealt with it.
 """
@@ -41,7 +42,7 @@ from .eta import expect, late_by
 from .fuel import METRIC, units_for
 from .maps import in_unit
 from .matcher import find_matches, load_of
-from .models import Company, FillUp, RestChoice, Suggestion, TripOffer, Trips, TripStep
+from .models import Company, FillUp, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
@@ -49,6 +50,7 @@ from .places import nearest_place
 from .prices import units_of
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
 from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
+from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, skip, to_prepare
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
 from .steps import minutes, stage
@@ -298,6 +300,33 @@ def trips_said_no_to(company, now):
                     f'{local(trip.pickup_time, trip.pickup_location)}. You can accept or say no in the app. Saying no is fine, we only need to know.'
                 )), contact=contact)
         yield Problem(f'no_answer:{offer.id}', write, offer.trip)
+
+
+def regular_trips(company, now):
+    """The coming days of regular trips, each with a truck and driver who can do it."""
+    for regular, date, pickup, drop_off in to_prepare(company, now):
+        best, notes = match(regular, pickup, drop_off, now)
+
+        def write(regular=regular, date=date, pickup=pickup, drop_off=drop_off, best=best, notes=notes):
+            details = {
+                'id': regular.id, 'day': str(date), 'pickup_time': pickup.isoformat(), 'drop_off_time': drop_off.isoformat(), 'is_soon': pickup < now + SOON,
+                'client': regular.client.company_name if regular.client else '', 'cargo': regular.cargo,
+            }
+            where = f'{regular.pickup_name} to {regular.drop_off_name}, {WEEKDAYS[date.weekday()]} {day(date)}'
+            form = f'/trips/new?regular={regular.id}&day={date}'
+            if not best:
+                return suggest(
+                    f'Nobody is free for a regular trip: {where}',
+                    ' '.join([*notes, 'We found no truck and driver who are free, rested and on time. Plan it yourself, or skip this day.']),
+                    link=form, regular=details)
+            reason = [*notes, f"{'. '.join(best['good'])}."]
+            if best['check']:
+                reason.append(f"Check first: {' '.join(best['check'])}")
+            return suggest(
+                f'Regular trip to plan: {where}', ' '.join(reason), Action.REGULAR, form, regular=details,
+                next={'driver': best['driver'], 'truck': {'id': best['truck']['id'], 'name': best['truck']['name']}})
+        # Two keys, so a day that was looked at is offered again once somebody is free
+        yield Problem(f"{'regular' if best else 'regular_stuck'}:{regular.id}:{date}", write)
 
 
 def border_papers(company, now):
@@ -637,6 +666,7 @@ def find(company, is_owner):
     yield from late_ahead(company, [trip for trip in moving if trip.drop_off_time >= now and trip.id not in known], now)
     yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
     yield from trips_said_no_to(company, now)
+    yield from regular_trips(company, now)
     yield from trucks_to_swap(company, now)
     yield from border_papers(company, now)
     yield from tight_trips(company, now)
@@ -697,7 +727,8 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue'),
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue')
+        or suggestion.offer.get('regular', {}).get('is_soon', False),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
     }
@@ -742,6 +773,14 @@ def carry_out(suggestion, details, user):
         if problem:
             return None, problem
         return f"The trip was offered to {wanted['driver']['name']}, with {wanted['truck']['name']}.", None
+    if suggestion.action == Action.REGULAR:
+        company, wanted, day_wanted = suggestion.company, offer['next'], parse_date(offer['regular']['day'])
+        suggestion.trip = make_trip(
+            company.regular_trips.select_related('company', 'client').get(id=offer['regular']['id']), day_wanted,
+            company.drivers.get(id=wanted['driver']['id']), company.vehicles.get(id=wanted['truck']['id']), user)
+        suggestion.link = f'/trips/{suggestion.trip.id}'
+        asked = ', who is asked to accept it' if suggestion.trip.offers.exists() else ''
+        return f"Trip {suggestion.trip.id} was planned with {wanted['truck']['name']} for {wanted['driver']['name']}{asked}.", None
     if suggestion.action == Action.FOLLOW:
         wanted = offer['figure']
         follow_records(Company.objects.get(id=suggestion.company_id), wanted['name'])  # locked by api_agent_decision
@@ -776,6 +815,12 @@ def api_agent_decision(request, suggestion_id):
             return refuse('This was already decided or solved.')
         if data['decision'] == 'dismiss':
             suggestion.status, suggestion.result = Status.DISMISSED, ''
+            kind, *rest = suggestion.key.split(':')
+            if kind in ('regular', 'regular_stuck'):
+                regular = RegularTrip.objects.filter(company=company, id=int(rest[0])).first()
+                if not regular or not skip(regular, parse_date(rest[1]), request.user):
+                    return refuse(DEALT_WITH)
+                suggestion.result = 'This day is skipped. You can bring it back under Regular trips.'
         else:
             if suggestion.trip_id:
                 Trips.objects.select_for_update().get(id=suggestion.trip_id)

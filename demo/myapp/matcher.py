@@ -115,7 +115,8 @@ def look_at_trucks(company, load, diary_of):
             good.append((cost + UNKNOWN_PAPER * len(missing), truck, diary, missing))
             continue
         left_out.append({'name': truck.registration_number, 'why': why})
-    return sorted(good, key=lambda one: (one[0], one[1].id))[:NEAREST], left_out
+    usual = load.get('usual', {}).get('truck')  # kept even when others are nearer
+    return sorted(good, key=lambda one: (one[1].id != usual, one[0], one[1].id))[:NEAREST], left_out
 
 
 def look_at_drivers(company, load, diary_of, now):
@@ -143,8 +144,9 @@ def look_at_drivers(company, load, diary_of, now):
             continue
         left_out.append({'name': person_name(driver), 'why': why})
     # The nearest first, and between equals whoever had the fewest trips lately, so work is shared fairly
+    usual = load.get('usual', {}).get('driver')
     good.sort(key=lambda one: (
-        straight(one[1].place, load['pickup']) if one[1].place else UNKNOWN_TRUCK, one[0].recent_trips, one[0].id))
+        one[0].id != usual, straight(one[1].place, load['pickup']) if one[1].place else UNKNOWN_TRUCK, one[0].recent_trips, one[0].id))
     return good[:NEAREST], left_out
 
 
@@ -307,12 +309,14 @@ def find_matches(company, load, skip_trip=None):
     trucks, trucks_out = look_at_trucks(company, load, diary_of)
     drivers, drivers_out = look_at_drivers(company, load, diary_of, now)
 
+    usual = load.get('usual', {})  # who a regular trip goes to first (see regular.py)
     pairs = []
     for cost, truck, truck_diary, missing in trucks:
         for order, (driver, driver_diary) in enumerate(drivers):
             known = driver_diary.place and truck_diary.place
             apart = straight(driver_diary.place, truck_diary.place) if known else UNKNOWN_DRIVER
-            pairs.append((cost + (apart if apart > TOGETHER else 0), order, truck.id, (truck, truck_diary, missing, driver, driver_diary)))
+            others = sum(bool(usual.get(kind)) and usual[kind] != one.id for kind, one in (('truck', truck), ('driver', driver)))
+            pairs.append(((others, cost + (apart if apart > TOGETHER else 0)), order, truck.id, (truck, truck_diary, missing, driver, driver_diary)))
     pairs.sort(key=lambda one: one[:3])
 
     # A few partners for each truck and driver, because the nearest driver may have no hours left

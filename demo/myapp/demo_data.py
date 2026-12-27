@@ -1,5 +1,5 @@
 """The made-up companies visitors see in the demo. Nobody here is real, and all emails go nowhere."""
-from datetime import timedelta
+from datetime import time, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from math import asin, cos, radians, sin, sqrt
@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, LoadRequest, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, LoadRequest, RegularTrip, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -262,6 +262,16 @@ def fill(company, driver_user, sample):
                 for stop, index in (('pickup', start), ('drop_off', end))
             },
         )
+
+    # A load that goes out every week, for the agent to prepare (see regular.py)
+    home, away = (City.objects.filter(name=town[0], location__dwithin=(Point(town[2], town[1]), 0.5)).first() for town in (towns[0], towns[4]))
+    RegularTrip.objects.create(
+        company=company, client=company.clients.get(company_name=sample['clients'][2]), weekdays=sorted({days(3).weekday(), days(6).weekday()}),
+        starts_on=today, pickup_clock=time(8), drop_off_clock=time(18), drop_off_days=1, cargo=sample['cargo'][2], quantity=300, weight_kg=15000,
+        price=done.price, price_currency=sample['currency'], pickup_town=home, pickup_name=towns[0][0], pickup_location=Point(towns[0][2], towns[0][1]),
+        pickup_zone=home.timezone if home else 'UTC', drop_off_town=away, drop_off_name=towns[4][0], drop_off_location=Point(towns[4][2], towns[4][1]),
+        drop_off_zone=away.timezone if away else 'UTC',
+    )
 
     status = DutyChange.Status
     log = [

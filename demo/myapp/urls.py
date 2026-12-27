@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, rest, returns, sites, sos, steps, team, trials, views
+from . import borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -73,6 +73,10 @@ urlpatterns = [
     path('api/office/overview/', dashboard.api_overview, name='api_overview'),
     path('api/cab/', dashboard.api_cab, name='api_cab'),
     path('api/notifications/', notifications.api_notifications, name='api_notifications'),
+    path('api/office/regular/', regular.api_regular_trips, name='api_regular_trips'),
+    path('api/office/regular/from/<int:trip_id>/', regular.api_regular_from, name='api_regular_from'),
+    path('api/office/regular/<int:regular_id>/', regular.api_regular_trip, name='api_regular_trip'),
+    path('api/office/regular/<int:regular_id>/days/<str:day>/', regular.api_regular_day, name='api_regular_day'),
     path('api/office/match/', matcher.api_match, name='api_match'),
     path('api/office/units/', office.api_units, name='api_units'),
     path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),

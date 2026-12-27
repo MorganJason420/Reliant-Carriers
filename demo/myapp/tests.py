@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import date, datetime, time as clock_time, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,11 +37,12 @@ from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for
 from .models import (
     RestChoice, SosAlert, StopRating, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
-    Notification, Suggestion, TripPaper,
+    Notification, RegularTrip, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
 )
 from . import traffic
 from .pumps import Looker, mark_checked
+from .regular import times_on
 from .roads import FERRY, Network, find_road, network
 from .serializers import ExpiryField
 from .stops import KINDS, all_stops, along, cell_of, find_stops, in_view
@@ -3429,6 +3430,158 @@ class MatcherCase(LoggedInTestCase):
         return next(one['why'] for one in found['left_out'] if one['name'].startswith(name))
 
 
+class RegularTests(MatcherCase):
+    url = '/api/office/regular/'
+
+    def setUp(self):
+        super().setUp()
+        self.today = self.now.date()  # the test towns are in UTC
+        self.day = self.today + timedelta(days=2)
+        self.customer = Client.objects.create(company=self.asha.company, company_name='Tea')
+
+    def set_up(self, code=201, **fields):
+        response = self.client.post(self.url, {
+            'pickup_town': self.towns['Nairobi'].id, 'drop_off_town': self.towns['Voi'].id, 'weekdays': [self.day.weekday()], 'every_weeks': 1,
+            'starts_on': str(self.today), 'pickup_clock': '08:00', 'drop_off_clock': '20:00', 'drop_off_days': 1, 'client': self.customer.id,
+            'cargo': 'Tea chests', 'quantity': 30, 'weight_kg': 9000, **fields}, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def lines(self):
+        return [one for one in self.client.get('/api/agent/').data['suggestions'] if one['offer'].get('regular')]
+
+    def decide(self, line, decision='approve'):
+        return self.client.post(f"/api/agent/{line['id']}/", {'decision': decision, 'version': line['version']}, format='json')
+
+    def day_url(self, saved, day=None):
+        return f"{self.url}{saved['id']}/days/{day or self.day}/"
+
+    # --- Days and times ---
+
+    def test_the_right_days_come_up(self):
+        saved = self.set_up()
+        self.assertEqual([one['day'] for one in saved['days']], [self.day + timedelta(days=7 * week) for week in range(6)])
+        self.assertEqual((saved['days'][0]['state'], saved['days'][0]['is_preparing'], saved['days'][1]['is_preparing']), ('waiting', True, False))
+        other = self.set_up(every_weeks=2, starts_on=str(self.day), ends_on=str(self.day + timedelta(days=28)))
+        self.assertEqual([one['day'] for one in other['days']], [self.day + timedelta(days=14 * number) for number in range(3)])
+        paused = self.client.patch(f"{self.url}{saved['id']}/", {'is_paused': True}, format='json').data
+        self.assertEqual(paused['days'], [])
+        self.assertEqual({line['offer']['regular']['id'] for line in self.lines()}, {other['id']})
+
+    def test_the_clock_stays_the_same_in_summer_time(self):
+        one = RegularTrip(
+            pickup_clock=clock_time(8), drop_off_clock=clock_time(8), drop_off_days=1, pickup_zone='Europe/Amsterdam', drop_off_zone='Africa/Nairobi')
+        times = [[time.astimezone(dt_timezone.utc).hour for time in times_on(one, day)] for day in (date(2027, 3, 26), date(2027, 3, 29))]
+        self.assertEqual(times, [[7, 5], [6, 5]])
+
+    def test_what_cannot_be_saved(self):
+        other = make_company('Other Ltd')
+        for fields, wrong in (
+            ({'weekdays': []}, 'weekdays'), ({'weekdays': [7]}, 'weekdays'), ({'every_weeks': 0}, 'every_weeks'), ({'drop_off_days': 0, 'drop_off_clock': '07:00'}, 'drop_off_clock'),
+            ({'ends_on': str(self.today - timedelta(days=1))}, 'ends_on'), ({'starts_on': '9999-12-31'}, 'starts_on'),
+            ({'client': Client.objects.create(company=other, company_name='Theirs').id}, 'client'),
+        ):
+            with self.subTest(wrong):
+                self.assertIn(wrong, self.set_up(400, **fields))
+
+    # --- The agent ---
+
+    def test_approving_creates_the_trip_once_and_asks_the_driver(self):
+        saved = self.set_up()
+        line, = self.lines()
+        self.assertEqual((line['action'], line['offer']['next']['driver']['name'].split()[0], line['offer']['next']['truck']['name']), ('regular', 'Asha', 'KAA 1'))
+        self.assertEqual(Trips.objects.filter(status='planned').count(), 0)  # nothing by itself
+        response = self.decide(line)
+        self.assertEqual(response.status_code, 200, response.data)
+        trip = Trips.objects.get(status='planned')
+        self.assertEqual((trip.driver, trip.vehicle, trip.client, trip.cargo.get().description), (self.asha, self.near, self.customer, 'Tea chests'))
+        self.assertEqual((trip.pickup_time.date(), trip.pickup_time.hour, trip.drop_off_time - trip.pickup_time), (self.day, 8, timedelta(hours=36)))
+        self.assertEqual((response.data['link'], trip.offers.get().driver), (f'/trips/{trip.id}', self.asha))
+        self.assertEqual((self.lines(), self.decide(line).status_code), ([], 400))
+        shown = self.client.get(self.url).data[0]['days'][0]
+        self.assertEqual((shown['state'], shown['trip']), ('planned', trip.id))
+        self.assertEqual(self.client.post(self.day_url(saved), {'skip': True}, format='json').status_code, 400)
+
+    def test_the_usual_pair_goes_first_and_the_reason_is_given_when_they_cannot(self):
+        self.set_up(driver=self.ben.id, vehicle=self.far.id)
+        line, = self.lines()
+        self.assertEqual((line['offer']['next']['driver']['name'].split()[0], line['offer']['next']['truck']['name']), ('Ben', 'KBB 2'))
+        self.trip(self.ben, self.far, 1, 90, self.nairobi, self.mombasa)
+        new, = self.lines()
+        self.assertEqual(new['offer']['next']['driver']['name'].split()[0], 'Asha')
+        self.assertIn('Your usual driver Ben', new['reason'])
+        self.assertEqual(self.decide(line).status_code, 400)  # not what they saw
+
+    def test_nobody_free_is_said_and_offered_again_later(self):
+        self.set_up()
+        busy = [self.trip(driver, truck, 1, 100, self.nairobi, self.mombasa) for driver, truck in ((self.asha, self.near), (self.ben, self.far))]
+        line, = self.lines()
+        self.assertEqual((line['action'], line['title'].startswith('Nobody is free')), ('check', True))
+        self.assertEqual(self.decide(line).status_code, 200)
+        self.assertEqual(self.lines(), [])
+        for trip in busy:
+            trip.status = 'cancelled'
+            trip.save()
+        self.assertEqual([one['action'] for one in self.lines()], ['regular'])
+
+    def test_skipping_and_bringing_back(self):
+        saved = self.set_up()
+        line, = self.lines()
+        self.assertIn('skipped', self.decide(line, 'dismiss').data['result'])
+        self.assertEqual((self.lines(), self.client.get(self.url).data[0]['days'][0]['state']), ([], 'skipped'))
+        self.assertEqual(self.client.delete(self.day_url(saved)).status_code, 204)
+        again, = self.lines()
+        self.assertEqual(self.decide(again).status_code, 200)
+        self.assertEqual(self.client.delete(self.day_url(saved)).status_code, 400)  # a trip that is still on
+        self.assertEqual(self.client.get('/api/agent/?show=history').data['suggestions'][-1]['status'], 'dismissed')
+        Trips.objects.filter(status='planned').update(status='cancelled')
+        self.assertEqual(self.client.delete(self.day_url(saved)).status_code, 204)
+
+    # --- By hand ---
+
+    def test_one_day_is_changed_in_the_trip_form(self):
+        saved = self.set_up()
+        form = self.client.get(self.day_url(saved)).data
+        self.assertEqual((form['pickup']['name'], form['client'], form['cargo'][0]['quantity']), ('Nairobi', self.customer.id, 30))
+        details = {
+            'pickup_town': form['pickup']['id'], 'drop_off_town': form['drop_off']['id'], 'pickup_time': form['pickup_time'], 'drop_off_time': form['drop_off_time'],
+            'driver': self.ben.id, 'vehicle': self.far.id, 'client': form['client'], 'cargo': form['cargo']}
+        self.assertEqual(self.client.post(self.day_url(saved), {**details, 'driver': 999999}, format='json').status_code, 400)
+        self.assertEqual([self.client.post(self.day_url(saved), details, format='json').status_code for _ in range(2)], [201, 400])
+        self.assertEqual((self.lines(), Trips.objects.filter(status='planned').count()), ([], 1))
+        for day in (self.day + timedelta(days=1), self.today - timedelta(days=5), '2026-02-31', 'hello'):
+            self.assertEqual(self.client.get(self.day_url(saved, day)).status_code, 404, day)
+
+    def test_a_trip_can_be_repeated(self):
+        trip = self.trip(self.asha, self.near, 24, 60, self.nairobi, self.voi, client=self.customer)
+        trip.cargo.create(description='Tea', quantity=4, weight_kg=500)
+        data = self.client.get(f'{self.url}from/{trip.id}/').data
+        self.assertEqual((data['pickup']['name'], data['drop_off']['name'], data['weekdays'], data['cargo'], data['weight_kg']), (
+            'Nairobi', 'Voi', [trip.pickup_time.weekday()], 'Tea', 500))
+
+    def test_only_owners_see_the_price_and_it_goes_onto_the_trip(self):
+        saved = self.set_up(price=100, price_currency='KES')  # sent by a dispatcher, so it is ignored
+        self.assertNotIn('price', saved)
+        self.assertIsNone(RegularTrip.objects.get().price)
+        self.log_in(make_member('boss'))
+        url = f"{self.url}{saved['id']}/"
+        self.assertEqual(self.client.patch(url, {'price': 500}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, {'price': 500, 'price_currency': 'KES'}, format='json').data['price'], '500.00')
+        self.decide(self.lines()[0])
+        self.assertEqual(Trips.objects.get(status='planned').price, 500)
+
+    def test_who_may_see_and_change_it(self):
+        saved = self.set_up()
+        urls = (f"{self.url}{saved['id']}/", self.day_url(saved))
+        self.log_in(self.asha.user)
+        self.assertEqual([self.client.get(url).status_code for url in (self.url, *urls)], [403, 403, 403])
+        self.log_in(make_member('stranger', company=make_company('Other Ltd')))
+        self.assertEqual(self.client.get(self.url).data, [])
+        self.assertEqual([self.client.get(url).status_code for url in urls], [404, 404])
+        self.assertEqual(self.client.post(urls[1], {'skip': True}, format='json').status_code, 404)
+        self.assertEqual(self.client.patch(urls[0], {'is_paused': True}, format='json').status_code, 404)
+
+
 class PriceTests(LoggedInTestCase):
     def setUp(self):
         self.kenya = make_country()
@@ -4611,7 +4764,7 @@ class DemoTests(LoggedInTestCase):
                     self.assertEqual(day['business'] is not None, role == 'owner')
                     self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 3)
                     found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
-                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check'} | ({'invoice', 'follow'} if role == 'owner' else set()))
+                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check', 'regular'} | ({'invoice', 'follow'} if role == 'owner' else set()))
                     if role == 'owner':
                         money = self.client.get('/api/money/?days=90').data
                         self.assertEqual((money['counted'], money['losing'], money['no_price']), (16, 1, 0))

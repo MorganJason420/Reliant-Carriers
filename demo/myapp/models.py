@@ -743,6 +743,7 @@ class Suggestion(models.Model):
         INVOICE = 'invoice', 'Make the invoice'
         OFFER = 'offer', 'Offer the trip to another driver'
         FOLLOW = 'follow', 'Follow the records for a usual figure'
+        REGULAR = 'regular', 'Create the regular trip'
         CHECK = 'check', 'Look at it'
 
     class Status(models.TextChoices):
@@ -845,6 +846,63 @@ class LoadRequest(models.Model):
 
     def __str__(self):
         return f"{self.company_name}: {self.pickup_name} to {self.drop_off_name}"
+
+
+class RegularTrip(models.Model):
+    """The same trip on the same weekdays. The agent prepares each one and a person decides (see regular.py)."""
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='regular_trips')
+    client = models.ForeignKey(Client, on_delete=models.SET_NULL, null=True, blank=True, related_name='regular_trips')
+    # The names, places and time zones stay if the list of towns is ever imported again
+    pickup_town = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    pickup_name = models.CharField(max_length=200)
+    pickup_location = models.PointField(srid=4326)
+    pickup_zone = models.CharField(max_length=50, default='UTC')
+    drop_off_town = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    drop_off_name = models.CharField(max_length=200)
+    drop_off_location = models.PointField(srid=4326)
+    drop_off_zone = models.CharField(max_length=50, default='UTC')
+    weekdays = models.JSONField(default=list, help_text="0 is Monday and 6 is Sunday")
+    every_weeks = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1), MaxValueValidator(4)])
+    starts_on = models.DateField()
+    ends_on = models.DateField(null=True, blank=True)
+    pickup_clock = models.TimeField(help_text="On the clock in the pickup town")
+    drop_off_days = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(14)], help_text="Days after the pickup")
+    drop_off_clock = models.TimeField(help_text="On the clock in the drop-off town")
+    # Asked first. Someone else is suggested when they are not free.
+    driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='regular_trips')
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.SET_NULL, null=True, blank=True, related_name='regular_trips')
+    cargo = models.CharField(max_length=200, blank=True)
+    quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    weight_kg = models.FloatField(null=True, blank=True, validators=[MinValueValidator(0)])
+    notes = models.TextField(blank=True)
+    # For each trip, without tax, and copied onto it. Only owners see it.
+    price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    price_currency = models.CharField(max_length=3, blank=True)
+    prepare_days = models.PositiveSmallIntegerField(default=5, validators=[MinValueValidator(1), MaxValueValidator(14)])
+    ask_driver = models.BooleanField(default=True)
+    is_paused = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.pickup_name} to {self.drop_off_name}"
+
+
+class RegularTripDay(models.Model):
+    """One day of a regular trip that was dealt with. Without a trip it was skipped."""
+    regular = models.ForeignKey(RegularTrip, on_delete=models.CASCADE, related_name='days')
+    day = models.DateField()
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='regular_days')
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    decided_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['day']
+        constraints = [
+            models.UniqueConstraint(fields=['regular', 'day'], name='plan_each_day_once'),
+        ]
+
+    def __str__(self):
+        return f"{self.regular} on {self.day}"
 
 
 class Notification(models.Model):
