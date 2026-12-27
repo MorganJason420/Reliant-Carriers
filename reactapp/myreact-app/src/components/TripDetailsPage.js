@@ -56,7 +56,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                     <h1 className="info-title">{tripTitle(trip)}</h1>
                     <p>Trip {trip.id} <span className={`chip ${trip.status || ''}`}>{statusLabel(trip)}</span></p>
                 </div>
-                {isOffice && <Link className="profile-save button-link" to={`/trips/${trip.id}/edit`}>Edit this trip</Link>}
+                {isOffice && <span className="head-buttons"><Link className="plain-button button-link" to={`/regular/new?trip=${trip.id}`}>Repeat this trip</Link><Link className="profile-save button-link" to={`/trips/${trip.id}/edit`}>Edit this trip</Link></span>}
             </header>
             {trip.warnings?.length > 0 && (
                 <section className="trip-section trip-warnings">

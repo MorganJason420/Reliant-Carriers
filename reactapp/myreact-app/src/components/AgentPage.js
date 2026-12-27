@@ -8,6 +8,7 @@ import { SendButtons } from './SendButtons';
 import { Lamp } from './TruckParts';
 
 const approveNames = {
+    regular: 'Approve: create this trip',
     message: 'Approve this message', close_trip: 'Approve: complete the trip', swap_truck: 'Approve: change the truck',
     invoice: 'Approve: make the invoice', offer: 'Approve: offer it to them', follow: 'Approve: follow my records', check: 'Mark as handled',
 };
@@ -65,7 +66,8 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
         <li className="trip-section suggestion">
             <h2><Lamp status={suggestion.urgent ? 'expired' : 'expires_soon'} /><span>{suggestion.title}{suggestion.urgent && <span className="screen-reader"> (urgent)</span>}</span></h2>
             <p>{suggestion.reason}</p>
-            {offer.next && <p className="offer">Ask <strong>{offer.next.driver.name}</strong> to take it with <strong>{offer.next.truck.name}</strong></p>}
+            {offer.regular && <p className="trip-note">{[`Pickup ${offer.regular.pickup_time.slice(11, 16)}, drop-off ${formatDate(offer.regular.drop_off_time.slice(0, 10))} ${offer.regular.drop_off_time.slice(11, 16)}, local times`, offer.regular.client, offer.regular.cargo].filter(Boolean).join(' | ')}</p>}
+            {offer.next && <p className="offer">{offer.regular ? 'Give it to' : 'Ask'} <strong>{offer.next.driver.name}</strong> {offer.regular ? 'with' : 'to take it with'} <strong>{offer.next.truck.name}</strong></p>}
             {offer.truck && <p className="offer"><strong>{offer.truck.from}</strong> is replaced by <strong>{offer.truck.to}</strong></p>}
             {offer.figure && <p className="offer"><strong>{offer.figure.from}</strong> is replaced by <strong>{offer.figure.to}</strong>, from your records</p>}
             {offer.invoice && <InvoiceOffer invoice={offer.invoice} />}
@@ -80,8 +82,8 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
             )}
             <div className="form-buttons">
                 <button className={action === 'check' ? 'plain-button' : 'profile-save'} type="button" disabled={isSaving || (action === 'message' && !message.trim())} onClick={() => decide('approve')}>{approveNames[action]}</button>
-                <button className="plain-button" type="button" disabled={isSaving} onClick={() => decide('dismiss')}>Dismiss</button>
-                {suggestion.link && <Link className="back-link" to={suggestion.link}>Open the record</Link>}
+                <button className="plain-button" type="button" disabled={isSaving} onClick={() => decide('dismiss')}>{offer.regular ? 'Skip this day' : 'Dismiss'}</button>
+                {suggestion.link && <Link className="back-link" to={suggestion.link}>{offer.regular ? 'Change it first' : 'Open the record'}</Link>}
             </div>
             <p role="alert" className="after-form">{problem}</p>
         </li>
@@ -93,7 +95,7 @@ function Decided({ suggestion }) {
     return (
         <section className="trip-section just-decided" role="status">
             <h2><Lamp status="valid" /><span>{suggestion.title}</span></h2>
-            <p>{suggestion.status === 'dismissed' ? 'Dismissed. It will not be suggested again.' : suggestion.result}</p>
+            <p>{suggestion.status === 'dismissed' ? suggestion.result || 'Dismissed. It will not be suggested again.' : suggestion.result}</p>
             {isMessage && <><p><strong>It is not sent yet.</strong> Choose how you want to send it:</p><To contact={suggestion.offer.contact} /><Send suggestion={suggestion} /></>}
             {!isMessage && suggestion.status === 'approved' && suggestion.link && <Link className="back-link" to={suggestion.link}>Open the record</Link>}
         </section>

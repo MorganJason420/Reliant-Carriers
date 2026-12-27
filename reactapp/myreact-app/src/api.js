@@ -98,6 +98,16 @@ export const switchShareLink = (id, isOn) => (isOn ? axios.post(share(id), {}, w
 export const getRequestLink = () => axios.get(requests('link/'), withToken());
 export const switchRequestLink = (isOn) => (isOn ? axios.post(requests('link/'), {}, withToken()) : axios.delete(requests('link/'), withToken()));
 export const getLoadRequests = (show, page) => axios.get(requests(`?show=${show}&page=${page}`), withToken());
+const regular = (path = '') => office(`regular/${path}`);
+export const getRegularTrips = () => axios.get(regular(), withToken());
+export const getRegularTrip = (id) => axios.get(regular(`${encodeURIComponent(id)}/`), withToken());
+export const getRegularFrom = (tripId) => axios.get(regular(`from/${encodeURIComponent(tripId)}/`), withToken());
+export const saveRegularTrip = (id, details) => (id ? axios.patch(regular(`${id}/`), details, withToken()) : axios.post(regular(), details, withToken()));
+const regularDay = (id, day) => regular(`${encodeURIComponent(id)}/days/${encodeURIComponent(day)}/`);
+export const getRegularDay = (id, day) => axios.get(regularDay(id, day), withToken());
+export const planRegularDay = (id, day, trip) => axios.post(regularDay(id, day), trip, withToken());
+export const skipRegularDay = (id, day) => axios.post(regularDay(id, day), { skip: true }, withToken());
+export const restoreRegularDay = (id, day) => axios.delete(regularDay(id, day), withToken());
 export const getLoadRequest = (id) => axios.get(requests(`${encodeURIComponent(id)}/`), withToken());
 export const acceptRequest = (id, trip) => axios.post(requests(`${encodeURIComponent(id)}/accept/`), trip, withToken());
 export const getEstimate = (id, currency) => axios.get(requests(`${encodeURIComponent(id)}/estimate/${currency ? `?currency=${currency}` : ''}`), withToken());

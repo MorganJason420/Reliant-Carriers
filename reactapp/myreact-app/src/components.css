@@ -2271,3 +2271,22 @@ a.bay:hover { background-color: var(--paper); }
 .fuel-verdict { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .fuel-verdict label { flex-basis: 100%; font-weight: 600; }
 .fuel-verdict input { flex: 1 1 240px; min-width: 0; padding: 11px 14px; border: 1px solid #c9c9c9; border-radius: var(--round-small); font: inherit; }
+
+/* Regular trips */
+.head-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.day-choice { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 0; border: 0; }
+.day-choice legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.day-choice label { position: relative; cursor: pointer; }
+.day-choice input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.day-choice span { display: block; padding: 10px 16px; border: 1px solid #c9c9c9; border-radius: 999px; font-weight: 600; }
+.day-choice input:checked + span { border-color: var(--ink); background-color: var(--ink); color: #fff; }
+.day-choice input:focus-visible + span { outline: 3px solid var(--orange); outline-offset: 2px; }
+.regular-days { margin: 18px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.regular-days li { display: grid; grid-template-columns: minmax(0, 1fr) 110px 230px; gap: 8px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.regular-days small { display: block; color: var(--muted); }
+.regular-days .chip { justify-self: start; }
+.day-buttons { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: flex-end; }
+@media (max-width: 700px) {
+    .regular-days li { grid-template-columns: minmax(0, 1fr) auto; }
+    .day-buttons { grid-column: 1 / -1; justify-content: flex-start; }
+}

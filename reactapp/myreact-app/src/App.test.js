@@ -118,7 +118,7 @@ describe('everyone lands on the right page', () => {
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
     ...['/request', '/follow'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
-    ...['/agent', '/requests', '/returns', '/sites', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -2336,6 +2336,94 @@ describe('border papers', () => {
     expect(screen.getByText(/5h 0m on average, over 2 crossings/)).toBeInTheDocument();
     expect(screen.getByText(/not found one official list/)).toBeInTheDocument();
     expect(axios.get.mock.calls.map(([url]) => url)).toContain(`${API}/office/borders/?from=KE&to=UG&truck=KE`);
+  });
+});
+
+describe('regular trips', () => {
+  const API = 'http://localhost:8000/api/office/regular/';
+  const waiting = { day: '2026-12-28', pickup_time: '2026-12-28T08:00:00+03:00', drop_off_time: '2026-12-29T18:00:00+03:00', trip: null, driver: null, truck: null, state: 'waiting', is_preparing: true };
+  const regular = {
+    id: 2, weekdays: [0, 3], every_weeks: 1, starts_on: '2026-12-20', ends_on: null, pickup_clock: '08:00:00', drop_off_days: 1, drop_off_clock: '18:00:00',
+    client: null, driver: null, vehicle: null, cargo: 'Tea chests', quantity: 30, weight_kg: 9000, notes: '', price: '500.00', price_currency: 'KES', prepare_days: 5,
+    ask_driver: true, is_paused: false, pickup: { id: 11, name: 'Nairobi' }, drop_off: { id: 12, name: 'Mombasa' }, client_name: null, driver_name: null, truck_name: null,
+    days: [waiting, { ...waiting, day: '2026-12-31', state: 'planned', trip: 9, driver: 'Asha Test' }, { ...waiting, day: '2027-01-04', state: 'skipped' }],
+  };
+  const answer = (extra = {}) => axios.get.mockImplementation((url) => Promise.resolve({ data: Object.entries(extra).find(([part]) => url.includes(part))?.[1]
+    ?? (url === API ? [regular] : url.endsWith('/regular/2/') ? regular : url.includes('/drivers/') ? { drivers: [{ id: 4, name: 'Asha Test', can_drive: true }] }
+      : url.includes('/countries/') ? [{ code: 'KE', name: 'Kenya', currency: 'KES' }] : url.includes('/units/') ? { distance: 'km' } : []) }));
+  beforeEach(() => { axios.post.mockReset(); axios.patch.mockReset(); axios.delete.mockReset(); });
+
+  test('the days are listed in local time, and can be skipped or brought back', async () => {
+    answer();
+    openAs('dispatcher', '/regular');
+    expect(await screen.findByText('Every Monday and Thursday')).toBeInTheDocument();
+    expect(screen.getAllByText(/08:00 pickup/)).toHaveLength(3);
+    expect(screen.getByRole('link', { name: 'Open trip 9' })).toHaveAttribute('href', '/trips/9');
+    axios.post.mockResolvedValue({});
+    clickButton(/^Skip /);
+    await waitFor(() => expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${API}2/days/2026-12-28/`, { skip: true }]));
+    axios.delete.mockRejectedValue({ response: { status: 400, data: { detail: 'Only a skipped day.' } } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Bring back / })).toBeEnabled());
+    clickButton(/^Bring back /);
+    expect(await screen.findByText('Only a skipped day.')).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toBe(`${API}2/days/2027-01-04/`);
+  });
+
+  test('an owner changes one, and the days are needed', async () => {
+    answer();
+    openAs('owner', '/regular/2/edit');
+    fireEvent.click(await screen.findByLabelText('Monday'));
+    fireEvent.click(screen.getByLabelText('Thursday'));
+    clickButton('Save regular trip');
+    expect(await screen.findByText('Choose at least one day.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Friday'));
+    axios.patch.mockResolvedValue({ data: regular });
+    clickButton('Save regular trip');
+    await expectPath('/regular');
+    const [url, body] = axios.patch.mock.calls[0];
+    expect(url).toBe(`${API}2/`);
+    expect(body).toMatchObject({ weekdays: [4], pickup_town: 11, drop_off_town: 12, pickup_clock: '08:00', client: null, price: '500.00', price_currency: 'KES' });
+  });
+
+  test('a dispatcher repeats a trip without seeing a price', async () => {
+    const { id, price, price_currency, days, ...rest } = regular;
+    answer({ '/regular/from/3/': { ...rest, weekdays: [2] } });
+    openAs('dispatcher', '/regular/new?trip=3');
+    expect(await screen.findByLabelText('Wednesday')).toBeChecked();
+    expect(screen.queryByLabelText(/Price for each trip/)).toBeNull();
+    axios.post.mockResolvedValue({ data: regular });
+    clickButton('Save regular trip');
+    await waitFor(() => expect(axios.post).toHaveBeenCalled());
+    expect(axios.post.mock.calls[0][0]).toBe(API);
+    expect(axios.post.mock.calls[0][1]).not.toHaveProperty('price');
+  });
+
+  test('one day opens filled in, and says when someone else was first', async () => {
+    answer({ '/days/2026-12-28/': { ...waiting, pickup: regular.pickup, drop_off: regular.drop_off, client: null, driver: 4, vehicle: null, ask_driver: true, cargo: [] } });
+    openAs('dispatcher', '/trips/new?regular=2&day=2026-12-28');
+    expect(await screen.findByText(/counts for this day only/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Driver')).toHaveValue('4');
+    axios.post.mockRejectedValue({ response: { status: 400, data: { detail: 'This day was already planned or skipped.' } } });
+    clickButton('Save trip');
+    expect(await screen.findByText('This day was already planned or skipped.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][0]).toBe(`${API}2/days/2026-12-28/`);
+    expect(axios.post.mock.calls[0][1]).toMatchObject({ pickup_town: 11, drop_off_town: 12, driver: 4 });
+  });
+
+  test('the agent shows who gets it, and can skip the day', async () => {
+    const line = {
+      id: 8, title: 'Regular trip to plan: Nairobi to Mombasa, Monday 28 Dec 2026', reason: 'KAA 1 is already in the pickup town.', action: 'regular', link: '/trips/new?regular=2&day=2026-12-28',
+      message: '', status: 'open', urgent: false, version: 'v1', result: '',
+      offer: { next: { driver: { id: 4, name: 'Asha Test' }, truck: { id: 1, name: 'KAA 1' } }, regular: { ...waiting, id: 2, client: 'Tea', cargo: 'Tea chests', is_soon: false } },
+    };
+    answer({ '/api/agent/': { suggestions: [line], total: 1 } });
+    openAs('owner', '/agent');
+    expect(await screen.findByText(/Pickup 08:00.*Tea chests/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve: create this trip' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change it first' })).toHaveAttribute('href', line.link);
+    axios.post.mockResolvedValue({ data: { ...line, status: 'dismissed', result: 'This day is skipped.' } });
+    clickButton('Skip this day');
+    expect(await screen.findByText('This day is skipped.')).toBeInTheDocument();
   });
 });
 

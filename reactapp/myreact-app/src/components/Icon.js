@@ -13,6 +13,7 @@ const shapes = {
     border: 'M5 21V5M5 7h15v4H5M9 7l-2 4M14 7l-2 4M19 7l-2 4M3 21h5M11 16h9M17 13l3 3-3 3',
     sos: 'M12 3l10 18H2zM12 10v5M12 18v.5',
     back: 'M20 7H8a4 4 0 0 0 0 8h12M16 3l4 4-4 4M16 11l4 4-4 4',
+    repeat: 'M4 11V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3',
     inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5',
     money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 9v.5M17.5 14.5v.5',
     bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',

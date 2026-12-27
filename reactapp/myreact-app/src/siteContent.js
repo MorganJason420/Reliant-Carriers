@@ -29,8 +29,8 @@ export const features = [
       ['Find the best match', 'It compares your trucks and drivers by empty distance, hours, papers and capacity, and says why. You choose.'],
       ['Fill the way back', 'It finds a load for trucks that would return empty, or prepares a message to clients near there.'],
       ['Ask before you assign', 'Drivers see if a trip fits their hours, then accept or say no with a reason. The answer is kept.'],
-      ['See clashes early', 'The app warns you if a driver or truck is already on another trip at that time.'],
-      ['Check the papers', 'You are warned when a licence or truck paper runs out before the trip ends.'],
+      ['Set regular trips once', 'For a load that goes every week, the agent prepares each day with a free, rested driver and a truck. You approve, change or skip it.'],
+      ['See problems early', 'You are warned when a driver or truck is already on another trip, or a paper runs out before the trip ends.'],
       ['See the road', 'A 3D map draws the shortest way along main roads, with fuel, rest areas and truck parking beside it.'],
     ],
     steps: ['The office creates the trip.', 'The driver gets a notification and opens it.', 'Duty and fuel are added on the road.', 'The full record stays with the trip.'],
@@ -298,7 +298,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

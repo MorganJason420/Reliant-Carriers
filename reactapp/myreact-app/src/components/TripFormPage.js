@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../components.css';
-import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getUnits, saveRecord } from '../api';
+import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getRegularDay, planRegularDay, getUnits, saveRecord } from '../api';
 import { statuses } from '../tripText';
 import FormBox from './FormBox';
 import LoadMatcher from './LoadMatcher';
@@ -80,23 +80,24 @@ function RoadHint({ start, end, onUse }) {
 
 // request is a client's load request to accept, when there is one (see RequestsPage.js)
 // fill is a driver, truck and times suggested by the return loads page
-function TripForm({ trip, request, fill, choices, units, onLogout }) {
+// day is one day of a regular trip to plan by hand (see RegularPage.js)
+function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
     const navigate = useNavigate();
     const [form, setForm] = useState({
         status: trip?.status ?? 'planned',
-        pickup_time: request ? atHour(request.pickup_date, '08:00') : toBox(trip?.pickup_time),
-        drop_off_time: request ? atHour(request.drop_off_date, '17:00') : toBox(trip?.drop_off_time),
+        pickup_time: request ? atHour(request.pickup_date, '08:00') : toBox((trip || day)?.pickup_time),
+        drop_off_time: request ? atHour(request.drop_off_date, '17:00') : toBox((trip || day)?.drop_off_time),
         distance: trip?.distance ?? '',
-        ask_driver: trip ? Boolean(trip.ask_driver) : true,
-        ...Object.fromEntries(people.map((name) => [name, trip?.[name] ?? ''])),
+        ask_driver: trip || day ? Boolean((trip || day).ask_driver) : true,
+        ...Object.fromEntries(people.map((name) => [name, (trip || day)?.[name] ?? ''])),
         ...(request && { client: request.client ?? NEW_CLIENT }),
         ...Object.fromEntries(Object.entries(fill).filter(([, value]) => value)),
     });
-    const [towns, setTowns] = useState(() => (request ? { // a town may have left the list since
-        pickup_town: request.pickup.id ? request.pickup : null, drop_off_town: request.drop_off.id ? request.drop_off : null,
+    const [towns, setTowns] = useState(() => (request || day ? { // a town may have left the list since
+        pickup_town: (request || day).pickup.id ? (request || day).pickup : null, drop_off_town: (request || day).drop_off.id ? (request || day).drop_off : null,
     } : {})); // only towns chosen now: { pickup_town: { id, name } }
     const [cargo, setCargo] = useState(() => (request
-        ? [{ description: request.cargo, quantity: request.quantity, weight_kg: request.weight_kg, notes: request.notes }] : trip?.cargo || []).map(withKey));
+        ? [{ description: request.cargo, quantity: request.quantity, weight_kg: request.weight_kg, notes: request.notes }] : (trip || day)?.cargo || []).map(withKey));
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
     const [isSaving, setIsSaving] = useState(false);
@@ -126,14 +127,14 @@ function TripForm({ trip, request, fill, choices, units, onLogout }) {
 
         setIsSaving(true);
         try {
-            const response = await (request ? acceptRequest(request.id, details) : trip ? saveRecord('trips', trip.id, details) : addRecord('trips', details));
+            const response = await (request ? acceptRequest(request.id, details) : day ? planRegularDay(day.regular, day.day, details) : trip ? saveRecord('trips', trip.id, details) : addRecord('trips', details));
             navigate(`/trips/${response.data.id}`);
         } catch (error) {
             setIsSaving(false);
             if (error.response?.status === 401) onLogout();
             else if (error.response?.status === 400) {
                 setErrors(error.response.data);
-                setMessage('Please check the details above.');
+                setMessage(error.response.data.detail || 'Please check the details above.'); // detail: someone else was first
             } else setMessage(error.response?.data?.detail || 'We could not save this trip. Please try again.');
         }
     };
@@ -177,7 +178,7 @@ function TripForm({ trip, request, fill, choices, units, onLogout }) {
             <section className="trip-section">
                 <h2>TRUCK AND PEOPLE</h2>
                 <LoadMatcher
-                    load={load} startNow={Boolean(request) && !fill.driver} chosen={{ driver: Number(form.driver), vehicle: Number(form.vehicle) }} onLogout={onLogout}
+                    load={load} startNow={Boolean(request || day) && !fill.driver} chosen={{ driver: Number(form.driver), vehicle: Number(form.vehicle) }} onLogout={onLogout}
                     onChoose={({ driver, truck, arrival }) => setForm((old) => ({
                         ...old, driver: driver.id, vehicle: truck.id, co_driver: Number(old.co_driver) === driver.id ? '' : old.co_driver,
                         drop_off_time: old.drop_off_time || toBox(arrival),
@@ -214,14 +215,15 @@ function TripFormPage({ onLogout }) {
     const { tripId } = useParams();
     const [asked] = useSearchParams(); // /trips/new?request=7
     const requestId = asked.get('request');
+    const [regularId, regularDay] = [asked.get('regular'), asked.get('day')];
     const fill = { driver: asked.get('driver'), vehicle: asked.get('truck'), pickup_time: fromLink(asked.get('at')), drop_off_time: fromLink(asked.get('to')) };
     const [loaded, setLoaded] = useState(null); // { trip, request, choices, units }
     const [message, setMessage] = useState('Loading...');
 
     useEffect(() => {
         const kinds = ['vehicles', 'clients', 'drivers'];
-        Promise.all([tripId ? getOfficeTrip(tripId) : null, !tripId && requestId ? getLoadRequest(requestId) : null, getUnits(), ...kinds.map(getRecords)])
-            .then(([trip, request, units, vehicles, clients, drivers]) => {
+        Promise.all([tripId ? getOfficeTrip(tripId) : null, !tripId && requestId ? getLoadRequest(requestId) : null, !tripId && regularId && regularDay ? getRegularDay(regularId, regularDay) : null, getUnits(), ...kinds.map(getRecords)])
+            .then(([trip, request, day, units, vehicles, clients, drivers]) => {
                 if (request && request.data.status !== 'open') {
                     setMessage('Someone has already answered this request.');
                     return;
@@ -229,6 +231,7 @@ function TripFormPage({ onLogout }) {
                 setLoaded({
                     trip: trip && trip.data,
                     request: request && request.data,
+                    day: day && { ...day.data, regular: regularId },
                     units: units.data,
                     choices: { vehicles: vehicles.data, clients: clients.data, drivers: drivers.data.drivers },
                 });
@@ -236,10 +239,11 @@ function TripFormPage({ onLogout }) {
             })
             .catch((error) => {
                 if (error.response?.status === 401) onLogout();
-                else if (error.response?.status === 404) setMessage(requestId ? 'We could not find this request.' : 'We could not find this trip.');
+                else if (error.response?.status === 404) setMessage(requestId ? 'We could not find this request.' : regularId ? 'This day is not coming up any more.' : 'We could not find this trip.');
+                else if (regularId && error.response?.data?.detail) setMessage(error.response.data.detail); // already planned
                 else setMessage('We could not load this page. Please refresh it to try again.');
             });
-    }, [tripId, requestId, onLogout]);
+    }, [tripId, requestId, regularId, regularDay, onLogout]);
 
     return (
         <div className="trips-page">
@@ -247,6 +251,7 @@ function TripFormPage({ onLogout }) {
             <h1 className="info-title">{tripId ? `EDIT TRIP ${tripId}` : 'CREATE A TRIP'}</h1>
             <p role="status">{message}</p>
             {loaded?.request && <p>From the request of {loaded.request.company_name}. Choose a driver and check the times. Saving it accepts the request.</p>}
+            {loaded?.day && <p>One day of a regular trip. What you change here counts for this day only.</p>}
             {loaded && fill.driver && <p>The driver, truck and times for the return load are filled in. Nothing is saved until you press Save.</p>}
             {loaded && <TripForm {...loaded} fill={fill} onLogout={onLogout} />}
         </div>
