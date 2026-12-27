@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+import zipfile
 from datetime import date, datetime, time as clock_time, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -36,12 +37,13 @@ from .eta import expect
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
     RestChoice, SosAlert, StopRating, TripOffer,
-    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, Invite, Invoice, LoadRequest, Membership,
+    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, LoadRequest, Membership,
     Notification, RegularTrip, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
 )
 from . import traffic
 from .pumps import Looker, mark_checked
+from . import pump_prices
 from .regular import repeated, times_on
 from .roads import FERRY, Network, find_road, network
 from .serializers import ExpiryField
@@ -3430,6 +3432,221 @@ class MatcherCase(LoggedInTestCase):
         return next(one['why'] for one in found['left_out'] if one['name'].startswith(name))
 
 
+class FuelPriceTests(MatcherCase):
+    """Official prices: reading them, using them in estimates and fuel checks, and warning when they go up."""
+    EU_LINK = '/document/download/1_en?filename=Weekly%20Oil%20Bulletin%20Weekly%20prices%20with%20Taxes%20-%202026.xlsx'
+
+    def setUp(self):
+        super().setUp()
+        pump_prices.country_at.cache_clear()
+        self.today, self.company = timezone.localdate(), self.asha.company
+        self.company.country = self.kenya
+        self.company.save()
+        self.boss = make_member('boss')
+        self.log_in(self.boss)
+
+    def price(self, price, days_ago=5, country='KE', currency='KES', town='Nairobi', at=(36.82, -1.29)):
+        return FuelPrice.objects.create(
+            country=country, town=town, location=Point(*at) if town else None, starts_on=self.today - timedelta(days=days_ago), price=price, currency=currency,
+            fetched_at=timezone.now())
+
+    def ask(self, **fields):
+        return LoadRequest.objects.create(**{
+            'company': self.company, 'company_name': 'Tea', 'pickup_town': self.towns['Nairobi'], 'pickup_name': 'Nairobi', 'drop_off_town': self.towns['Voi'],
+            'drop_off_name': 'Voi', 'pickup_date': self.today + timedelta(days=5), 'cargo': 'Tea', **fields})
+
+    # --- Reading the sources ---
+
+    def read(self, source, **pages):
+        def answer(url):
+            return next(body for part, body in pages.items() if part in url)
+        with patch('myapp.pump_prices.read', side_effect=answer):
+            return source()
+
+    def epra(self, count=1, diesel='224.76'):
+        day = f'{self.today:%d-%m-%Y}'
+        cell = '<td headers="x" class="views-field views-field-field-{}">{}   </td>'.format
+        row = lambda town: f"<tr>{cell('from', day)}{cell('to', day)}{cell('pump-town', town)}{cell('super-pms', '1')}{cell('diesel-ago', diesel)}</tr>"
+        return ''.join(row(town) for town in ['Nairobi', *(f'Town {number}' for number in range(count - 1))]).encode()
+
+    def test_kenya(self):
+        one, = self.read(pump_prices.kenya, epra=self.epra())
+        self.assertEqual((one.country, one.town, one.price, one.starts_on, one.lat_lng), ('KE', 'Nairobi', Decimal('224.76'), self.today, (-1.29, 36.82)))
+        self.assertEqual(self.read(pump_prices.kenya, epra=self.epra(diesel='-')), [])
+
+    def test_a_name_for_two_places_gets_no_place(self):
+        make_town(self.kenya, 'Mbale', 0.08, 34.72, population=0)
+        City.objects.create(name='Mbale', name_std='Mbale', slug='mbale-2', country=self.kenya, location=Point(38.4, -3.38), population=0, kind='PPL', timezone='UTC')
+        self.assertEqual(set(pump_prices.town_places({'Mbale', 'Voi', 'Nowhere'})), {'Voi'})
+
+    def test_the_european_file(self):
+        def book(diesel='Gas oil automobile Automotive gas oil'):
+            texts = ['in EUR', diesel, '1000 l', '2026-12-21', 'Netherlands', 'Sweden']
+            space = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+            cells = [('A1', 0), ('C1', 1), ('A2', 3), ('C2', 2), ('A3', 4), ('A4', 5)]
+            sheet = ''.join(f'<c r="{place}" t="s"><v>{index}</v></c>' for place, index in cells) + '<c r="C3"><v>2049.03</v></c><c r="C4"><v>2000</v></c>'
+            file = io.BytesIO()
+            with zipfile.ZipFile(file, 'w') as made:
+                made.writestr('xl/sharedStrings.xml', f"<sst {space}>{''.join(f'<si><t>{text}</t></si>' for text in texts)}</sst>")
+                made.writestr('xl/worksheets/sheet1.xml', f'<worksheet {space}><sheetData><row>{sheet}</row></sheetData></worksheet>')
+            return file.getvalue()
+
+        pages = {'weekly-oil-bulletin_en': f'<a href="{self.EU_LINK}">'.encode(), 'filename': book(), 'eurofxref': b"<Cube currency='SEK' rate='11.5'/>"}
+        found = {one.country: (one.price, one.currency) for one in self.read(pump_prices.european_union, **pages)}
+        self.assertEqual(found, {'NL': (Decimal('2.04903'), 'EUR'), 'SE': (Decimal('23'), 'SEK')})
+        self.assertEqual({one.country for one in self.read(pump_prices.european_union, **{**pages, 'eurofxref': b''})}, {'NL'})
+        for change in ({'filename': book('LPG')}, {'weekly-oil-bulletin_en': b''}):
+            with self.assertRaises(pump_prices.Unreadable):
+                self.read(pump_prices.european_union, **{**pages, **change})
+
+    def test_the_british_file(self):
+        lines = 'Date,ULSP Pump price in pence/litre,ULSD (diesel) Pump price in pence/litre\n21/12/2026,148.3,181.7\n28/12/2026,,\n'
+        one, = self.read(pump_prices.united_kingdom, **{'weekly-road': b'"https://assets.publishing.service.gov.uk/media/1/a.csv"', 'media': lines.encode('utf-8-sig')})
+        self.assertEqual((one.price, one.currency, one.starts_on), (Decimal('1.817'), 'GBP', date(2026, 12, 21)))
+
+    def test_a_broken_source_keeps_the_last_prices(self):
+        source = pump_prices.SOURCES[0]
+        with patch('myapp.pump_prices.read', return_value=self.epra(120)):
+            self.assertEqual(pump_prices.update(source), 120)
+            pump_prices.update(source)
+        self.assertEqual(FuelPrice.objects.count(), 120)
+        for answer in ({'return_value': b'We moved'}, {'side_effect': OSError('down')}):
+            with patch('myapp.pump_prices.read', **answer), self.assertLogs('myapp.pump_prices', 'WARNING'):
+                self.assertEqual(set(pump_prices.update_all().values()), {None})
+        self.assertEqual(FuelPrice.objects.count(), 120)
+
+    def test_the_sources_are_only_asked_once_a_day(self):
+        cache.clear()
+        with patch('myapp.pump_prices.Thread') as thread:
+            pump_prices.update_soon()
+            self.assertFalse(thread.called)  # never in tests
+            with self.settings(READ_FUEL_PRICES=True):
+                pump_prices.update_soon()
+                pump_prices.update_soon()
+                self.assertEqual(thread.call_count, 1)
+                cache.clear()
+                for country in ('KE', 'NL', 'GB'):
+                    self.price(1, country=country, town='')
+                pump_prices.update_soon()
+                self.assertEqual(thread.call_count, 1)
+        cache.clear()
+
+    # --- Which price counts ---
+
+    def test_the_right_price_for_a_place_and_a_day(self):
+        self.price(220, 40)
+        new, coast = self.price(230, 5), self.price(221, 5, town='Mombasa', at=self.mombasa)
+        official = pump_prices.Official(self.today - timedelta(days=30))
+        look = lambda place, days=0, code='KE': official.on(code, Point(*place), self.today - timedelta(days=days))
+        self.assertEqual((look(self.nairobi), look(self.mombasa), look(self.nairobi, 10).price), (new, coast, 220))
+        for nothing in (look((41, 3)), look(self.nairobi, 50), look(self.nairobi, code='US')):
+            self.assertIsNone(nothing)
+
+    def test_prices_that_are_too_old_are_not_used(self):
+        self.price(220, 61)
+        self.assertIsNone(pump_prices.Official(self.today).on('KE', Point(*self.nairobi), self.today))
+
+    # --- In estimates ---
+
+    def test_an_estimate_uses_the_official_price(self):
+        self.price(230)
+        make_country('US', 'USA', 'USD')
+        url = f'/api/office/requests/{self.ask().id}/estimate/'
+        figure = self.client.get(url).data['figures']['fuel_price']
+        self.assertEqual((figure['value'], figure['source']), ('230', 'official'))
+        self.assertIn('EPRA, the most allowed in Nairobi', figure['note'])
+        self.assertEqual(self.client.get(url + '?currency=USD').data['figures']['fuel_price']['source'], 'none')  # never converted
+        FillUp.objects.create(vehicle=self.near, litres=10, odometer_km=1, cost=2100, currency='KES')
+        self.assertIn('You paid 210 on your last fill-up', self.client.get(url).data['figures']['fuel_price']['note'])
+        self.client.put('/api/office/usual-costs/', {'currency': 'KES', 'fuel_price': '190'}, format='json')
+        figure = self.client.get(url).data['figures']['fuel_price']
+        self.assertEqual((figure['value'], figure['source'], figure['note'][:19]), ('190', 'yours', 'Official price: 230'))
+
+    def test_without_an_official_price_the_last_fill_ups_count(self):
+        for number in range(8):  # it was 100 and then became dearer
+            FillUp.objects.create(
+                vehicle=self.near, litres=10, odometer_km=number, cost=1000 if number < 3 else 2000, currency='KES', filled_at=self.now - timedelta(days=30 - number))
+        figure = self.client.get(f'/api/office/requests/{self.ask().id}/estimate/').data['figures']['fuel_price']
+        self.assertEqual((figure['value'], figure['note']), ('200', 'your last 5 fill-ups'))
+
+    # --- The warning ---
+
+    def warnings(self):
+        return [one for one in self.client.get('/api/agent/').data['suggestions'] if 'dearer' in one['title']]
+
+    def priced(self, days_ago=20, **fields):
+        return self.ask(price=90000, price_currency='KES', estimate={
+            'units': 'litres per 100 km', 'priced_on': str(self.today - timedelta(days=days_ago)), 'distance': '500', 'empty_percent': '100', 'consumption': '30'}, **fields)
+
+    def test_the_agent_warns_when_fuel_went_up_since_a_price(self):
+        self.price(200, 30)
+        new = self.price(208)
+        one = self.priced()
+        self.assertEqual(self.warnings(), [])  # 4% is not worth a warning
+        new.price = 220
+        new.save()
+        line, = self.warnings()
+        self.assertEqual(line['title'], 'Fuel is 10% dearer since you priced this: Nairobi to Voi')
+        self.assertIn('This job now costs about KES 6,000.00 more in fuel.', line['reason'])  # 1,000 km at 30 litres for 100 km
+        self.log_in(make_member('desk', 'dispatcher'))
+        self.assertEqual(self.warnings(), [])
+        self.log_in(self.boss)
+        one.estimate['priced_on'] = str(self.today)
+        one.save()
+        self.assertEqual(self.warnings(), [])
+
+    def test_saving_a_price_remembers_the_day(self):
+        one = self.ask()
+        self.client.put(f'/api/office/requests/{one.id}/estimate/', {'currency': 'KES', 'distance': '480', 'price': '95000'}, format='json')
+        one.refresh_from_db()
+        self.assertEqual(one.estimate['priced_on'], str(self.today))
+
+    def test_planned_trips_are_watched_until_they_leave_or_get_another_price(self):
+        self.price(200, 30)
+        self.price(220)
+        trip = self.trip(self.asha, self.near, 48, 80, self.nairobi, self.voi, price=90000, price_currency='KES')
+        self.priced(status='accepted', trip=trip)
+        self.assertEqual(self.warnings()[0]['link'], f'/trips/{trip.id}')
+        for change in ({'price': 95000}, {'price': 90000, 'status': 'in_progress'}):
+            Trips.objects.filter(id=trip.id).update(**change)
+            self.assertEqual(self.warnings(), [])
+
+    def test_regular_trips_are_watched_too(self):
+        self.price(200, 30)
+        self.price(220)
+        saved = self.client.post('/api/office/regular/', {
+            'pickup_town': self.towns['Nairobi'].id, 'drop_off_town': self.towns['Voi'].id, 'weekdays': [0], 'starts_on': str(self.today), 'pickup_clock': '08:00',
+            'drop_off_clock': '20:00', 'drop_off_days': 1, 'price': 50000, 'price_currency': 'KES'}, format='json').data
+        regular = RegularTrip.objects.get()
+        self.assertEqual((regular.priced_on, self.warnings()), (self.today, []))
+        RegularTrip.objects.update(priced_on=self.today - timedelta(days=20))
+        line, = self.warnings()
+        self.assertNotIn('more in fuel', line['reason'])  # nobody knows what the trucks burn yet
+        self.client.patch(f"/api/office/regular/{saved['id']}/", {'price': '50000.00', 'price_currency': 'KES'}, format='json')
+        self.assertEqual(len(self.warnings()), 1)  # the same price is not a new one
+        self.client.patch(f"/api/office/regular/{saved['id']}/", {'price': 55000}, format='json')
+        self.assertEqual(self.warnings(), [])
+
+    # --- Receipts ---
+
+    def test_a_fill_up_is_compared_with_the_official_price(self):
+        self.price(200, 30)
+        self.price(220, 5)
+
+        def check(price, days_ago=1, currency='KES', at=self.nairobi):
+            one = FillUp.objects.create(
+                vehicle=self.near, litres=Decimal(100), odometer_km=1, cost=Decimal(price * 100), currency=currency, location=Point(*at), filled_at=self.now - timedelta(days=days_ago))
+            return next((line for line in Looker(self.company, [one]).look(one) if line['about'] == 'price'), {'level': None, 'text': ''})
+
+        self.assertEqual([check(price)['level'] for price in (220, 229, 235, 170)], ['ok', 'ok', 'check', 'check'])
+        self.assertIn('7% above the highest price allowed in Nairobi', check(235)['text'])
+        self.assertEqual(check(235, 10)['level'], 'check')
+        self.assertIn('18% above', check(236, 10)['text'])  # by the price of that day
+        make_town(make_country('NL', 'Netherlands', 'EUR'), 'Rotterdam', 51.92, 4.48)
+        self.price(2, country='NL', currency='EUR', town='')
+        self.assertEqual([check(price, currency='EUR', at=(4.5, 51.9))['level'] for price in (Decimal('2.3'), Decimal('2.5'))], ['ok', 'check'])
+
+
 class RegularTests(MatcherCase):
     url = '/api/office/regular/'
 
@@ -3845,7 +4062,7 @@ class CompareTests(LoggedInTestCase):
         self.assertEqual(self.agent(), [])
         self.log_in(self.boss)
         response = self.client.post(f"/api/agent/{line['id']}/", {'decision': 'approve', 'version': line['version']}, format='json')
-        self.assertIn('follows your records now', response.data['result'])
+        self.assertIn('not fixed any more', response.data['result'])
         self.company.refresh_from_db()
         self.assertEqual(self.company.usual_costs, {'currency': 'KES', 'units': 'litres per 100 km', 'day_rate': '9000'})
         self.assertEqual(self.agent(), [])

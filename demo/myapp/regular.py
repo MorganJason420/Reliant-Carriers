@@ -224,6 +224,8 @@ class RegularTripSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'ends_on': 'The last day must be after the first.'})
         if whole.price is not None and not whole.price_currency or whole.price is None and whole.price_currency:
             raise serializers.ValidationError({'price_currency': 'A price needs both an amount and a currency.'})
+        if 'price' in data and (not old or (old.price, old.price_currency) != (whole.price, whole.price_currency)):
+            data['priced_on'] = timezone.localdate() if whole.price is not None else None
         pickup, drop_off = times_on(whole, whole.starts_on)
         if drop_off.astimezone(ZoneInfo('UTC')) <= pickup.astimezone(ZoneInfo('UTC')):
             raise serializers.ValidationError({'drop_off_clock': 'The drop-off must be after the pickup.'})

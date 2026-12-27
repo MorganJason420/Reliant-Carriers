@@ -848,6 +848,25 @@ class LoadRequest(models.Model):
         return f"{self.company_name}: {self.pickup_name} to {self.drop_off_name}"
 
 
+class FuelPrice(models.Model):
+    """An official price for a litre of diesel, with VAT. The same for every company (see pump_prices.py)."""
+    country = models.CharField(max_length=2)
+    town = models.CharField(max_length=100, blank=True, help_text="Only where each town has its own price")
+    location = models.PointField(srid=4326, null=True, blank=True)
+    starts_on = models.DateField()
+    price = models.DecimalField(max_digits=12, decimal_places=4)
+    currency = models.CharField(max_length=3)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['country', 'town', 'starts_on'], name='one_price_a_day'),
+        ]
+
+    def __str__(self):
+        return f"{self.town or self.country} from {self.starts_on}: {self.currency} {self.price}"
+
+
 class RegularTrip(models.Model):
     """The same trip on the same weekdays. The agent prepares each one and a person decides (see regular.py)."""
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='regular_trips')
@@ -878,6 +897,7 @@ class RegularTrip(models.Model):
     # For each trip, without tax, and copied onto it. Only owners see it.
     price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
     price_currency = models.CharField(max_length=3, blank=True)
+    priced_on = models.DateField(null=True, blank=True, editable=False, help_text="To tell when fuel has gone up since")
     prepare_days = models.PositiveSmallIntegerField(default=5, validators=[MinValueValidator(1), MaxValueValidator(14)])
     ask_driver = models.BooleanField(default=True)
     is_paused = models.BooleanField(default=False)

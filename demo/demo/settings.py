@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 from pathlib import Path
 import os
+import sys
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -226,3 +227,6 @@ LEAFLET_CONFIG = {
     'SCALE': 'both',
     'ATTRIBUTION_PREFIX': 'Inspired by life in GIS.Reliant Carriers'
 }
+
+# Official fuel prices are read from the internet once a day (see pump_prices.py), but never by the tests
+READ_FUEL_PRICES = 'test' not in sys.argv

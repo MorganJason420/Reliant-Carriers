@@ -18,6 +18,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 from typing import Callable
 from zoneinfo import ZoneInfo
 
@@ -41,13 +42,15 @@ from .asking import offer_to
 from .eta import expect, late_by
 from .fuel import METRIC, units_for
 from .maps import in_unit
+from .roads import find_road
 from .matcher import find_matches, load_of
-from .models import Company, FillUp, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
+from .models import Company, FillUp, LoadRequest, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
-from .prices import units_of
+from .prices import litres_for, units_of, usual_figures
+from .pump_prices import Official, SOURCE_OF, day_of, update_soon
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
 from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
 from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, repeated, skip, to_prepare
@@ -63,6 +66,7 @@ PLAN_AHEAD = timedelta(days=14)
 RETURN_SOON = timedelta(days=5)
 FUEL_BACK, RECEIPT_WEEK, RECEIPT_WAITS = timedelta(days=14), timedelta(days=7), timedelta(hours=12)
 LONG_EMPTY = 100_000  # metres. Shorter ones are only on the return loads page.
+DEARER = 0.05  # fuel, since a job was priced
 FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
 Action, Status = Suggestion.Action, Suggestion.Status
 
@@ -614,6 +618,53 @@ def bill(trip, last, now):
     })
 
 
+def dearer_fuel(company, now):
+    """Jobs that were priced before the official fuel price went up. The page can't undo a price, but the owner can still talk to the client."""
+    today, jobs = timezone.localdate(), []
+    asked = company.load_requests.exclude(price=None).select_related('pickup_town__country', 'trip')
+    for one in asked.filter(Q(status=LoadRequest.Status.OPEN) | Q(trip__status=Trips.Status.PLANNED, trip__pickup_time__gt=now)).order_by('pickup_date', 'id'):
+        trip, figures = one.trip, one.estimate
+        # A price that was changed on the trip was chosen later, on a day nobody saved
+        if figures.get('units') != units_of(company).consumption or trip and (trip.price, trip.price_currency) != (one.price, one.price_currency):
+            continue
+        litres = litres_for(company, figures.get('distance'), figures.get('empty_percent'), figures.get('consumption'))
+        link = f'/trips/{trip.id}' if trip else '/requests'
+        jobs.append((f"{'trip' if trip else 'request'}:{trip.id if trip else one.id}", one, one.pickup_town and one.pickup_town.location, figures.get('priced_on'), litres, link, trip))
+    for one in company.regular_trips.filter(is_paused=False).exclude(price=None).exclude(priced_on=None).exclude(ends_on__lt=today).select_related('pickup_town__country').order_by('id'):
+        jobs.append((f'regular:{one.id}', one, one.pickup_location, str(one.priced_on), None, f'/regular/{one.id}/edit', None))
+    days = [parse_date(job[3]) for job in jobs if job[3]]
+    if not days:
+        return
+    official = Official(min(days))
+    for key, one, point, priced_on, litres, link, trip in jobs:
+        old = priced_on and official.for_job(company, one.pickup_town, point, parse_date(priced_on))
+        new = old and official.for_job(company, one.pickup_town, point, today)
+        if not new or (new.country, new.currency) != (old.country, old.currency) or new.price < old.price * Decimal(1 + DEARER):
+            continue
+        change = float(new.price / old.price) - 1
+
+        def write(key=key, one=one, litres=litres, link=link, trip=trip, old=old, new=new, change=change):
+            kind = key.split(':')[0]
+            if kind == 'regular':
+                road = find_road(one.pickup_location, one.drop_off_location)
+                figures = usual_figures(company, one.price_currency, units_of(company), now)
+                litres = litres_for(company, road and in_unit(road['metres'], company)['value'], figures['empty_percent']['value'], figures['consumption']['value'])
+            reason = (
+                f'A litre was {cash(old.price, old.currency)} when you chose the price, and is {cash(new.price, new.currency)} since {day_of(new.starts_on)} '
+                f'({SOURCE_OF[new.country].name}). Your price is {cash(one.price, one.price_currency)}.')
+            if litres:
+                more = cash(litres * (new.price - old.price), new.currency)
+                reason += f" {'Each trip' if kind == 'regular' else 'This job'} now costs about {more} more in fuel."
+            reason += {
+                'request': ' Work out the price again before you accept it.',
+                'trip': ' Talk to the client about it before the truck leaves, or keep the price if the profit still works.',
+                'regular': ' Change the price for the next trips, or keep it if the profit still works.',
+            }[kind]
+            return suggest(f'Fuel is {change:.0%} dearer since you priced this: {one.pickup_name} to {one.drop_off_name}', reason, link=link)
+        # Asked again if they choose another price, or for every 5% it gets worse
+        yield Problem(f'dearer_fuel:{key}:{priced_on}:{int(change / DEARER)}', write, trip, owner_only=True)
+
+
 def old_prices(company, now):
     """Figures the owner typed for prices, when trip after trip shows something else."""
     for name, typed, better, off, trips in old_figures(company, now):
@@ -622,11 +673,12 @@ def old_prices(company, now):
         costs_more = (change > 0) != (name == 'consumption' and units_of(company) is not METRIC)
 
         def write(name=name, typed=typed, better=better, off=off, trips=trips, costs_more=costs_more):
+            follows = 'use the official price where there is one, and else your records' if name == 'fuel_price' and company.country and company.country.code in SOURCE_OF else 'follow your records, and keep following them'
             return suggest(
                 f"Your usual {LEARNED[name]} {'looks too low' if float(better) > float(typed) else 'looks too high'}",
                 f'You typed {typed}, but it was clearly different on {off} of the last {trips} trips. Your records say {better}. '
                 f"{'Prices worked out with it leave you less than you think.' if costs_more else 'Prices worked out with it may be higher than they need to be.'} "
-                'If you approve, new estimates follow your records, and keep following them. Saved prices do not change.',
+                f'If you approve, new estimates {follows}. Saved prices do not change.',
                 Action.FOLLOW, '/requests', figure={'name': name, 'from': typed, 'to': better})
         # Asked again if they type another figure, or for every 20% it gets worse
         yield Problem(f'figure:{name}:{typed}:{int(change * 5)}', write, owner_only=True)
@@ -692,6 +744,7 @@ def find(company, is_owner):
     if is_owner:  # money is for owners only
         yield from late_payments(company)
         yield from finished_trips(company, now)
+        yield from dearer_fuel(company, now)
         yield from old_prices(company, now)
     yield from papers(company)
 
@@ -753,6 +806,7 @@ def show(suggestion):
 @permission_classes([IsOffice])
 def api_agent(request):
     if request.query_params.get('show') != 'history':
+        update_soon()
         lines, total = refresh(request.user)
         return Response({'suggestions': [show(line) for line in lines], 'total': total})
     try:
@@ -799,7 +853,7 @@ def carry_out(suggestion, details, user):
     if suggestion.action == Action.FOLLOW:
         wanted = offer['figure']
         follow_records(Company.objects.get(id=suggestion.company_id), wanted['name'])  # locked by api_agent_decision
-        return f"The usual {LEARNED[wanted['name']]} follows your records now, which say {wanted['to']}. You had typed {wanted['from']}.", None
+        return f"The usual {LEARNED[wanted['name']]} is not fixed any more. You had typed {wanted['from']}, and your records say {wanted['to']}.", None
     if suggestion.action == Action.INVOICE:
         wanted = offer['invoice']
         invoice, problem = create_invoice(trip, wanted['due_on'], wanted['tax_percent'], wanted['notes'], include_waiting=True)

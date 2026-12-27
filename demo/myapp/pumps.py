@@ -26,6 +26,7 @@ from rest_framework.response import Response
 from .fuel import units_for
 from .models import DutyChange, FillUp, FuelReceipt
 from .office import company_of, person_name
+from .pump_prices import Official, SOURCE_OF, day_of, is_most
 from .permissions import InCompany, IsOffice
 from .roads import metres
 from .serializers import WithLocationSerializer
@@ -40,6 +41,7 @@ FASTEST_PUMP = 130  # litres in a minute, for the big pumps made for trucks
 LONGEST_STOP, LOG_LASTS = timedelta(hours=12), timedelta(hours=14)
 PRICES = timedelta(days=90)
 ODD_PRICE, ODD_USE, FAR_TOO_LITTLE = 0.2, 0.35, 0.5
+ABOVE_MOST = 0.05  # over the highest price allowed. A little, because the nearest town may have another price.
 ENOUGH_PRICES, ENOUGH_KM, ENOUGH_TANKS = 3, 100, 3
 LISTED, PER_PAGE = timedelta(days=60), 30
 
@@ -82,6 +84,7 @@ class Looker:
         self.prices, self.trucks, self.duty, self.good_places = defaultdict(list), defaultdict(list), defaultdict(list), []
         if not ids:
             return
+        self.official = Official(timezone.localdate(min(one.filled_at for one in fill_ups)))
         first, last = min(one.filled_at for one in fill_ups), max(one.filled_at for one in fill_ups)
         for receipt in FuelReceipt.objects.filter(fill_up__in=ids).defer('photo').order_by('id'):
             self.receipts[receipt.fill_up_id].append(receipt)
@@ -159,6 +162,14 @@ class Looker:
         return 'stay', 'ok', f'{words}.'
 
     def price(self, one):
+        official = one.location and one.cost and self.official.paid_at(one.currency, one.location, timezone.localdate(one.filled_at))
+        if official:
+            change = float(one.cost / one.litres / official.price) - 1
+            kind = 'the highest price allowed' if is_most(official) else 'the official average'
+            words = f"{kind}{f' in {official.town}' if official.town else ''} (from {day_of(official.starts_on)}, {SOURCE_OF[official.country].name})"
+            if change > (ABOVE_MOST if is_most(official) else ODD_PRICE) or change < -ODD_PRICE:
+                return 'price', 'check', f"The price is {abs(change):.0%} {'above' if change > 0 else 'below'} {words}. Compare it with the receipt."
+            return 'price', 'ok', f'The price fits {words}.'
         others = [price for other, price in self.prices.get(one.currency, []) if other != one.id]
         if len(others) < ENOUGH_PRICES or not one.cost:
             return None

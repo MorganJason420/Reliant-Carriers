@@ -24,6 +24,7 @@ from .models import Company, Expense, FillUp, LoadRequest, Trips
 from .money import CENT, CurrencyField, currency_list
 from .office import company_of
 from .permissions import IsOwner
+from .pump_prices import Official, describe, update_soon
 from .portal import ALREADY, Status, requests_of
 from .rest import speed_in
 from .roads import find_road
@@ -31,6 +32,7 @@ from .sites import site_for
 from .views import refuse
 
 NEAR = 0.6  # degrees, about 65 km: close enough to be the same route
+LAST_FILLS = 5  # an average of months would hide that fuel became dearer
 FUEL_PRICE_DAYS, FUEL_USE_DAYS, YEAR = timedelta(days=90), timedelta(days=180), timedelta(days=365)
 ENOUGH_KM = 300  # driven between full tanks, before fuel use means anything
 ENOUGH_TRIPS = 3  # before the costs of past trips say anything about the next
@@ -97,11 +99,11 @@ def from_records(company, currency, units, now):
     if used:
         found['consumption'] = number(used), f'{round(km / units.km):,} {units.distance} between full tanks'
 
-    fills = FillUp.objects.filter(vehicle__company=company, currency=currency, cost__gt=0, filled_at__gt=now - FUEL_PRICE_DAYS)
+    fills = FillUp.objects.filter(vehicle__company=company, currency=currency, cost__gt=0, filled_at__gt=now - FUEL_PRICE_DAYS).order_by('-filled_at', '-id')[:LAST_FILLS]
     paid = [(one.cost, one.litres) for one in fills]
     if paid:
         a_litre = sum(cost for cost, _ in paid) / sum(litres for _, litres in paid)
-        found['fuel_price'] = number(a_litre * units.litres, '0.001'), f"{len(paid)} fill-up{'s'[:len(paid) != 1]} in 90 days"
+        found['fuel_price'] = number(a_litre * units.litres, '0.001'), 'your last fill-up' if len(paid) == 1 else f'your last {len(paid)} fill-ups'
 
     # Trips where nobody wrote down any cost would make the road look free
     trips = company.trips.filter(status=Trips.Status.COMPLETED, estimated_distance_miles__gt=0, drop_off_time__gt=now - YEAR)
@@ -120,8 +122,8 @@ def from_records(company, currency, units, now):
     return found
 
 
-def usual_figures(company, currency, units, now):
-    """{name: {value, source, note}}. source is yours, records, start (only a place to begin) or none."""
+def usual_figures(company, currency, units, now, official=None):
+    """{name: {value, source, note}}. source is yours, official (a FuelPrice in this currency), records, start (only a place to begin) or none."""
     saved, records = company.usual_costs, from_records(company, currency, units, now)
     fits = {
         name: saved.get('units') == units.consumption and (name not in MONEY or saved.get('currency') == currency)
@@ -132,7 +134,11 @@ def usual_figures(company, currency, units, now):
     figures = {}
     for name in USUAL:
         if fits[name] and saved.get(name) is not None:
-            figures[name] = {'value': saved[name], 'source': 'yours', 'note': ''}
+            now_costs = f'Official price: {number(official.price * units.litres)} ({describe(official)})' if name == 'fuel_price' and official else ''
+            figures[name] = {'value': saved[name], 'source': 'yours', 'note': now_costs}
+        elif name == 'fuel_price' and official:
+            paid = f". You paid {records[name][0]} on {records[name][1]}" if name in records else ''
+            figures[name] = {'value': number(official.price * units.litres, '0.001'), 'source': 'official', 'note': describe(official) + paid}
         elif name in records:
             figures[name] = {'value': records[name][0], 'source': 'records', 'note': records[name][1]}
         else:
@@ -166,6 +172,15 @@ def paid_before(company, one):
     } for trip in trips]
 
 
+def litres_for(company, distance, empty_percent, used):
+    """Litres for a job, from figures in the company's own units. The same sum as in estimate.js, or None if something is unknown."""
+    if not distance or not used or Decimal(used) <= 0:
+        return None
+    units = units_of(company)
+    total, gallon = Decimal(distance) * (1 + Decimal(empty_percent or 0) / 100), volume_per_gallon(units)
+    return total / Decimal(used) * gallon * units.litres if gallon else total * Decimal(used) / 100
+
+
 def show_estimate(one, currency=None):
     company, now, units = one.company, timezone.now(), units_of(one.company)
     saved = one.estimate if one.price is not None and one.estimate.get('units') == units.consumption else None
@@ -173,11 +188,13 @@ def show_estimate(one, currency=None):
     currency = currency or (one.price_currency if saved else company.usual_costs.get('currency') or home) or 'USD'
     road = one.pickup_town and one.drop_off_town and find_road(one.pickup_town.location, one.drop_off_town.location)
     client = company.clients.filter(email__iexact=one.email).first() if one.email else None
+    today = timezone.localdate()
+    official = Official(today).for_job(company, one.pickup_town, one.pickup_town and one.pickup_town.location, today, currency)
     return Response({
         'units': page_units(units), **working_day(company, units),
         'currency': currency, 'currencies': currency_list(),
         'distance': in_unit(road['metres'], company)['value'] if road else None, 'has_ferry': bool(road and road['has_ferry']),
-        'figures': {**usual_figures(company, currency, units, now), 'stop_hours': time_at_stops(one, company, client and client.id, now)},
+        'figures': {**usual_figures(company, currency, units, now, official), 'stop_hours': time_at_stops(one, company, client and client.id, now)},
         'has_usual': any(name in company.usual_costs for name in USUAL),
         'saved': {**saved, 'price': one.price} if saved and one.price_currency == currency else None,
         'before': paid_before(company, one),
@@ -221,6 +238,7 @@ def api_estimate(request, request_id):
     """A saved price goes onto the trip once the request is accepted (see portal.py). The client is never told by the app."""
     one = get_object_or_404(requests_of(request).select_related('company__country', 'pickup_town', 'drop_off_town'), id=request_id)
     if request.method == 'GET':
+        update_soon()
         currency = request.query_params.get('currency')
         return show_estimate(one, currency if currency in currency_list() else None)
     data = None
@@ -235,7 +253,7 @@ def api_estimate(request, request_id):
         one.price, one.price_currency, one.estimate = None, '', {}
         if data:
             one.price, one.price_currency = data['price'], data['currency']
-            one.estimate = {'units': units_of(one.company).consumption, **as_text(data, (*USUAL, 'distance', 'stop_hours', 'days', 'extra'))}
+            one.estimate = {'units': units_of(one.company).consumption, 'priced_on': str(timezone.localdate()), **as_text(data, (*USUAL, 'distance', 'stop_hours', 'days', 'extra'))}
         one.save(update_fields=['price', 'price_currency', 'estimate'])
     return show_estimate(one)
 

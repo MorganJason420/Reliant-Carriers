@@ -26,7 +26,7 @@ SAMPLES = {
         'trucks': ['DEMO 01A', 'DEMO 02B', 'DEMO 03C', 'DEMO 04D', 'DEMO 05E'],
         'clients': ['Highland Tea Exports', 'Coast Cement Supplies', 'Lakeside Grain Millers'],
         'cargo': ['Tea chests', 'Bags of cement', 'Bags of maize'],
-        'currency': 'KES', 'litre': Decimal('185'), 'km': 130, 'wait': 2500, 'fee': 1500, 'day': 9000,
+        'currency': 'KES', 'litre': Decimal('222'), 'km': 130, 'wait': 2500, 'fee': 1500, 'day': 9000,
     },
     'US': {
         'company': 'Lone Star Freight (demo)',
@@ -50,7 +50,7 @@ SAMPLES = {
         'trucks': ['DEMO-1-NL', 'DEMO-2-NL', 'DEMO-3-NL', 'DEMO-4-NL', 'DEMO-5-NL'],
         'clients': ['Noordzee Flowers', 'Rhine Machine Parts', 'Polder Dairy'],
         'cargo': ['Trolleys of flowers', 'Crates of machine parts', 'Pallets of cheese'],
-        'currency': 'EUR', 'litre': Decimal('1.62'), 'km': Decimal('1.6'), 'wait': 55, 'fee': 20, 'day': 320,
+        'currency': 'EUR', 'litre': Decimal('2.02'), 'km': Decimal('1.6'), 'wait': 55, 'fee': 20, 'day': 320,
     },
 }
 MODELS = [('Scania', 'R450'), ('Volvo', 'FH16'), ('Mercedes-Benz', 'Actros'), ('DAF', 'XF'), ('MAN', 'TGX')]
