@@ -2397,6 +2397,37 @@ describe('money', () => {
     expect(axios.get.mock.calls.some(([url]) => url.includes('/money/'))).toBe(false);
   });
 
+  const comparison = {
+    expected: { distance: '100', empty_percent: '100', consumption: '30', fuel_price: '100', road_rate: '10', truck_rate: '', day_rate: '1000', stop_hours: '2', days: '1', extra: '', profit_percent: '15' },
+    real: { consumption: '30.5', fuel_price: '125', road_rate: '8', extra: '0', repairs: '700' }, price: '10000.00', currency: 'KES', is_finished: true,
+    units: { distance: 'km', volume: 'litre', consumption: 'litres per 100 km', volume_per_gallon: null }, speed: 60, working_hours: 10,
+  };
+
+  test('an owner compares the estimate with the real cost', async () => {
+    answer({ '/expenses/': expenses, '/money/': tripMoney, '/trips/3/estimate/': comparison });
+    openAs('owner', '/trips/3');
+    // 60 litres x 100, 2,000 of tolls and a day: 9,000. Really 61 x 125, 1,600 and a day: 10,225.
+    expect(await screen.findByText(/It cost about KES\s1,225\.00 more than expected/)).toBeInTheDocument();
+    expect(screen.getByText(/you lost about KES\s225\.00\. You expected to keep KES\s1,000\.00/)).toBeInTheDocument();
+    const row = (name) => within(screen.getByRole('rowheader', { name }).closest('tr'));
+    expect(row(/Fuel price/).getByText('25% more')).toHaveClass('late');
+    expect(row(/Fuel use/).getByText('As expected')).toBeInTheDocument();
+    expect(row(/Road costs/).getByText('20% less')).toHaveClass('completed');
+    expect(row(/Loading/).getByText('A step was missed')).toBeInTheDocument();
+    expect(screen.getByText(/KES\s700\.00 of repairs/)).toBeInTheDocument();
+  });
+
+  test('the comparison waits for the delivery, and is only there after an estimate', async () => {
+    answer({ '/expenses/': expenses, '/money/': tripMoney, '/trips/3/estimate/': { ...comparison, real: {}, is_finished: false } });
+    openAs('owner', '/trips/3');
+    expect(await screen.findByText(/Once this trip is delivered, you can compare/)).toBeInTheDocument();
+    cleanup();
+    answer({ '/expenses/': expenses, '/money/': tripMoney, '/trips/3/estimate/': { expected: null } });
+    openAs('owner', '/trips/3');
+    expect(await screen.findByText(/^KES\s29,500\.00$/)).toBeInTheDocument();
+    expect(screen.queryByText(/your estimate|against real cost/i)).toBeNull();
+  });
+
   test('removing an expense asks first', async () => {
     answer({ '/expenses/': expenses });
     openAs('dispatcher', '/trips/3');

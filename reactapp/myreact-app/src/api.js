@@ -82,6 +82,7 @@ export const checkInvite = (invite) => axios.post(`${API_URL}/api/invite/`, { in
 export const getTeam = () => axios.get(`${API_URL}/api/team/`, withToken());
 export const setAccess = (id, isActive) => axios.patch(`${API_URL}/api/team/${id}/`, { is_active: isActive }, withToken());
 export const getTripMoney = (id) => axios.get(trip(id, 'money/'), withToken());
+export const getComparison = (id) => axios.get(trip(id, 'estimate/'), withToken());
 export const setPrice = (id, price) => axios.patch(trip(id, 'money/'), price, withToken());
 export const makeInvoice = (id, details) => axios.post(trip(id, 'invoice/'), details, withToken());
 const share = (id) => `${API_URL}/api/office/trips/${encodeURIComponent(id)}/share/`;

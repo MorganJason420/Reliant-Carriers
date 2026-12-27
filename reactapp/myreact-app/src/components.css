@@ -2230,3 +2230,21 @@ a.bay:hover { background-color: var(--paper); }
 .price-answer .price-result.is-loss { background-color: var(--red); }
 @media (max-width: 900px) { .price-estimate { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .cost-bars i { transition: none; } }
+
+/* A trip's estimate beside its real cost */
+.estimate-check { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.estimate-check h3 { margin: 0 0 8px; font-size: 16px; }
+.table-scroll { overflow-x: auto; }
+.estimate-check table { width: 100%; margin: 12px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.estimate-check :is(th, td) { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.estimate-check thead th { color: var(--muted); font-size: 13px; font-weight: 500; }
+.estimate-check tbody th { font-weight: 600; }
+.estimate-check td small { color: var(--muted); }
+@media (max-width: 600px) {
+    .estimate-check thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .estimate-check tr { display: grid; grid-template-columns: 1fr 1fr auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .estimate-check tbody th { grid-column: 1 / -1; }
+    .estimate-check :is(th, td) { padding: 0; border: 0; }
+    .estimate-check td:nth-of-type(1)::before { content: 'Expected'; display: block; color: var(--muted); font-size: 13px; }
+    .estimate-check td:nth-of-type(2)::before { content: 'Real'; display: block; color: var(--muted); font-size: 13px; }
+}

@@ -4,6 +4,7 @@ import { getTripMoney, makeInvoice, setPrice } from '../api';
 import { formatMinutes } from '../dutyTime';
 import { formatDate, formatMoney } from '../tripText';
 import { useLive } from '../useLive';
+import EstimateCheck from './EstimateCheck';
 import FormBox from './FormBox';
 import { InvoiceStatus } from './InvoicePage';
 
@@ -146,6 +147,7 @@ function TripMoney({ tripId, onLogout }) {
                 </div>
             )}
             <p role="status" className="after-form">{message || loading}</p>
+            <EstimateCheck key={money.price} tripId={tripId} onLogout={onLogout} />
         </section>
     );
 }
