@@ -19,7 +19,8 @@ const startForm = (data, useSaved = true) => {
 
 function whereFrom({ source, value, note }, typed) {
     if (String(typed) !== String(value)) return value === '' ? 'Changed for this job' : `Changed for this job. Usually ${value}`;
-    if (source === 'yours') return 'Your usual figure';
+    if (source === 'yours') return note ? `Your usual figure. ${note}` : 'Your usual figure';
+    if (source === 'official') return `Official price: ${note}`;
     if (source === 'records') return `From your records: ${note}`;
     return source === 'start' ? 'Our starting figure. Please check it.' : 'Not in your records, so not counted yet';
 }

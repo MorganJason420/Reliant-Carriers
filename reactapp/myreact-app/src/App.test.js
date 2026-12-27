@@ -2112,12 +2112,25 @@ describe('client requests and shared trips', () => {
     units: { distance: 'km', volume: 'litre', consumption: 'litres per 100 km', volume_per_gallon: null }, currency: 'KES', currencies: ['KES', 'USD'],
     distance: 500, has_ferry: false, speed: 60, working_hours: 10, has_usual: false, saved: null,
     figures: {
-      consumption: figure('30', 'records', '900 km between full tanks'), fuel_price: figure('200', 'records', '4 fill-ups in 90 days'),
+      consumption: figure('30', 'records', '900 km between full tanks'), fuel_price: figure('200', 'records', 'your last 4 fill-ups'),
       road_rate: figure('10', 'records', 'the expenses of 3 trips'), truck_rate: figure('', 'none'), day_rate: figure('5000', 'yours'),
       empty_percent: figure('100', 'start'), profit_percent: figure('20', 'start'), stop_hours: figure('2', 'start'),
     },
     before: [{ trip: 9, client: 'Coffee Ltd', day: '2026-01-05T08:00:00Z', price: '90000.00', currency: 'KES' }],
   };
+
+  test('the official fuel price is named, also beside a typed one', async () => {
+    const note = 'EPRA, the most allowed in Nairobi, from 15 Dec 2026, with VAT';
+    const withFuel = (fuel) => ({ ...estimate, figures: { ...estimate.figures, fuel_price: fuel } });
+    office({ '/requests/7/estimate/': withFuel(figure('224.76', 'official', note)) });
+    openAs('owner', '/requests');
+    fireEvent.click(await screen.findByRole('button', { name: 'Work out a price' }));
+    expect(await screen.findByText(`Official price: ${note}`)).toBeInTheDocument();
+    clickButton('Close');
+    office({ '/requests/7/estimate/': withFuel(figure('190', 'yours', `Official price: 224.76 (${note})`)) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Work out a price' }));
+    expect(await screen.findByText(`Your usual figure. Official price: 224.76 (${note})`)).toBeInTheDocument();
+  });
 
   test('an owner works out a price, changes the figures and saves it', async () => {
     office({ '/requests/7/estimate/': estimate, '/requests/7/estimate/?currency=KES': estimate });
@@ -2128,7 +2141,7 @@ describe('client requests and shared trips', () => {
     // 1,000 km: 300 litres = 60,000, road 10,000, and 2 days = 10,000. With 20% profit that is 100,000.
     expect(await screen.findByText(/You would keep KES\s20,000.00, 20%/)).toBeInTheDocument();
     expect(screen.getByText(/Not counted: repairs, tyres and service/)).toBeInTheDocument();
-    expect(screen.getByText('From your records: 4 fill-ups in 90 days')).toBeInTheDocument();
+    expect(screen.getByText('From your records: your last 4 fill-ups')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Coffee Ltd' })).toHaveAttribute('href', '/trips/9');
 
     type('Driving back empty (%)', '0');
