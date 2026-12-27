@@ -1,11 +1,13 @@
 import { minutesLeft } from './restPlan';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axios from 'axios';
+import { shrinkPhoto } from './photo';
 import { roundUp, workOut } from './estimate';
 import App from './App';
 import { features } from './siteContent';
 
 // Pretend server and map, so these tests need no backend or internet
+jest.mock('./photo');
 jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock('./components/mapPictures', () => ({ signs: { fuel: {}, truck: {} }, drawSign: () => ({}) }));
 // A map that draws nothing, but remembers what it was given
@@ -607,6 +609,67 @@ describe('fuel', () => {
     expect(screen.getByText('480 litres')).toBeInTheDocument();
     expect(screen.getByLabelText('Odometer (km)')).toHaveValue(null);
     expect(screen.getByLabelText('Currency')).toHaveValue('USD');
+  });
+
+  test('a stop, its place and the receipt go with the fill-up', async () => {
+    const at = { coords: { latitude: -3.39, longitude: 38.57 } };
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok) => ok(at) } });
+    shrinkPhoto.mockResolvedValue('data:image/jpeg;base64,small');
+    await openFuel();
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.includes('/fuel/here/') ? Promise.resolve({ data: { station: { name: 'Total Voi', metres: 40 } } }) : others(url)));
+    clickButton('I have stopped for fuel');
+    expect(await screen.findByText(/You are at Total Voi/)).toBeInTheDocument();
+    type('Fuel added (litres)', '100');
+    type('Odometer (km)', '1800');
+    type('Total cost', '20000');
+    type('Receipt number (if it has one)', ' A-7 ');
+    fireEvent.change(screen.getByLabelText('Photo of the receipt'), { target: { files: [new File(['x'], 'r.png', { type: 'image/png' })] } });
+    expect(await screen.findByAltText('Your receipt')).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: {} });
+    clickButton('Add fill-up');
+    expect(await screen.findByText('Your fill-up has been saved.')).toBeInTheDocument();
+    const [, body, config] = axios.post.mock.calls.pop();
+    expect(body).toMatchObject({ receipt: 'data:image/jpeg;base64,small', receipt_number: 'A-7', stopped_seconds: expect.any(Number), stopped_lat: -3.39, stopped_lng: 38.57, lat: -3.39, lng: 38.57 });
+    expect(config.timeout).toBe(90000);
+    expect(screen.queryByAltText('Your receipt')).toBeNull();
+    expect(screen.getByRole('button', { name: 'I have stopped for fuel' })).toBeInTheDocument(); // the stop is over
+    delete navigator.geolocation;
+  });
+
+  test('a driver sees the checks and adds a receipt later', async () => {
+    const checks = [{ about: 'receipt', level: 'missing', text: 'No receipt yet.' }, { about: 'place', level: 'check', text: 'We know no fuel station within 1 km.' }];
+    const more = { checks, receipts: [], receipt_number: '', can_add_receipt: true, checked: { by: 'Mary', at: '2026-02-06T08:00:00Z', note: 'Our own tank' } };
+    shrinkPhoto.mockResolvedValue('data:image/jpeg;base64,late');
+    await openFuel({ fill_ups: [{ ...fuel.fill_ups[0], ...more }] });
+    expect(screen.getByText(/We know no fuel station within 1 km/)).toBeInTheDocument();
+    expect(screen.getByText(/Checked by Mary.*Our own tank/)).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: {} });
+    fireEvent.change(screen.getByLabelText('Add the receipt'), { target: { files: [new File(['x'], 'r.png')] } });
+    expect(await screen.findByText('The receipt has been added.')).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual(['http://localhost:8000/api/fuel/1/receipt/', { receipt: 'data:image/jpeg;base64,late' }]);
+  });
+
+  test('the office looks at a receipt and says what it found', async () => {
+    const one = {
+      id: 5, truck: 'KDA 123A', driver: 'Asha Test', trip: 3, filled_at: '2026-02-05T06:00:00Z', sent_at: null, place: 'Voi', volume: 300, unit: 'litres',
+      odometer: 1500, distance_unit: 'km', cost: '60000.00', currency: 'KES', location: { lat: -3.39, lng: 38.57 }, receipts: [8], receipt_number: '',
+      checks: [{ about: 'receipt', level: 'check', text: 'The same photo is on another fill-up.' }], checked: null,
+    };
+    URL.createObjectURL = jest.fn(() => 'blob:receipt');
+    URL.revokeObjectURL = jest.fn();
+    let list = [one];
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.includes('/api/office/fuel/')
+      ? { fill_ups: list, more: false, days: 60, counts: { check: list.length, missing: 0, all: 1 } } : url.includes('/receipts/8/') ? new Blob(['x']) : {} }));
+    openAs('dispatcher', '/fuel');
+    expect(await screen.findByText('The same photo is on another fill-up.')).toBeInTheDocument();
+    clickButton('See the receipt');
+    expect(await screen.findByAltText('Receipt 1, opens in full size')).toHaveAttribute('src', 'blob:receipt');
+    fireEvent.change(screen.getByLabelText(/What did you find out/), { target: { value: 'Sent twice by mistake' } });
+    axios.post.mockImplementation(() => { list = []; return Promise.resolve({ data: {} }); });
+    clickButton('Mark as checked');
+    expect(await screen.findByText(/Nothing to check/)).toBeInTheDocument();
+    expect(axios.post.mock.calls.pop().slice(0, 2)).toEqual(['http://localhost:8000/api/office/fuel/5/', { note: 'Sent twice by mistake' }]);
   });
 
   test('shows a mistake under its box and keeps what was typed', async () => {

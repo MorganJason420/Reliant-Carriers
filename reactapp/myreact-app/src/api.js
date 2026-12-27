@@ -73,7 +73,13 @@ export const saveBorderPaper = (id, paper) => axios.post(officeBorder(id, 'paper
 export const lookUpBorders = (question) => axios.get(`${API_URL}/api/office/borders/?${new URLSearchParams(question)}`, withToken());
 
 export const getFuel = (id) => axios.get(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, withToken());
-export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, notForever());
+export const addFuel = (id, fillUp) => axios.post(`${API_URL}/api/trips/${encodeURIComponent(id)}/fuel/`, fillUp, { ...withToken(), timeout: fillUp.receipt ? 90000 : 20000 }); // a photo takes longer on a slow signal
+const fuelPage = (path) => `${API_URL}/api/fuel/${path}`;
+export const getStationHere = ({ lat, lng }) => axios.get(fuelPage(`here/?${new URLSearchParams({ lat, lng })}`), withToken());
+export const addReceipt = (id, receipt) => axios.post(fuelPage(`${id}/receipt/`), { receipt }, { ...withToken(), timeout: 90000 });
+export const getReceipt = (id) => axios.get(fuelPage(`receipts/${id}/`), { ...withToken(), responseType: 'blob' });
+export const getFuelChecks = (show, page) => axios.get(`${API_URL}/api/office/fuel/?show=${show}&page=${page}`, withToken());
+export const markFuelChecked = (id, note) => axios.post(`${API_URL}/api/office/fuel/${id}/`, { note }, withToken());
 
 export const getCountries = () => axios.get(`${API_URL}/api/countries/`);
 export const checkInvite = (invite) => axios.post(`${API_URL}/api/invite/`, { invite });

@@ -31,6 +31,7 @@ import AskPage from './components/AskPage';
 import FollowPage from './components/FollowPage';
 import BordersPage from './components/BordersPage';
 import ReturnsPage from './components/ReturnsPage';
+import FuelPage from './components/FuelPage';
 import SitesPage from './components/SitesPage';
 import { SosAlarm, SosButton } from './components/SosAlarm';
 import SosDesk from './components/SosDesk';
@@ -194,6 +195,7 @@ function App() {
               <Route path="/agent" element={isOffice(user) ? <AgentPage onLogout={handleLogout} /> : goHome} />
               <Route path="/borders" element={isOffice(user) ? <BordersPage onLogout={handleLogout} /> : goHome} />
               <Route path="/returns" element={isOffice(user) ? <ReturnsPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/fuel" element={isOffice(user) ? <FuelPage onLogout={handleLogout} /> : goHome} />
               <Route path="/sites" element={isOffice(user) ? <SitesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/requests" element={isOffice(user) ? <RequestsPage isOwner={user.role === 'owner'} onLogout={handleLogout} /> : goHome} />
               <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />

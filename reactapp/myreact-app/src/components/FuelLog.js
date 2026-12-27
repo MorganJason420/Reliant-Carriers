@@ -5,13 +5,17 @@ import { formatMoney, formatTime } from '../tripText';
 import { useLive } from '../useLive';
 import { useWhenSent } from '../useSaved';
 import { whereAmI } from '../whereAmI';
+import { AddReceipt, FuelChecks, PhotoButton, Receipts } from './FuelProof';
+import FuelStop, { currentStop, endStop, stopDetails } from './FuelStop';
 import WaitingList from './WaitingList';
 
-const emptyForm = { volume: '', odometer: '', cost: '', full_tank: true };
+const emptyForm = { volume: '', odometer: '', cost: '', receipt_number: '', full_tank: true };
 
 function FuelForm({ fuel, onSaved, onLogout, tripId }) {
     const { units, currencies, last_odometer: lastOdometer } = fuel;
     const [form, setForm] = useState({ ...emptyForm, currency: fuel.currency || '' });
+    const [photo, setPhoto] = useState('');
+    const [stop, setStop] = useState(() => currentStop(tripId));
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
     const [isSaving, setIsSaving] = useState(false);
@@ -28,10 +32,22 @@ function FuelForm({ fuel, onSaved, onLogout, tripId }) {
         setMessage('Saving...');
         setIsSaving(true);
         try {
-            const isSent = await keepAndSend('fuel', tripId, { ...form, ...await whereAmI() }, at);
+            const { receipt_number: number, ...typed } = form;
+            const details = { ...typed, ...(number.trim() && { receipt_number: number.trim() }), ...stopDetails(tripId, at), ...await whereAmI() };
+            let isSent, isPhotoLost = false;
+            try {
+                isSent = await keepAndSend('fuel', tripId, { ...details, ...(photo && { receipt: photo }) }, at);
+            } catch (error) {
+                if (error.response || !photo) throw error;
+                isPhotoLost = true; // this phone has no room for it, and the fuel matters more
+                isSent = await keepAndSend('fuel', tripId, details, at);
+            }
             if (isSent) await onSaved();
             setForm({ ...emptyForm, currency: form.currency });
-            setMessage(isSent ? 'Your fill-up has been saved.' : 'No signal. Your fill-up is kept on your phone and sent when the signal returns.');
+            setPhoto('');
+            endStop();
+            setStop(null);
+            setMessage(`${isSent ? 'Your fill-up has been saved.' : 'No signal. Your fill-up is kept on your phone and sent when the signal returns.'}${isPhotoLost ? ' There was no room for the photo, so please add the receipt later.' : ''}`);
         } catch (error) {
             const reasons = error.response?.status === 400 ? error.response.data : {};
             setErrors(reasons);
@@ -59,6 +75,8 @@ function FuelForm({ fuel, onSaved, onLogout, tripId }) {
     );
 
     return (
+        <>
+        <FuelStop tripId={tripId} stop={stop} onChange={setStop} />
         <form className="profile-form fuel-form" onSubmit={handleSubmit}>
             <div>
                 <label htmlFor="fuel-volume">Fuel added ({units.volume})</label>
@@ -86,6 +104,17 @@ function FuelForm({ fuel, onSaved, onLogout, tripId }) {
                 </select>
                 {errorFor('currency')}
             </div>
+            <div>
+                <label htmlFor="fuel-receipt_number">Receipt number (if it has one)</label>
+                <input type="text" maxLength={40} {...box('receipt_number')} required={false} />
+                {errorFor('receipt_number')}
+            </div>
+            <div className="fuel-full receipt-choice">
+                {photo && <img src={photo} alt="Your receipt" />}
+                <PhotoButton id="fuel-receipt" label={photo ? 'Take it again' : 'Photo of the receipt'} disabled={isSaving} onPhoto={(taken) => { setPhoto(taken); setMessage(''); }} onProblem={setMessage} />
+                {photo ? <button className="plain-button" type="button" onClick={() => setPhoto('')}>Remove</button> : <small>Check that the amount and the total can be read.</small>}
+                {errorFor('receipt')}
+            </div>
             <label className="fuel-full">
                 <input type="checkbox" name="full_tank" checked={form.full_tank} onChange={handleChange} />
                 I filled the tank to the top
@@ -95,6 +124,7 @@ function FuelForm({ fuel, onSaved, onLogout, tripId }) {
             </button>
             <p className="fuel-message" role="status">{message}</p>
         </form>
+        </>
     );
 }
 
@@ -152,6 +182,15 @@ function FuelLog({ tripId, onLogout }) {
                                         {!fillUp.full_tank && ', part fill'}
                                         {fillUp.sent_at && ', sent later'}
                                         {fillUp.added_by && ` (${fillUp.added_by})`}
+                                        {fillUp.checks && (
+                                            <>
+                                                <FuelChecks fillUp={fillUp} />
+                                                <div className="fuel-buttons">
+                                                    <Receipts ids={fillUp.receipts} />
+                                                    {fillUp.can_add_receipt && <AddReceipt fillUp={fillUp} onAdded={reload} onLogout={onLogout} />}
+                                                </div>
+                                            </>
+                                        )}
                                     </li>
                                 ))}
                             </ul>

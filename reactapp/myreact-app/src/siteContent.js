@@ -140,20 +140,20 @@ export const features = [
   },
   {
     slug: 'fuel', icon: 'fuel', name: 'Fuel tracking',
-    title: 'See what each trip really burns',
-    summary: 'Drivers add each fill-up on the road. The app works out consumption and keeps the costs.',
-    description: 'Track truck fuel fill-ups, costs and real consumption in litres per 100 km or miles per gallon.',
-    problem: 'Fuel is one of the biggest costs in trucking, and a pile of receipts does not tell you where it went.',
+    title: 'See what each trip really burns, with the receipt',
+    summary: 'Drivers add each fill-up with a photo of the receipt. The app checks the place, the price and what the truck burns.',
+    description: 'Track truck fuel with receipt photos, station and stop checks, costs and real consumption in litres per 100 km or miles per gallon.',
+    problem: 'Fuel is one of the biggest costs in trucking, and a pile of paper receipts does not tell you where it went.',
     points: [
-      ['Quick to add', 'Amount, odometer, cost and currency, from the driver\'s phone.'],
+      ['A photo of the receipt', 'Kept privately with the fill-up, even when it was taken without a signal. Nobody can replace it.'],
       ['Honest figures', 'Consumption is measured between two full tanks, not guessed.'],
       ['Your units', 'Litres or US gallons, kilometres or miles.'],
-      ['Any currency', 'Costs in different currencies are never mixed together.'],
-      ['Month against month', 'Owners compare the last 30 days with the 30 before.'],
+      ['The place and the time', 'Was the phone at a known fuel station, and did the truck stop long enough for that much fuel?'],
+      ['Things that do not fit', 'A reused receipt, an odd price, or more fuel than the truck burns. A person checks, and drivers see the same.'],
       ['Kept with the trip', 'Every fill-up stays on the trip it belongs to.'],
     ],
-    steps: ['The driver fills the tank.', 'They add it to the trip.', 'The next full tank gives the consumption.', 'Owners see the totals.'],
-    note: 'No sensor is needed. Fuel sensors are planned as an optional extra for later.',
+    steps: ['The driver presses "I have stopped for fuel".', 'They add the amount and a photo of the receipt.', 'The app compares it with the map, the clock and the truck.', 'The office looks at what does not fit.'],
+    note: 'The app does not read the text on a receipt, and a mark to check is not proof. No sensor is needed. Fuel sensors are planned as an optional extra for later.',
   },
   {
     slug: 'profit', icon: 'money', name: 'Profit and invoices',
@@ -298,7 +298,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];
