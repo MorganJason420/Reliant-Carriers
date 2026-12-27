@@ -9,6 +9,7 @@ in the pickup and drop-off town, so 08:00 stays 08:00 when summer time starts.
 """
 import copy
 import math
+from collections import defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -34,6 +35,8 @@ from .views import refuse
 
 SHOWN_DAYS, LOOK_AHEAD = 6, timedelta(days=60)
 AT_ONCE = 10  # days the agent prepares at the same time. The others follow as these are decided.
+REPEAT_BACK, REPEAT_TIMES, STILL_GOING = timedelta(days=42), 4, timedelta(days=10)
+NEAR = 0.05  # degrees, about 5 km: the same place
 SOON, YEARS = timedelta(hours=24), timedelta(days=5 * 365)
 METRES_PER_MILE = 1609.344
 WEEKDAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
@@ -130,6 +133,40 @@ def skip(regular, day, by):
     """False when the day was already dealt with."""
     _, is_new = regular.days.get_or_create(day=day, defaults={'decided_by': by})
     return is_new
+
+
+# --- Trips that people keep typing again ---
+
+def town_at(point):
+    return City.objects.filter(location__dwithin=(point, 0.5)).order_by(Distance('location', point), '-population').first()
+
+
+def repeated(company, now):
+    """[(latest trip, weekdays, how many trips)] for routes that went out on the same weekday in four of the last six weeks."""
+    groups = defaultdict(list)
+    trips = company.trips.exclude(client=None).exclude(status=Trips.Status.CANCELLED).filter(
+        regular_days=None, pickup_time__gt=now - REPEAT_BACK, pickup_time__lte=now).select_related('client').order_by('pickup_time', 'id')
+    for trip in trips:
+        ends = [round(number, 2) for point in (trip.pickup_location, trip.drop_off_location) for number in (point.x, point.y)]
+        groups[(trip.client_id, *ends)].append(trip)
+    known, found = list(company.regular_trips.all()), []
+    for (client, *_), ones in groups.items():
+        last = ones[-1]
+        if len(ones) < REPEAT_TIMES or any(
+            one.client_id == client and one.pickup_location.distance(last.pickup_location) < NEAR
+            and one.drop_off_location.distance(last.drop_off_location) < NEAR for one in known):
+            continue
+        town = town_at(last.pickup_location)
+        days = {trip.id: trip.pickup_time.astimezone(zone_of(town and town.timezone)).date() for trip in ones}
+        by_weekday = defaultdict(set)
+        for day in days.values():
+            by_weekday[day.weekday()].add(day)
+        weekdays = sorted(
+            number for number, dates in by_weekday.items() if len(dates) >= REPEAT_TIMES and max(dates) >= now.date() - STILL_GOING)
+        if weekdays:
+            same = [trip for trip in ones if days[trip.id].weekday() in weekdays]
+            found.append((same[-1], weekdays, len(same)))
+    return found
 
 
 # --- What React sends and gets back ---
@@ -257,9 +294,6 @@ def api_regular_trip(request, regular_id):
 def api_regular_from(request, trip_id):
     """A trip that exists, as the start of a regular one. Nothing is saved."""
     trip = get_object_or_404(company_of(request).trips.select_related('company'), id=trip_id)
-
-    def town_at(point):
-        return City.objects.filter(location__dwithin=(point, 0.5)).order_by(Distance('location', point), '-population').first()
 
     towns = {'pickup': town_at(trip.pickup_location), 'drop_off': town_at(trip.drop_off_location)}
     start, end = (time.astimezone(zone_of(town and town.timezone)) for time, town in zip((trip.pickup_time, trip.drop_off_time), towns.values()))

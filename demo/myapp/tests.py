@@ -42,7 +42,7 @@ from .models import (
 )
 from . import traffic
 from .pumps import Looker, mark_checked
-from .regular import times_on
+from .regular import repeated, times_on
 from .roads import FERRY, Network, find_road, network
 from .serializers import ExpiryField
 from .stops import KINDS, all_stops, along, cell_of, find_stops, in_view
@@ -3559,6 +3559,35 @@ class RegularTests(MatcherCase):
         self.assertEqual((data['pickup']['name'], data['drop_off']['name'], data['weekdays'], data['cargo'], data['weight_kg']), (
             'Nairobi', 'Voi', [trip.pickup_time.weekday()], 'Tea', 500))
 
+    def test_the_agent_notices_a_trip_that_is_typed_every_week(self):
+        def go(weeks, extra=0, **fields):
+            return self.trip(self.asha, self.near, -24 * (7 * weeks + 2 - extra), -24 * (7 * weeks + 1 - extra), self.nairobi, self.voi, 'completed', **{'client': self.customer, **fields})
+
+        def found():
+            return [one for one in self.client.get('/api/agent/').data['suggestions'] if one['offer'].get('repeat')]
+
+        for week in (1, 2, 3):
+            go(week)
+        go(0, client=None)
+        go(0, client=Client.objects.create(company=self.asha.company, company_name='Other'))
+        go(0, extra=1)  # another weekday
+        self.assertEqual(found(), [])
+        last = go(0)
+        line, = found()
+        day = last.pickup_time.weekday()
+        self.assertEqual((line['link'], line['action']), (f'/regular/new?trip={last.id}&days={day}', 'check'))
+        self.assertIn('4 times', line['reason'])
+        self.set_up(weekdays=[day])
+        self.assertEqual(found(), [])  # it is a regular trip now
+
+    def test_old_or_cancelled_repeats_are_left_alone(self):
+        for week in range(4):
+            self.trip(self.asha, self.near, -24 * (7 * week + 16), -24 * (7 * week + 15), self.nairobi, self.voi, 'completed', client=self.customer)
+        self.assertEqual(repeated(self.asha.company, self.now), [])
+        self.assertEqual(len(repeated(self.asha.company, self.now - timedelta(days=14))), 1)
+        Trips.objects.filter(client=self.customer).update(status='cancelled')
+        self.assertEqual(repeated(self.asha.company, self.now - timedelta(days=14)), [])
+
     def test_only_owners_see_the_price_and_it_goes_onto_the_trip(self):
         saved = self.set_up(price=100, price_currency='KES')  # sent by a dispatcher, so it is ignored
         self.assertNotIn('price', saved)
@@ -4772,6 +4801,14 @@ class DemoTests(LoggedInTestCase):
                         done = LoadRequest.objects.filter(status='accepted').latest('id').trip_id
                         compared = self.client.get(f'/api/trips/{done}/estimate/').data['real']
                         self.assertEqual(set(compared), {'fuel_price', 'consumption', 'road_rate', 'extra', 'repairs', 'stop_hours'})
+
+    def test_the_agent_has_a_regular_trip_to_approve_at_any_hour(self):
+        now = timezone.now()
+        for country, hours in (('US', 0), ('US', 6), ('US', 12), ('US', 18), ('KE', 9), ('NL', 9)):
+            with self.subTest(country=country, hours=hours), patch('django.utils.timezone.now', return_value=now + timedelta(hours=hours)):
+                cache.clear()
+                self.start('owner', country)
+                self.assertIn('regular', {line['action'] for line in self.client.get('/api/agent/').data['suggestions']})
 
     def test_a_visitor_can_change_roles_and_records(self):
         self.start()

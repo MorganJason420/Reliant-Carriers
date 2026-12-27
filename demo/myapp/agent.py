@@ -50,7 +50,7 @@ from .places import nearest_place
 from .prices import units_of
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
 from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
-from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, skip, to_prepare
+from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, repeated, skip, to_prepare
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
 from .steps import minutes, stage
@@ -327,6 +327,20 @@ def regular_trips(company, now):
                 next={'driver': best['driver'], 'truck': {'id': best['truck']['id'], 'name': best['truck']['name']}})
         # Two keys, so a day that was looked at is offered again once somebody is free
         yield Problem(f"{'regular' if best else 'regular_stuck'}:{regular.id}:{date}", write)
+
+
+def trips_to_repeat(company, now):
+    """Someone types the same trip every week, so offer to make it a regular one."""
+    for trip, weekdays, count in repeated(company, now):
+        def write(trip=trip, weekdays=weekdays, count=count):
+            names = ' and '.join(WEEKDAYS[number] for number in weekdays)
+            return suggest(
+                f'You keep planning this trip: {route(trip)}, for {trip.client.company_name}',
+                f'It went out {count} times in the last six weeks, on {names}. Make it a regular trip, and the agent prepares each one for you to '
+                f'approve. The form is filled in from trip {trip.id}, and nothing is saved until you check it.',
+                link=f"/regular/new?trip={trip.id}&days={','.join(map(str, weekdays))}", repeat=True)
+        ends = f'{trip.pickup_location.x:.2f},{trip.pickup_location.y:.2f}:{trip.drop_off_location.x:.2f},{trip.drop_off_location.y:.2f}'
+        yield Problem(f"repeat:{trip.client_id}:{ends}:{'-'.join(map(str, weekdays))}", write)
 
 
 def border_papers(company, now):
@@ -672,6 +686,7 @@ def find(company, is_owner):
     yield from tight_trips(company, now)
     yield from deliveries_to_close(on_road, now)
     yield from empty_returns(company, now)
+    yield from trips_to_repeat(company, now)
     yield from bad_stops(company, now)
     yield from fuel_to_check(company, now)
     if is_owner:  # money is for owners only
