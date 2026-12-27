@@ -83,7 +83,7 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
             <div className="form-buttons">
                 <button className={action === 'check' ? 'plain-button' : 'profile-save'} type="button" disabled={isSaving || (action === 'message' && !message.trim())} onClick={() => decide('approve')}>{approveNames[action]}</button>
                 <button className="plain-button" type="button" disabled={isSaving} onClick={() => decide('dismiss')}>{offer.regular ? 'Skip this day' : 'Dismiss'}</button>
-                {suggestion.link && <Link className="back-link" to={suggestion.link}>{offer.regular ? 'Change it first' : 'Open the record'}</Link>}
+                {suggestion.link && <Link className="back-link" to={suggestion.link}>{offer.regular ? 'Change it first' : offer.repeat ? 'Set it up' : 'Open the record'}</Link>}
             </div>
             <p role="alert" className="after-form">{problem}</p>
         </li>

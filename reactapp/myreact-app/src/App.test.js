@@ -2398,6 +2398,15 @@ describe('regular trips', () => {
     expect(axios.post.mock.calls[0][1]).not.toHaveProperty('price');
   });
 
+  test('the days the agent noticed are chosen already', async () => {
+    const { id, days, ...rest } = regular;
+    answer({ '/regular/from/3/': { ...rest, weekdays: [2] } });
+    openAs('owner', '/regular/new?trip=3&days=0,4,9');
+    expect(await screen.findByLabelText('Monday')).toBeChecked();
+    expect(screen.getByLabelText('Friday')).toBeChecked();
+    expect(screen.getByLabelText('Wednesday')).not.toBeChecked();
+  });
+
   test('one day opens filled in, and says when someone else was first', async () => {
     answer({ '/days/2026-12-28/': { ...waiting, pickup: regular.pickup, drop_off: regular.drop_off, client: null, driver: 4, vehicle: null, ask_driver: true, cargo: [] } });
     openAs('dispatcher', '/trips/new?regular=2&day=2026-12-28');

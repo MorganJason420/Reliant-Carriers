@@ -120,13 +120,15 @@ function RegularFormPage({ isOwner, onLogout }) {
     const { regularId } = useParams();
     const [asked] = useSearchParams();
     const tripId = asked.get('trip');
+    const days = asked.get('days'); // like 0,3 from the agent, for Monday and Thursday
     const [loaded, setLoaded] = useState(null);
     const [message, setMessage] = useState('Loading...');
     useEffect(() => {
         const kinds = ['vehicles', 'clients', 'drivers'];
         Promise.all([regularId ? getRegularTrip(regularId) : tripId ? getRegularFrom(tripId) : null, getCountries(), ...kinds.map(getRecords)])
             .then(([saved, countries, vehicles, clients, drivers]) => {
-                setLoaded({ saved: saved?.data, choices: {
+                const chosen = (days || '').split(',').filter((day) => /^[0-6]$/.test(day)).map(Number);
+                setLoaded({ saved: saved && { ...saved.data, ...(!regularId && chosen.length > 0 && { weekdays: chosen }) }, choices: {
                     vehicles: vehicles.data, clients: clients.data, drivers: drivers.data.drivers,
                     currencies: [...new Set(countries.data.map(({ currency }) => currency).filter(Boolean))].sort(),
                 } });
@@ -135,7 +137,7 @@ function RegularFormPage({ isOwner, onLogout }) {
                 if (error.response?.status === 401) onLogout();
                 else setMessage(error.response?.status === 404 ? 'We could not find this trip.' : 'We could not load this page. Please refresh it to try again.');
             });
-    }, [regularId, tripId, onLogout]);
+    }, [regularId, tripId, days, onLogout]);
     return (
         <div className="trips-page">
             <Link className="back-link" to="/regular">Back to regular trips</Link>
