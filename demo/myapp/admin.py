@@ -40,6 +40,7 @@ class TripStepAdmin(LeafletGeoAdmin):
 admin.site.register(TripStep, TripStepAdmin)
 
 class FillUpAdmin(LeafletGeoAdmin):
+    readonly_fields = ('arrived_at', 'receipt_number', 'checked_by', 'checked_at', 'check_note')
     list_display = ('filled_at', 'vehicle', 'litres', 'odometer_km', 'cost', 'currency', 'full_tank', 'place', 'trip')
     list_filter = ('full_tank', 'currency')
     search_fields = ('vehicle__registration_number',)

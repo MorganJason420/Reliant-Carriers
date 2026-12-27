@@ -615,6 +615,13 @@ class FillUp(PlacedRecord):
     cost = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
     currency = models.CharField(max_length=3, help_text="Like USD, EUR or KES")
     full_tank = models.BooleanField(default=True, help_text="Consumption is measured between full tanks")
+    # For the checks in pumps.py
+    arrived_at = models.DateTimeField(null=True, blank=True, help_text="When the driver said they had stopped for fuel")
+    arrived_location = models.PointField(srid=4326, null=True, blank=True)
+    receipt_number = models.CharField(max_length=40, blank=True)
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    checked_at = models.DateTimeField(null=True, blank=True)
+    check_note = models.CharField(max_length=300, blank=True, help_text="What the office found out")
 
     class Meta:
         ordering = ['odometer_km', 'id']
@@ -622,6 +629,24 @@ class FillUp(PlacedRecord):
 
     def __str__(self):
         return f"{self.litres} litres at {self.odometer_km} km"
+
+
+class FuelReceipt(models.Model):
+    """
+    A photo of the paper for one fill-up. It can't be replaced or removed, so it can be trusted.
+    It is kept in the database, so it is private and in every backup. Read it with defer('photo') where only the rest is needed.
+    """
+    fill_up = models.ForeignKey(FillUp, on_delete=models.CASCADE, related_name='receipts')
+    photo = models.BinaryField()
+    fingerprint = models.CharField(max_length=64, db_index=True, help_text="The same for the same photo")
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return f"Receipt {self.id}"
 
 
 class Expense(PlacedRecord):

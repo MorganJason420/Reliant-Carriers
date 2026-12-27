@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, rest, returns, sites, sos, steps, team, trials, views
+from . import borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, rest, returns, sites, sos, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -51,6 +51,11 @@ urlpatterns = [
     path('api/office/trips/<int:trip_id>/border/route/', borders.api_border_route, name='api_border_route'),
     path('api/office/trips/<int:trip_id>/border/papers/', borders.api_border_paper, name='api_border_paper'),
     path('api/office/borders/', borders.api_borders, name='api_borders'),
+    path('api/fuel/here/', pumps.api_station_here, name='api_station_here'),
+    path('api/fuel/<int:fill_up_id>/receipt/', pumps.api_add_receipt, name='api_add_receipt'),
+    path('api/fuel/receipts/<int:receipt_id>/', pumps.api_receipt, name='api_receipt'),
+    path('api/office/fuel/', pumps.api_fuel_checks, name='api_fuel_checks'),
+    path('api/office/fuel/<int:fill_up_id>/', pumps.api_fuel_checked, name='api_fuel_checked'),
     path('api/trips/<int:trip_id>/expenses/', money.api_expenses, name='api_expenses'),
     path('api/trips/<int:trip_id>/expenses/<int:expense_id>/', money.api_expense, name='api_expense'),
     path('api/trips/<int:trip_id>/money/', money.api_trip_money, name='api_trip_money'),

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.shortcuts import render, redirect
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required 
@@ -248,6 +250,7 @@ def api_trip_duty(request, trip_id):
 @permission_classes([InCompany])
 def api_trip_fuel(request, trip_id):
     """The trip's fuel, in the units used where its truck is registered. POST adds a fill-up."""
+    from .pumps import MOST_PHOTOS, Looker, about, keep_photo  # pumps.py needs this file first
     trip, me = my_trip(request, trip_id)
     units = units_for(trip.vehicle)
     currencies = sorted(set(Country.objects.exclude(currency='').exclude(currency=None).values_list('currency', flat=True)))
@@ -269,9 +272,23 @@ def api_trip_fuel(request, trip_id):
                 serializer.is_valid(raise_exception=True)
                 data = serializer.validated_data
                 data['filled_at'], data['sent_at'] = serializer.moment(data.pop('seconds_ago'))
-                FillUp.objects.create(vehicle=trip.vehicle, trip=trip, driver=me, **data)
+                stopped, photo = data.pop('stopped_seconds', None), data.pop('receipt', None)
+                if stopped is not None:
+                    data['arrived_at'] = data['filled_at'] - timedelta(seconds=stopped)
+                saved = FillUp.objects.create(vehicle=trip.vehicle, trip=trip, driver=me, **data)
+                if photo:
+                    keep_photo(saved, photo, request.user)
 
-    fill_ups = trip.fill_ups.select_related('driver')
+    fill_ups = trip.fill_ups.select_related('driver', 'checked_by')
+    looker = Looker(trip.company, list(fill_ups))
+
+    def more(fill_up):
+        return {
+            **about(fill_up, looker),
+            'can_add_receipt': len(looker.receipts.get(fill_up.id, [])) < MOST_PHOTOS and (
+                request.user.membership.is_office or (me is not None and fill_up.driver_id == me.id)),
+        }
+
     last = fill_ups.last()
     furthest = trip.vehicle and trip.vehicle.fill_ups.aggregate(km=Max('odometer_km'))['km']
     return Response({
@@ -282,7 +299,7 @@ def api_trip_fuel(request, trip_id):
         # Usually the same as last time, or the money used where the truck is from
         'currency': last.currency if last else trip.vehicle and trip.vehicle.registration_country.currency,
         'last_odometer': None if furthest is None else round(furthest / units.km),
-        'fill_ups': FillUpSerializer(fill_ups, many=True, context={'units': units}).data,
+        'fill_ups': FillUpSerializer(fill_ups, many=True, context={'units': units, 'more': more}).data,
         'total_volume': round(float(sum(fill_up.litres for fill_up in fill_ups) / units.litres), 2),
         # Never added together across currencies
         'total_costs': list(fill_ups.order_by('currency').values('currency').annotate(cost=Sum('cost'))),

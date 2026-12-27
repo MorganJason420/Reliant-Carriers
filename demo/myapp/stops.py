@@ -91,6 +91,19 @@ def in_view(west, south, east, north):
     return [stops.show(stop) for stop in best.values()]
 
 
+@lru_cache(maxsize=2000)
+def nearest_fuel(lng, lat, within):
+    """The closest place that sells fuel, with how many metres away it is, or None. Don't change what it returns: it is kept."""
+    stops, high = all_stops(), within / 110_574
+    wide = high / max(cos(radians(lat)), 0.05)
+    near = (
+        (metres(lng, lat, stops.lngs[stop] / SCALE, stops.lats[stop] / SCALE), stop)
+        for stop in stops.inside(lng - wide, lat - high, lng + wide, lat + high) if KINDS[stops.kinds[stop]] in ('fuel', 'services')
+    )
+    away, stop = min(near, default=(within + 1, None))
+    return {**stops.show(stop), 'metres': away} if away <= within else None
+
+
 def nearest_on(piece, lng, lat):
     """(metres away, share of the piece passed) for the closest place on a straight piece of road."""
     lat1, lng1, lat2, lng2 = piece

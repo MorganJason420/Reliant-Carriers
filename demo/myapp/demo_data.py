@@ -1,7 +1,9 @@
 """The made-up companies visitors see in the demo. Nobody here is real, and all emails go nowhere."""
 from datetime import timedelta
 from decimal import Decimal
+from hashlib import sha256
 from math import asin, cos, radians, sin, sqrt
+from pathlib import Path
 
 from cities.models import City
 from django.contrib.gis.geos import Point
@@ -9,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, LoadRequest, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -215,6 +217,17 @@ def fill(company, driver_user, sample):
         TripPaper(trip=abroad, key=paper['key'], status=TripPaper.Status.READY)
         for paper in [paper for paper in papers if not paper['depends']][::2]
     )
+
+    # Receipts for the last three fill-ups. Two have the same photo, so there is something to check (see pumps.py)
+    paper = Path(__file__).with_name('demo_receipt.jpg').read_bytes()
+    recent = FillUp.objects.filter(vehicle__company=company).order_by('-filled_at')[:3]
+    for number, one in enumerate(recent):
+        photo = paper if number < 2 else paper + b'\n'
+        FuelReceipt.objects.create(fill_up=one, photo=photo, fingerprint=sha256(photo).hexdigest(), added_by=one.driver.user)
+        town = next(town for town in towns if town[0] == one.place)
+        one.location = one.arrived_location = Point(town[2], town[1])
+        one.arrived_at, one.receipt_number = one.filled_at - timedelta(minutes=18 - number), f'DEMO-{4410 + number}'
+        one.save()
 
     # Clients asking for a truck: one the company knows, and two new ones
     ClientLink.objects.create(company=company)

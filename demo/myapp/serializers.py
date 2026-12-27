@@ -176,6 +176,16 @@ class NewFillUpSerializer(MaybeLateSerializer):
     currency = serializers.CharField()
     full_tank = serializers.BooleanField()
     phone_key = serializers.CharField(max_length=40, required=False)
+    # Where and how long ago the driver pressed "I have stopped for fuel", counted back from this fill-up
+    stopped_seconds = serializers.IntegerField(min_value=0, max_value=12 * 60 * 60, required=False)
+    stopped_lat = serializers.FloatField(min_value=-90, max_value=90, required=False)
+    stopped_lng = serializers.FloatField(min_value=-180, max_value=180, required=False)
+    receipt_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    receipt = serializers.CharField(required=False)
+
+    def validate_receipt(self, text):
+        from .pumps import read_photo  # pumps.py needs this file first
+        return read_photo(text)
 
     def validate_currency(self, currency):
         if currency not in self.context['currencies']:
@@ -200,6 +210,9 @@ class NewFillUpSerializer(MaybeLateSerializer):
         # The phone may send the same fill-up twice when the signal is poor
         if vehicle.fill_ups.filter(odometer_km=km, litres=litres).exists():
             raise serializers.ValidationError({'detail': 'This fill-up has already been saved.'})
+        lat, lng = data.pop('stopped_lat', None), data.pop('stopped_lng', None)
+        if None not in (lat, lng) and math.isfinite(lat) and math.isfinite(lng):
+            data['arrived_location'] = Point(lng, lat, srid=4326)
         return {**data, 'litres': litres, 'odometer_km': km}
 
 
@@ -211,6 +224,9 @@ class FillUpSerializer(serializers.ModelSerializer):
     class Meta:
         model = FillUp
         fields = ['id', 'filled_at', 'sent_at', 'volume', 'odometer', 'cost', 'currency', 'full_tank', 'place', 'added_by']
+
+    def to_representation(self, fill_up):
+        return {**super().to_representation(fill_up), **self.context['more'](fill_up)}
 
     def get_volume(self, fill_up):
         return round(float(fill_up.litres / self.context['units'].litres), 2)

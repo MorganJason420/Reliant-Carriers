@@ -38,16 +38,17 @@ from .compare import LEARNED, follow_records, old_figures
 from .dashboard import last_seen, papers_running_out
 from .asking import offer_to
 from .eta import expect, late_by
-from .fuel import METRIC
+from .fuel import METRIC, units_for
 from .maps import in_unit
 from .matcher import find_matches, load_of
-from .models import Company, RestChoice, Suggestion, TripOffer, Trips, TripStep
+from .models import Company, FillUp, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
 from .prices import units_of
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
+from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
 from .steps import minutes, stage
@@ -58,6 +59,7 @@ LOOK_BACK = timedelta(days=30)  # for finished trips
 BORDER_SOON = timedelta(days=7)  # some papers take days to get
 PLAN_AHEAD = timedelta(days=14)
 RETURN_SOON = timedelta(days=5)
+FUEL_BACK, RECEIPT_WEEK, RECEIPT_WAITS = timedelta(days=14), timedelta(days=7), timedelta(hours=12)
 LONG_EMPTY = 100_000  # metres. Shorter ones are only on the return loads page.
 FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
 Action, Status = Suggestion.Action, Suggestion.Status
@@ -587,6 +589,38 @@ def old_prices(company, now):
         yield Problem(f'figure:{name}:{typed}:{int(change * 5)}', write, owner_only=True)
 
 
+def fuel_to_check(company, now):
+    """Fill-ups that do not fit, and one message a week for each driver whose receipts are missing."""
+    fills = lately(company, now, FUEL_BACK)
+    looker, missing = Looker(company, fills), {}
+    for one in fills:
+        checks = looker.look(one)
+        if needs_look(checks) and not one.checked_at:
+            def write(one=one, checks=checks):
+                units = units_for(one.vehicle)
+                who = f'{person_name(one.driver)} added' if one.driver else 'Someone added'
+                return suggest(
+                    f"Fuel to check: {one.vehicle.registration_number}{f', near {one.place}' if one.place else ''}",
+                    f"{who} {float(one.litres / units.litres):,.0f} {units.volume} for {cash(one.cost, one.currency)}, {long(now - one.filled_at)} ago. "
+                    + ' '.join(check['text'] for check in checks if check['level'] == 'check') + ' There may be a good reason, so ask first.',
+                    link='/fuel')
+            yield Problem(f'fuel_check:{one.id}', write, one.trip)
+        if has_no_receipt(checks) and one.driver and now - RECEIPT_WEEK < one.filled_at < now - RECEIPT_WAITS:
+            missing.setdefault(one.driver, []).append(one)
+    for driver, ones in missing.items():
+        def write_missing(driver=driver, ones=ones):
+            contact, count = to_driver(driver), len(ones)
+            lines = '\n'.join(
+                f"- {day(one.filled_at)}, {one.vehicle.registration_number}{f', near {one.place}' if one.place else ''}, {cash(one.cost, one.currency)}" for one in ones[:10])
+            return suggest(
+                f"{person_name(driver)}: {count} fuel receipt{'s are' if count > 1 else ' is'} missing",
+                'Receipts protect the driver as well as the company. They can add a photo on the trip, also after it is closed.', Action.MESSAGE, '/fuel',
+                letter(company, contact['name'], (
+                    f"Could you please add a photo of the receipt{'s' if count > 1 else ''} for this fuel? Open the trip in the app and look under Fuel.\n\n{lines}"
+                    '\n\nIf you no longer have one, please tell us.')), contact=contact)
+        yield Problem(f"receipts:{driver.id}:{now:%G-%V}", write_missing)
+
+
 def find(company, is_owner):
     now = timezone.now()
     trips = company.trips.select_related('client', 'vehicle__registration_country', 'driver', 'co_driver', 'company').prefetch_related('steps')
@@ -609,6 +643,7 @@ def find(company, is_owner):
     yield from deliveries_to_close(on_road, now)
     yield from empty_returns(company, now)
     yield from bad_stops(company, now)
+    yield from fuel_to_check(company, now)
     if is_owner:  # money is for owners only
         yield from late_payments(company)
         yield from finished_trips(company, now)
@@ -720,6 +755,8 @@ def carry_out(suggestion, details, user):
         return f'Invoice {invoice.name} was made, for {cash(invoice.total, invoice.currency)}.', None
     if suggestion.action == Action.MESSAGE:
         return 'The message was approved, to be sent by a person.', None
+    if suggestion.key.startswith('fuel_check:'):
+        mark_checked(FillUp.objects.get(id=int(suggestion.key.split(':')[1])), user)
     return 'Marked as handled.', None
 
 
