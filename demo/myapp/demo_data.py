@@ -7,7 +7,7 @@ from cities.models import City
 from django.contrib.gis.geos import Point
 from django.utils import timezone
 
-from .fuel import KM_PER_MILE
+from .fuel import KM_PER_MILE, METRIC
 from .models import (
     Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
 )
@@ -170,7 +170,7 @@ def fill(company, driver_user, sample):
         leaves = now - timedelta(days=days_ago, hours=6)
         done = trip(who, truck, start, finish, leaves, leaves + timedelta(hours=10), Trips.Status.COMPLETED, number % 3)
         km = road_km(towns[start], towns[finish])
-        fuel(truck, done, who, leaves, Decimal(60), odometers[truck.id], towns[start][0])
+        fuel(truck, done, who, leaves, Decimal(14), odometers[truck.id], towns[start][0])
         odometers[truck.id] += km
         used = Decimal(km * (30 + number * 7 % 5) / 100).quantize(Decimal('0.1'))
         fuel(truck, done, who, leaves + timedelta(hours=9), used, odometers[truck.id], towns[finish][0])
@@ -219,9 +219,21 @@ def fill(company, driver_user, sample):
     # Clients asking for a truck: one the company knows, and two new ones
     ClientLink.objects.create(company=company)
     # For price estimates (see prices.py). Everything else there comes from the trips above.
-    from .prices import units_of
-    company.usual_costs = {'day_rate': str(sample['day']), 'currency': sample['currency'], 'units': units_of(company).consumption}
+    from .prices import number, units_of
+    old_price = number(sample['litre'] * Decimal('0.85'))  # typed long ago, so the agent has something to say
+    company.usual_costs = {'day_rate': str(sample['day']), 'fuel_price': number(Decimal(old_price) * units_of(company).litres),  'currency': sample['currency'], 'units': units_of(company).consumption}
     company.save(update_fields=['usual_costs'])
+    # A finished trip that began as a request, to compare with what it was expected to cost (see compare.py)
+    km = Decimal(done.estimated_distance_miles) * KM_PER_MILE / units_of(company).km
+    LoadRequest.objects.create(
+        company=company, company_name=done.client.company_name, contact_person='Demo contact', email='client@example.com',
+        pickup_name=towns[start][0], drop_off_name=towns[finish][0], pickup_date=done.pickup_time.date(),
+        cargo=done.cargo.first().description, quantity=40, status=LoadRequest.Status.ACCEPTED, trip=done, decided_at=done.pickup_time - 48 * hour,
+        price=done.price, price_currency=sample['currency'], estimate={
+            **company.usual_costs, 'distance': number(km, '1'), 'consumption': '35' if units_of(company) is METRIC else '7',
+            'road_rate': number(3 * sample['fee'] / km, '0.001'), 'empty_percent': '50', 'stop_hours': '2', 'profit_percent': '15',
+        },
+    )
     for name, email, start, end, wanted, load in (
         (sample['clients'][0], 'client@example.com', 0, 2, 4, 0), ('Sunrise Traders (new)', 'sunrise@example.com', 3, 0, 6, 2),
         # On the way for the driver who would drive back empty after the next trip (see returns.py)

@@ -56,6 +56,16 @@ def volume_per_gallon(units):
     return (LITRES_PER_US_GALLON if units.volume == 'US gallons' else LITRES_PER_UK_GALLON) / units.litres
 
 
+def page_units(units):
+    """For the sum in estimate.js"""
+    return {'distance': units.distance, 'volume': units.volume[:-1], 'consumption': units.consumption, 'volume_per_gallon': volume_per_gallon(units)}
+
+
+def working_day(company, units):
+    speed = speed_in(company.country.code if company.country else None).usual
+    return {'speed': round(speed / float(units.km)), 'working_hours': WORKING_HOURS}
+
+
 def number(value, places='0.01'):
     """Like 185.5, never 185.50 or 1.9E+2"""
     return f'{Decimal(value).quantize(Decimal(places)).normalize():f}'
@@ -163,13 +173,11 @@ def show_estimate(one, currency=None):
     currency = currency or (one.price_currency if saved else company.usual_costs.get('currency') or home) or 'USD'
     road = one.pickup_town and one.drop_off_town and find_road(one.pickup_town.location, one.drop_off_town.location)
     client = company.clients.filter(email__iexact=one.email).first() if one.email else None
-    speed = speed_in(company.country.code if company.country else None).usual
     return Response({
-        'units': {'distance': units.distance, 'volume': units.volume[:-1], 'consumption': units.consumption, 'volume_per_gallon': volume_per_gallon(units)},
+        'units': page_units(units), **working_day(company, units),
         'currency': currency, 'currencies': currency_list(),
         'distance': in_unit(road['metres'], company)['value'] if road else None, 'has_ferry': bool(road and road['has_ferry']),
         'figures': {**usual_figures(company, currency, units, now), 'stop_hours': time_at_stops(one, company, client and client.id, now)},
-        'speed': round(speed / float(units.km)), 'working_hours': WORKING_HOURS,
         'has_usual': any(name in company.usual_costs for name in USUAL),
         'saved': {**saved, 'price': one.price} if saved and one.price_currency == currency else None,
         'before': paid_before(company, one),

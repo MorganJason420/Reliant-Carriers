@@ -717,6 +717,7 @@ class Suggestion(models.Model):
         SWAP_TRUCK = 'swap_truck', 'Change the truck'
         INVOICE = 'invoice', 'Make the invoice'
         OFFER = 'offer', 'Offer the trip to another driver'
+        FOLLOW = 'follow', 'Follow the records for a usual figure'
         CHECK = 'check', 'Look at it'
 
     class Status(models.TextChoices):

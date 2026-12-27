@@ -3566,6 +3566,128 @@ class PriceTests(LoggedInTestCase):
         self.assertEqual((line['trip'], line['client'], line['price']), (sold.id, 'Coffee Ltd', 90000))
 
 
+class CompareTests(LoggedInTestCase):
+    def setUp(self):
+        self.kenya = make_country()
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.company.country = self.kenya
+        self.company.save()
+        self.truck, self.now, self.odometer = make_vehicle(self.kenya), timezone.now(), 1000
+        self.log_in(self.boss)
+
+    def trip(self, days=2, fuel_price=200, used=30, tolls=1000, currency='KES', status='completed'):
+        """100 km, with a full tank before and after."""
+        start = self.now - timedelta(days=days)
+        trip = make_trip(self.me, vehicle=self.truck, status=status, estimated_distance_miles=100 / 1.609344, price=50000, price_currency='KES',
+                         pickup_time=start, drop_off_time=start + timedelta(hours=9))
+        for litres, km in ((Decimal('0.3'), 0), (used, 100)):  # 1 km since the last trip
+            self.odometer += km
+            FillUp.objects.create(vehicle=self.truck, trip=trip, litres=litres, odometer_km=self.odometer, cost=litres * fuel_price,
+                                  currency=currency, filled_at=start + timedelta(hours=km / 20))
+        self.odometer += 1
+        if tolls:
+            Expense.objects.create(trip=trip, kind='toll', amount=tolls, currency=currency)
+        return trip
+
+    def asked(self, trip, **figures):
+        return LoadRequest.objects.create(
+            company=self.company, company_name='Tea', pickup_name='A', drop_off_name='B', pickup_date=timezone.localdate(), cargo='Tea', trip=trip,
+            status='accepted', price=48000, price_currency='KES', estimate={
+                'units': 'litres per 100 km', 'distance': '100', 'fuel_price': '180', 'consumption': '30', 'road_rate': '5', **figures})
+
+    def look(self, trip):
+        response = self.client.get(f'/api/trips/{trip.id}/estimate/')
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def usual(self, **figures):
+        self.company.usual_costs = {'currency': 'KES', 'units': 'litres per 100 km', **figures}
+        self.company.save()
+
+    def agent(self):
+        return [line for line in self.client.get('/api/agent/').data['suggestions'] if line['action'] == 'follow']
+
+    # --- One trip ---
+
+    def test_only_owners_of_the_company_see_it(self):
+        trip = self.trip()
+        self.asked(trip)
+        for user, status in ((self.office, 403), (self.me.user, 403), (make_member('stranger', company=make_company('Other Ltd')), 404)):
+            self.log_in(user)
+            self.assertEqual(self.client.get(f'/api/trips/{trip.id}/estimate/').status_code, status)
+
+    def test_real_figures_stand_beside_the_estimate(self):
+        trip = self.trip()
+        self.asked(trip, extra='300')
+        Expense.objects.create(trip=trip, kind='repair', amount=7000, currency='KES')
+        for kind, hours, extra in (
+            ('arrived_pickup', 0, {'planned_at': trip.pickup_time, 'free_minutes': 60}), ('loaded', 1.5, {}), ('left_pickup', 2, {}),
+            ('arrived_drop_off', 9, {'planned_at': trip.drop_off_time, 'free_minutes': 60}), ('delivered', 11, {}),
+        ):
+            TripStep.objects.create(trip=trip, driver=self.me, kind=kind, happened_at=trip.pickup_time + timedelta(hours=hours), **extra)
+        data = self.look(trip)
+        self.assertEqual((data['expected']['fuel_price'], data['expected']['day_rate'], data['price']), ('180', '', 50000))  # the price it has now
+        real = data['real']
+        # The border fee that was expected on top isn't counted again for each km
+        self.assertEqual({name: real[name] for name in ('fuel_price', 'consumption', 'road_rate', 'extra', 'repairs')},
+                         {'fuel_price': '200', 'consumption': '30', 'road_rate': '7', 'extra': '300', 'repairs': '7000'})
+        self.assertIn(real['stop_hours'], ('3.5', '4'))
+
+    def test_what_is_not_known_is_left_out(self):
+        for trip, known in (
+            (self.trip(status='planned'), set()), (self.trip(currency='USD'), {'consumption'}), (self.trip(tolls=0), {'consumption', 'fuel_price'}),
+        ):
+            self.asked(trip)
+            self.assertEqual(set(self.look(trip)['real']), known)
+        self.assertEqual(self.look(self.trip()), {'expected': None})  # it never had an estimate
+        trip = self.trip()
+        self.asked(trip, units='miles per US gallon')
+        self.assertEqual(self.look(trip), {'expected': None})
+
+    # --- What the agent learns ---
+
+    def test_a_typed_figure_that_is_wrong_again_and_again(self):
+        self.usual(fuel_price='150', day_rate='9000')
+        self.trip(3)
+        self.trip(4)
+        self.assertEqual(self.agent(), [])  # two trips are not a pattern
+        self.trip(5)
+        line, = self.agent()
+        self.assertEqual((line['title'], line['offer']['figure']), (
+            'Your usual fuel price looks too low', {'name': 'fuel_price', 'from': '150', 'to': '200'}))
+        self.assertIn('3 of the last 3 trips', line['reason'])
+        self.log_in(self.office)
+        self.assertEqual(self.agent(), [])
+        self.log_in(self.boss)
+        response = self.client.post(f"/api/agent/{line['id']}/", {'decision': 'approve', 'version': line['version']}, format='json')
+        self.assertIn('follows your records now', response.data['result'])
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.usual_costs, {'currency': 'KES', 'units': 'litres per 100 km', 'day_rate': '9000'})
+        self.assertEqual(self.agent(), [])
+
+    def test_small_mixed_or_other_differences_are_left_alone(self):
+        for days, price in ((3, 200), (4, 150), (5, 200), (6, 150)):
+            self.trip(days, fuel_price=price)
+        self.usual(fuel_price='175')  # too high on two, too low on two
+        self.assertEqual(self.agent(), [])
+        self.usual(consumption='29', road_rate='10.5')  # nearly right
+        self.assertEqual(self.agent(), [])
+        self.usual(fuel_price='1', currency='USD')
+        self.assertEqual(self.agent(), [])
+
+    def test_dismissing_holds_until_another_figure_is_typed(self):
+        for days in (3, 4, 5):
+            self.trip(days)
+        self.usual(road_rate='20')
+        line, = self.agent()
+        self.assertIn('may be higher than they need to be', line['reason'])
+        self.client.post(f"/api/agent/{line['id']}/", {'decision': 'dismiss', 'version': line['version']}, format='json')
+        self.assertEqual(self.agent(), [])
+        self.usual(road_rate='25')
+        self.assertEqual(len(self.agent()), 1)
+
+
 class ReturnTests(MatcherCase):
     """Asha and KAA 1 are free in Nairobi and came from Mombasa. Ben and KBB 2 are the other way round."""
 
@@ -4315,11 +4437,14 @@ class DemoTests(LoggedInTestCase):
                     self.assertEqual(day['business'] is not None, role == 'owner')
                     self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 3)
                     found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
-                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check'} | ({'invoice'} if role == 'owner' else set()))
+                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check'} | ({'invoice', 'follow'} if role == 'owner' else set()))
                     if role == 'owner':
                         money = self.client.get('/api/money/?days=90').data
                         self.assertEqual((money['counted'], money['losing'], money['no_price']), (16, 1, 0))
                         self.assertGreater(money['owed'][0]['overdue'], 0)
+                        done = LoadRequest.objects.filter(status='accepted').latest('id').trip_id
+                        compared = self.client.get(f'/api/trips/{done}/estimate/').data['real']
+                        self.assertEqual(set(compared), {'fuel_price', 'consumption', 'road_rate', 'extra', 'repairs', 'stop_hours'})
 
     def test_a_visitor_can_change_roles_and_records(self):
         self.start()

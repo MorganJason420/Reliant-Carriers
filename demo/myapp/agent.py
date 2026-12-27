@@ -10,6 +10,7 @@ What happens on Approve depends on the action:
   swap_truck  the trip gets another truck
   offer       the trip goes to another driver, who is asked to accept it
   invoice     the invoice is made
+  follow      a usual figure the owner typed for prices is forgotten, so the records are used instead
   check       nothing. It only says that someone dealt with it.
 """
 import hashlib
@@ -33,9 +34,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from .borders import not_ready
+from .compare import LEARNED, follow_records, old_figures
 from .dashboard import last_seen, papers_running_out
 from .asking import offer_to
 from .eta import expect, late_by
+from .fuel import METRIC
 from .maps import in_unit
 from .matcher import find_matches, load_of
 from .models import Company, RestChoice, Suggestion, TripOffer, Trips, TripStep
@@ -43,6 +46,7 @@ from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_mon
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
+from .prices import units_of
 from .rest import choice_now, due_at, needs_rest, rest_options, too_tight
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
@@ -565,6 +569,24 @@ def bill(trip, last, now):
     })
 
 
+def old_prices(company, now):
+    """Figures the owner typed for prices, when trip after trip shows something else."""
+    for name, typed, better, off, trips in old_figures(company, now):
+        change = (float(better) - float(typed)) / float(typed)
+        # Miles per gallon are the other way round: less is worse
+        costs_more = (change > 0) != (name == 'consumption' and units_of(company) is not METRIC)
+
+        def write(name=name, typed=typed, better=better, off=off, trips=trips, costs_more=costs_more):
+            return suggest(
+                f"Your usual {LEARNED[name]} {'looks too low' if float(better) > float(typed) else 'looks too high'}",
+                f'You typed {typed}, but it was clearly different on {off} of the last {trips} trips. Your records say {better}. '
+                f"{'Prices worked out with it leave you less than you think.' if costs_more else 'Prices worked out with it may be higher than they need to be.'} "
+                'If you approve, new estimates follow your records, and keep following them. Saved prices do not change.',
+                Action.FOLLOW, '/requests', figure={'name': name, 'from': typed, 'to': better})
+        # Asked again if they type another figure, or for every 20% it gets worse
+        yield Problem(f'figure:{name}:{typed}:{int(change * 5)}', write, owner_only=True)
+
+
 def find(company, is_owner):
     now = timezone.now()
     trips = company.trips.select_related('client', 'vehicle__registration_country', 'driver', 'co_driver', 'company').prefetch_related('steps')
@@ -590,6 +612,7 @@ def find(company, is_owner):
     if is_owner:  # money is for owners only
         yield from late_payments(company)
         yield from finished_trips(company, now)
+        yield from old_prices(company, now)
     yield from papers(company)
 
 
@@ -684,6 +707,10 @@ def carry_out(suggestion, details, user):
         if problem:
             return None, problem
         return f"The trip was offered to {wanted['driver']['name']}, with {wanted['truck']['name']}.", None
+    if suggestion.action == Action.FOLLOW:
+        wanted = offer['figure']
+        follow_records(Company.objects.get(id=suggestion.company_id), wanted['name'])  # locked by api_agent_decision
+        return f"The usual {LEARNED[wanted['name']]} follows your records now, which say {wanted['to']}. You had typed {wanted['from']}.", None
     if suggestion.action == Action.INVOICE:
         wanted = offer['invoice']
         invoice, problem = create_invoice(trip, wanted['due_on'], wanted['tax_percent'], wanted['notes'], include_waiting=True)
