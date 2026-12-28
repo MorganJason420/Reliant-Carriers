@@ -6,6 +6,7 @@ agent. Each suggestion is saved in the Suggestion table, with who decided what a
 
 What happens on Approve depends on the action:
   message     the words are saved, and the person sends them from their own WhatsApp or email. The app sends nothing.
+  reply       the answer shows on the client's private page of that invoice (see bills.py)
   close_trip  the trip is marked as completed
   swap_truck  the trip gets another truck
   offer       the trip goes to another driver, who is asked to accept it
@@ -35,6 +36,7 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from .bills import delivery_of, open_questions, save_reply
 from .borders import not_ready
 from .compare import LEARNED, follow_records, old_figures
 from .dashboard import last_seen, papers_running_out
@@ -44,7 +46,7 @@ from .fuel import METRIC, units_for
 from .maps import in_unit
 from .roads import find_road
 from .matcher import find_matches, load_of
-from .models import Company, FillUp, LoadRequest, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
+from .models import Company, FillUp, InvoiceAnswer, LoadRequest, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .payments import client_of, pay_records
@@ -57,7 +59,7 @@ from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
 from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, repeated, skip, to_prepare
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
-from .steps import minutes, stage
+from .steps import minutes, stage, stops
 from .surcharge import fuel_surcharge, is_added
 from .views import CLOSED, refuse
 
@@ -552,11 +554,64 @@ def empty_returns(company, now):
             yield Problem(f'empty_return:{leg.trip.id}', write_client, leg.trip)
 
 
+def proof(question):
+    """An answer from what is on record. Where nothing is, it only promises to look."""
+    invoice, trip, About = question.invoice, question.invoice.trip, InvoiceAnswer.About
+    points = {'pickup': trip.pickup_location, 'drop_off': trip.drop_off_location}
+    look = 'We are checking this, and will come back to you.'
+    if question.about == About.WAITING:
+        lines = [
+            f"At the {'pickup' if stop['stop'] == 'pickup' else 'drop-off'}, the truck was planned for {local(stop['planned_at'], points[stop['stop']])} and arrived "
+            f"{local(stop['arrived_at'], points[stop['stop']])}. It was released {local(stop['ended_at'], points[stop['stop']])}, so it waited "
+            f"{long(timedelta(minutes=stop['waited_minutes']))}. The agreed free time is {long(timedelta(minutes=stop['free_minutes']))}."
+            for stop in stops(trip, timezone.now()) if stop['over_minutes'] and stop['ended_at']
+        ]
+        if lines and invoice.waiting_fee:
+            return ' '.join(lines) + (
+                f' The invoice charges {long(timedelta(minutes=invoice.waiting_minutes))} at {cash(invoice.waiting_rate, invoice.currency)} an hour. '
+                'The clock starts when the truck arrives, or at the planned time if it is early.')
+    elif question.about == About.FUEL and invoice.fuel_note:
+        return f'This is how the fuel amount was worked out. {invoice.fuel_note} You can check this price with the source it names.'
+    elif question.about == About.DELIVERY:
+        delivered = delivery_of(trip)
+        if delivered:
+            by = f' by {delivered.receiver_name}' if delivered.receiver_name else ''
+            return (
+                f"The goods were received{by} on {local(delivered.happened_at, trip.drop_off_location)}. "
+                f"{'The signature is on this page.' if delivered.signature else 'The driver recorded that they could not sign.'} "
+                'If something was missing or damaged, please tell us what, and how much.')
+    elif question.about == About.PAID:
+        look = 'We are looking for your payment, and will confirm it as soon as we find it. If you did not send the date and the reference yet, please do.'
+    elif question.about == About.PRICE:
+        look = f'The price on this invoice is {cash(invoice.price, invoice.currency)} before tax and extras. We are checking it against what we agreed, and will come back to you.'
+    return look
+
+
+def questions(company):
+    """A client says a bill is wrong. Each day without an answer is a day later that it is paid."""
+    for one in open_questions(company).select_related('invoice__trip', 'invoice__client'):
+        def write(one=one):
+            invoice = one.invoice
+            reason = f'{one.name} wrote about "{one.get_about_display()}" {long(timezone.now() - one.created_at)} ago: "{one.note}"'
+            if one.about == InvoiceAnswer.About.PAID:
+                reason += ' Look in your bank account first. If the money is there, mark the invoice as paid instead.'
+            else:
+                reason += ' If they are right, cancel the invoice and make a new one instead.'
+            contact = {'name': invoice.client_contact or invoice.client_name, 'email': invoice.client_email, 'phone': invoice.client.phone if invoice.client else ''}
+            return suggest(f'{invoice.client_name} has a question about {invoice.name}', reason, Action.REPLY, f'/invoices/{invoice.id}', proof(one), contact=contact)
+        yield Problem(f'question:{one.id}', write, one.invoice.trip, owner_only=True)
+
+
 def late_payments(company):
-    for invoice in overdue(company):
+    asked = set(open_questions(company).values_list('invoice', flat=True))
+    for invoice in overdue(company).prefetch_related('answers'):
+        if invoice.id in asked:  # they get an answer first, not a reminder
+            continue
+
         def write(invoice=invoice):
             total, late = cash(invoice.total, invoice.currency), (timezone.localdate() - invoice.due_on).days
             days = f"{late} {'day' if late == 1 else 'days'}"
+            link = invoice.links.filter(ended_at=None).first()
             client = invoice.trip.client  # for the phone. The name and email are the ones on the invoice.
             contact = {
                 'name': invoice.client_contact or invoice.client_name, 'email': invoice.client_email,
@@ -566,9 +621,11 @@ def late_payments(company):
                 f'Invoice {invoice.name} for {total} was due on {day(invoice.due_on)}. '
                 'If you have already paid it, thank you, and please ignore this message. '
                 'If not, could you please tell us when we can expect the payment?'
+                + (f'\n\nYou can see it here, with the proof of delivery:\n{settings.FRONTEND_URL}/bill#{link.code}' if link else '')
             ))
             return suggest(
-                f'{invoice.name} is overdue: {invoice.client_name}', f'{total} was due {days} ago.',
+                f'{invoice.name} is overdue: {invoice.client_name}',
+                f"{total} was due {days} ago.{' They said it looks right.' if invoice.said == 'right' else ''}",
                 Action.MESSAGE, f'/invoices/{invoice.id}', text, contact=contact,
             )
         yield Problem(f'overdue:{invoice.id}', write, invoice.trip, owner_only=True)
@@ -591,6 +648,9 @@ def asking_while_owing(company):
             reason = f"{owed} is overdue ({names}), the oldest by {late} {'day' if late == 1 else 'days'}."
             if record['usual_days'] and record['usual_days'] > 0:
                 reason += f" They usually pay {record['usual_days']} {'day' if record['usual_days'] == 1 else 'days'} late."
+            asked = open_questions(company).filter(invoice__client=client).values_list('invoice__number', flat=True)
+            if asked:
+                reason += f" They have a question about {', '.join(f'INV-{number:04d}' for number in asked)}, so answer that first."
             reason += ' You can ask for the payment first, or ask to be paid before this trip.'
             if not is_sure:
                 reason += ' Only the name matches your client, not the email, so check that the request is really from them.'
@@ -784,6 +844,7 @@ def find(company, is_owner):
     yield from bad_stops(company, now)
     yield from fuel_to_check(company, now)
     if is_owner:  # money is for owners only
+        yield from questions(company)
         yield from asking_while_owing(company)
         yield from late_payments(company)
         yield from finished_trips(company, now)
@@ -838,7 +899,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue', 'owes')
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue', 'owes', 'question')
         or suggestion.offer.get('regular', {}).get('is_soon', False),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),
@@ -904,6 +965,10 @@ def carry_out(suggestion, details, user):
             return None, problem
         suggestion.link = f'/invoices/{invoice.id}'
         return f'Invoice {invoice.name} was made, for {cash(invoice.total, invoice.currency)}.', None
+    if suggestion.action == Action.REPLY:
+        if not save_reply(int(suggestion.key.split(':')[1]), suggestion.message, user):
+            return None, 'This question was already answered.'
+        return "Your answer is on the client's private page of this invoice.", None
     if suggestion.action == Action.MESSAGE:
         return 'The message was approved, to be sent by a person.', None
     if suggestion.key.startswith('fuel_check:'):
@@ -942,7 +1007,7 @@ def api_agent_decision(request, suggestion_id):
             details = problem.write()
             if data.get('version') != version_of(details):
                 return refuse('This suggestion has changed since you opened it. Please look at it again.')
-            if suggestion.action == Action.MESSAGE:
+            if suggestion.action in (Action.MESSAGE, Action.REPLY):
                 if not data.get('message'):
                     raise serializers.ValidationError({'message': 'Please write a message.'})
                 suggestion.message = data['message']

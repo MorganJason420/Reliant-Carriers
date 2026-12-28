@@ -13,6 +13,7 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from .bills import open_questions
 from .borders import not_ready
 from .dashboard import papers_running_out
 from .models import Driver, Notification, TripOffer, Trips, TripStep
@@ -128,6 +129,12 @@ def needs_attention(user):
             for line in papers_running_out(user.membership.company)
         )
         if user.membership.is_owner:
+            found.update(
+                (f'question:{one.id}', {
+                    'kind': 'question', 'name': one.invoice.name, 'client': one.invoice.client_name, 'about': one.get_about_display(),
+                    'time': one.created_at, 'link': f'/invoices/{one.invoice_id}',
+                }) for one in open_questions(user.membership.company)
+            )
             found.update(
                 (f'overdue:{invoice.id}', {
                     'kind': 'overdue', 'name': invoice.name, 'client': invoice.client_name, 'date': invoice.due_on,

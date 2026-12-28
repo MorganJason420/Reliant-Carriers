@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, LoadRequest, RegularTrip, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -152,7 +152,7 @@ def fill(company, driver_user, sample):
             return
         over = 120 if number % 3 == 1 else 0
         due = day + timedelta(days=14 if number % 3 else 7)  # the first client pays late, and asks for another truck
-        Invoice.objects.create(
+        invoice = Invoice.objects.create(
             company=company, trip=on_trip, number=number + 1, issued_on=day, due_on=due,
             paid_on=due + timedelta(days=(10, 0, 2)[number % 3]) if trips_after > 9 else None, client=on_trip.client, client_name=on_trip.client.company_name, client_contact='Demo contact',
             client_email='client@example.com', description=f'Transport, trip {on_trip.id}, truck {on_trip.vehicle.registration_number}',
@@ -160,6 +160,11 @@ def fill(company, driver_user, sample):
             waiting_rate=sample['wait'] if over else None, waiting_fee=Decimal(sample['wait']) * over / 60,
             notes='This is a demo invoice. Please do not pay it.',
         )
+        if number == 10:  # its client opened the private link and does not agree with the waiting time (see bills.py)
+            InvoiceLink.objects.create(invoice=invoice, opened_at=now - timedelta(hours=20))
+            InvoiceAnswer.objects.create(
+                invoice=invoice, kind=InvoiceAnswer.Kind.WRONG, about=InvoiceAnswer.About.WAITING, name='Demo contact',
+                note='You charged us for waiting, but our gate was open. How long did the truck wait?')
 
     # Two months of finished trips: more in recent weeks, each starting and ending with a full tank
     odometers = {truck.id: 210000 + number * 35000 for number, truck in enumerate(trucks)}

@@ -30,7 +30,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.authtoken.models import Token
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from .border_rules import SOURCES, papers_for
 from .borders import fewest_borders, suggest_route
@@ -39,7 +39,7 @@ from .eta import expect
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
     RestChoice, SosAlert, StopRating, TripOffer,
-    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, LoadRequest, Membership,
+    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, Membership,
     Notification, RegularTrip, Suggestion, TripPaper,
     Trips, TripStep, Vehicle,
 )
@@ -5179,6 +5179,173 @@ class PaymentTests(LoggedInTestCase):
         self.assertEqual(Invoice.objects.get().client, self.customer)
 
 
+class BillTests(LoggedInTestCase):
+    """The private link for one invoice: what a client sees, and what they can say about it."""
+
+    def setUp(self):
+        cache.clear()
+        self.kenya, self.today = make_country(), timezone.localdate()
+        self.me, self.boss = make_driver('me'), make_member('boss')
+        self.company, self.now = self.me.company, timezone.now()
+        self.customer = Client.objects.create(
+            company=self.company, company_name='Tea', contact_person='Mary', email='mary@example.com', phone='+254700', free_waiting_minutes=120)
+        self.trip = make_trip(self.me, client=self.customer, status='completed', price=1000, price_currency='KES', pickup_time=self.now - timedelta(hours=20))
+        for kind, hours in zip(TripStep.Kind.values, (20, 16, 15, 10, 9)):  # five hours at the pickup, one at the drop-off
+            arrives = 'arrived' in kind
+            TripStep.objects.create(
+                trip=self.trip, driver=self.me, kind=kind, happened_at=self.now - timedelta(hours=hours), location=self.trip.pickup_location,
+                planned_at=self.now - timedelta(hours=hours) if arrives else None, free_minutes=120 if arrives else None,
+                receiver_name='Peter' if kind == 'delivered' else '', signature=[[[1, 2], [3, 4]]] if kind == 'delivered' else [])
+        self.invoice = Invoice.objects.create(
+            company=self.company, trip=self.trip, client=self.customer, number=1, due_on=self.today - timedelta(days=2), client_name='Tea',
+            client_contact='Mary', client_email='mary@example.com', description='Transport', currency='KES', price=1000,
+            waiting_minutes=180, waiting_rate=100, waiting_fee=300)
+        self.url = f'/api/invoices/{self.invoice.id}/link/'
+        self.log_in(self.boss)
+        self.code = self.client.post(self.url).data['code']
+
+    def as_client(self, path='', **data):
+        """Sent without a login, like a client's browser does."""
+        return APIClient().post(f'/api/bill/{path}', {'code': self.code, **data}, format='json')
+
+    def question(self, about='waiting', **data):
+        return self.as_client('answer/', kind='wrong', about=about, name='Mary', note='Too long', **data)
+
+    def suggestions(self):
+        return self.client.get('/api/agent/').data['suggestions']
+
+    def test_the_client_sees_the_bill_and_its_proof_and_nothing_else(self):
+        self.assertIsNone(self.client.get(self.url).data['opened_at'])
+        Driver.objects.update(firstname='Wafula', lastname='Otieno')
+        Expense.objects.create(trip=self.trip, kind='toll', amount=77777, currency='KES')
+        found = self.as_client().data
+        self.assertEqual((found['invoice']['name'], found['invoice']['total'], found['invoice']['company']), ('INV-0001', 1300, 'Test Haulage'))
+        self.assertEqual([stop['over_minutes'] for stop in found['stops']], [180, 0])
+        self.assertEqual((found['delivery']['receiver_name'], found['can_answer']), ('Peter', True))
+        self.assertNotRegex(str(found), r'77777|Wafula|Otieno|\+254700|-1\.29|replied_by')
+        self.assertIsNotNone(self.client.get(self.url).data['opened_at'])
+
+    def test_bad_codes_and_links_that_ended(self):
+        for code in ('', 'x', None, 5, ['a']):
+            with self.subTest(code):
+                self.assertEqual(self.as_client(code=code).status_code, 404)
+        share = ClientLink.objects.create(company=self.company, trip=self.trip)
+        self.assertEqual(self.as_client(code=share.code).status_code, 404)
+        self.assertEqual(APIClient().post('/api/follow/', {'code': self.code}).status_code, 404)
+        self.assertEqual(APIClient().post('/api/ask/', {'code': self.code}).status_code, 404)
+        self.assertEqual(self.client.post(self.url).data['code'], self.code)  # the same one until it is switched off
+        self.assertIsNone(self.client.delete(self.url).data['code'])
+        self.assertEqual((self.as_client().status_code, self.question().status_code), (404, 404))
+        self.assertNotEqual(self.client.post(self.url).data['code'], self.code)
+
+    def test_it_ends_a_month_after_it_was_paid_or_cancelled(self):
+        for days, status in ((30, 200), (31, 404)):
+            with self.subTest(days):
+                Invoice.objects.update(paid_on=self.today - timedelta(days=days), cancelled_at=None)
+                self.assertEqual(self.as_client().status_code, status)
+                Invoice.objects.update(paid_on=None, cancelled_at=self.now - timedelta(days=days))
+                self.assertEqual(self.as_client().status_code, status)
+
+    def test_only_owners_of_the_company_can_use_the_links(self):
+        rival = make_member('rival', company=Company.objects.create(name='Rival'))
+        self.question()
+        answer = {'answer': InvoiceAnswer.objects.get().id, 'reply': 'No'}
+        for user, status in ((make_member('office', 'dispatcher'), 403), (self.me.user, 403), (rival, 404)):
+            self.log_in(user)
+            for method in ('get', 'post', 'delete'):
+                with self.subTest(user=user, method=method):
+                    self.assertEqual(getattr(self.client, method)(self.url).status_code, status)
+            self.assertEqual(self.client.post(self.url.replace('link', 'reply'), answer).status_code, status)
+            if status == 403 and user != self.me.user:
+                self.assertNotIn('INV-0001', str(self.suggestions()))
+                self.assertNotIn('INV-0001', str(self.client.get('/api/notifications/').data))
+        self.assertIsNone(InvoiceLink.objects.get().ended_at)
+
+    def test_saying_it_is_right(self):
+        found = self.as_client('answer/', kind='right', name='Mary', note='ignored').data
+        self.assertEqual([(one['kind'], one['note']) for one in found['answers']], [('right', '')])
+        self.as_client('answer/', kind='right', name='Mary')  # pressed twice
+        self.assertEqual(InvoiceAnswer.objects.count(), 1)
+        self.assertEqual(self.client.get('/api/invoices/').data['invoices'][0]['said'], 'right')
+        self.assertIsNone(Invoice.objects.get().paid_on)
+        line, = [one for one in self.suggestions() if 'INV-0001 is overdue' in one['title']]
+        self.assertIn('They said it looks right.', line['reason'])
+        self.assertIn(f'/bill#{self.code}', line['message'])
+
+    def test_what_a_question_needs(self):
+        for wrong in ({}, {'kind': 'maybe', 'name': 'M'}, {'kind': 'right'}, {'kind': 'wrong', 'name': 'M', 'note': 'x'},
+                      {'kind': 'wrong', 'name': 'M', 'about': 'price'}, {'kind': 'wrong', 'name': 'M', 'about': 'price', 'note': 'x' * 1001}):
+            with self.subTest(wrong):
+                self.assertEqual(self.as_client('answer/', **wrong).status_code, 400)
+        self.assertEqual(self.question().status_code, 200)
+        self.assertEqual(self.question().status_code, 400)  # one at a time
+
+    def test_the_agent_prepares_an_answer_from_the_record(self):
+        self.question()
+        self.assertIn('question', [one['kind'] for one in self.client.get('/api/notifications/').data['items']])
+        titles = [one['title'] for one in self.suggestions()]
+        self.assertEqual([title for title in titles if 'INV-0001' in title], ['Tea has a question about INV-0001'])  # and no reminder to pay
+        line = next(one for one in self.suggestions() if 'question' in one['title'])
+        self.assertIn('so it waited 5h 0m. The agreed free time is 2h 0m.', line['message'])
+        self.assertIn('charges 3h 0m at KES 100.00 an hour', line['message'])
+        self.assertEqual((line['action'], line['urgent'], line['offer']['contact']['phone']), ('reply', True, '+254700'))
+        url, decision = f"/api/agent/{line['id']}/", {'decision': 'approve', 'version': line['version']}
+        self.assertEqual(self.client.post(url, decision).status_code, 400)  # needs words
+        self.assertEqual(self.client.post(url, {**decision, 'message': 'It waited.'}).status_code, 200)
+        answer, = self.as_client().data['answers']
+        self.assertEqual(answer['reply'], 'It waited.')
+        self.assertEqual(InvoiceAnswer.objects.get().replied_by, self.boss)
+        self.assertTrue([one for one in self.suggestions() if 'is overdue' in one['title']])  # now it is a late payment again
+        self.assertEqual(self.question(about='price').status_code, 200)  # they may ask again
+
+    def test_the_words_for_each_question(self):
+        self.question()
+        for about, words in (('fuel', 'We are checking'), ('delivery', 'received by Peter'), ('paid', 'looking for your payment'),
+                             ('price', 'KES 1,000.00'), ('details', 'We are checking'), ('other', 'We are checking')):
+            with self.subTest(about):
+                InvoiceAnswer.objects.update(about=about)
+                self.assertIn(words, next(one for one in self.suggestions() if 'question' in one['title'])['message'])
+        Invoice.objects.update(fuel_note='Diesel was dearer.')
+        InvoiceAnswer.objects.update(about='fuel')
+        self.assertIn('Diesel was dearer.', next(one for one in self.suggestions() if 'question' in one['title'])['message'])
+        TripStep.objects.all().delete()  # nothing on record, so nothing is claimed
+        InvoiceAnswer.objects.update(about='waiting')
+        self.assertIn('We are checking', next(one for one in self.suggestions() if 'question' in one['title'])['message'])
+        self.assertIsNone(self.as_client().data['delivery'])
+
+    def test_the_owner_replies_once(self):
+        self.question()
+        url, answer = self.url.replace('link', 'reply'), InvoiceAnswer.objects.get().id
+        self.assertEqual(self.client.post(url, {'answer': answer, 'reply': ' '}).status_code, 400)
+        self.assertEqual(self.client.post(url, {'answer': answer, 'reply': 'Sorry'}).data['answers'][0]['reply'], 'Sorry')
+        self.assertEqual(self.client.post(url, {'answer': answer, 'reply': 'Again'}).status_code, 400)
+        self.assertEqual(self.client.get('/api/invoices/').data['invoices'][0]['said'], 'answered')
+
+    def test_agreeing_after_all_closes_the_question(self):
+        self.question()
+        self.as_client('answer/', kind='right', name='Mary')
+        self.assertFalse([one for one in self.suggestions() if 'question' in one['title']])
+        self.assertEqual(Invoice.objects.get().said, 'right')
+
+    def test_a_paid_or_cancelled_invoice_takes_no_answers(self):
+        self.question()
+        for change in ({'paid_on': self.today}, {'paid_on': None, 'cancelled_at': self.now}):
+            with self.subTest(change):
+                Invoice.objects.update(**change)
+                self.assertFalse(self.as_client().data['can_answer'])
+                self.assertEqual(self.as_client('answer/', kind='right', name='M').status_code, 400)
+                self.assertFalse([one for one in self.suggestions() if 'question' in one['title']])
+        self.client.delete(self.url)
+        self.assertEqual(self.client.post(self.url).status_code, 400)
+
+    def test_answers_are_limited(self):
+        with patch('myapp.bills.ANSWERS_PER_ADDRESS', 2):
+            self.assertEqual([self.as_client('answer/', kind='right', name='M').status_code for _ in range(3)], [200, 200, 429])
+        cache.clear()
+        with patch('myapp.bills.ANSWERS_PER_INVOICE', 1):
+            self.assertEqual(self.question().status_code, 400)
+
+
 class DemoTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()
@@ -5206,6 +5373,11 @@ class DemoTests(LoggedInTestCase):
         self.start()
         self.assertTrue([one for one in self.client.get('/api/agent/').data['suggestions'] if 'asks for a truck, and still owes you' in one['title']])
 
+    def test_the_demo_has_a_question_about_an_invoice(self):
+        self.start()
+        line, = [one for one in self.client.get('/api/agent/').data['suggestions'] if one['action'] == 'reply']
+        self.assertIn('so it waited', line['message'])
+
     def test_every_country_and_role_opens_a_full_company(self):
         for country in ('KE', 'US', 'NL'):
             for role in ('owner', 'dispatcher', 'driver'):
@@ -5227,7 +5399,7 @@ class DemoTests(LoggedInTestCase):
                     self.assertEqual(day['business'] is not None, role == 'owner')
                     self.assertEqual(len(self.client.get('/api/office/requests/').data['requests']), 3)
                     found = {line['action'] for line in self.client.get('/api/agent/').data['suggestions']}
-                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check', 'regular'} | ({'invoice', 'follow'} if role == 'owner' else set()))
+                    self.assertEqual(found, {'message', 'swap_truck', 'offer', 'close_trip', 'check', 'regular'} | ({'invoice', 'follow', 'reply'} if role == 'owner' else set()))
                     if role == 'owner':
                         money = self.client.get('/api/money/?days=90').data
                         self.assertEqual((money['counted'], money['losing'], money['no_price']), (16, 1, 0))

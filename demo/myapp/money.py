@@ -336,13 +336,13 @@ def api_invoices(request):
     show = request.query_params.get('show')
     show = show if show in LISTS else 'unpaid'
     # Unpaid ones start with the one that has been due the longest
-    invoices = company_of(request).invoices.filter(LISTS[show]).order_by(*(['due_on'] if show == 'unpaid' else []), '-number')
+    invoices = company_of(request).invoices.filter(LISTS[show]).prefetch_related('answers').order_by(*(['due_on'] if show == 'unpaid' else []), '-number')
     try:
         page = min(max(int(request.query_params.get('page', 1)), 1), 100_000)
     except ValueError:
         page = 1
     found = list(invoices[(page - 1) * PER_PAGE:page * PER_PAGE + 1])
-    return Response({'invoices': [show_invoice(invoice) for invoice in found[:PER_PAGE]], 'more': len(found) > PER_PAGE})
+    return Response({'invoices': [{**show_invoice(invoice), 'said': invoice.said} for invoice in found[:PER_PAGE]], 'more': len(found) > PER_PAGE})
 
 
 class ChangeInvoiceSerializer(serializers.Serializer):

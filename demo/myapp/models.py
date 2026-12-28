@@ -742,8 +742,74 @@ class Invoice(models.Model):
     def total(self):
         return self.subtotal + self.tax
 
+    @property
+    def said(self):
+        """What the client last said about it through its link: right, question, answered, or nothing yet"""
+        last = next(reversed(self.answers.all()), None)
+        if not last:
+            return ''
+        return 'right' if last.kind == InvoiceAnswer.Kind.RIGHT else 'answered' if last.closed_at else 'question'
+
     def __str__(self):
         return f"{self.name}, {self.company}"
+
+
+def new_code():
+    return secrets.token_urlsafe(24)
+
+
+class InvoiceLink(models.Model):
+    """A private link that shows a client one invoice and its proof, without an account (see bills.py)."""
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name='links')
+    code = models.CharField(max_length=64, unique=True, default=new_code, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    opened_at = models.DateTimeField(null=True, blank=True, help_text="The first time someone opened it")
+    ended_at = models.DateTimeField(null=True, blank=True, help_text="When it was switched off")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['invoice'], condition=models.Q(ended_at=None), name='one_active_link_per_invoice'),
+        ]
+
+    def __str__(self):
+        return f"{self.invoice}"
+
+
+class InvoiceAnswer(models.Model):
+    """What someone with the link said about an invoice, and the owner's reply. Kept as it is, as the record of who said what."""
+    class Kind(models.TextChoices):
+        RIGHT = 'right', 'This looks right'
+        WRONG = 'wrong', 'Something is wrong'
+
+    class About(models.TextChoices):
+        PRICE = 'price', 'The price'
+        WAITING = 'waiting', 'The waiting time'
+        FUEL = 'fuel', 'The fuel surcharge'
+        DELIVERY = 'delivery', 'The delivery'
+        DETAILS = 'details', 'Our details, or an order number'
+        PAID = 'paid', 'We have already paid'
+        OTHER = 'other', 'Something else'
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name='answers')
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    about = models.CharField(max_length=10, choices=About.choices, blank=True, help_text="Only when something is wrong")
+    name = models.CharField(max_length=100, help_text="As typed by the sender, not checked")
+    note = models.TextField(max_length=1000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reply = models.TextField(max_length=2000, blank=True)
+    replied_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    closed_at = models.DateTimeField(null=True, blank=True, help_text="When the owner replied, or the client agreed after all")
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['invoice'], condition=models.Q(kind='wrong', closed_at=None), name='one_open_question_per_invoice'),
+        ]
+
+    def __str__(self):
+        return f"{self.invoice}: {self.get_kind_display()}"
 
 
 class Suggestion(models.Model):
@@ -753,6 +819,7 @@ class Suggestion(models.Model):
     """
     class Action(models.TextChoices):
         MESSAGE = 'message', 'Message to send'
+        REPLY = 'reply', 'Answer a question about an invoice'
         CLOSE_TRIP = 'close_trip', 'Complete the trip'
         SWAP_TRUCK = 'swap_truck', 'Change the truck'
         INVOICE = 'invoice', 'Make the invoice'
@@ -792,10 +859,6 @@ class Suggestion(models.Model):
 
     def __str__(self):
         return self.title
-
-
-def new_code():
-    return secrets.token_urlsafe(24)
 
 
 class ClientLink(models.Model):

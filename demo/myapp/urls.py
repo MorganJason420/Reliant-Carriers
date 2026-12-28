@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
+from . import bills, borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -66,6 +66,8 @@ urlpatterns = [
     path('api/money/', money.api_money, name='api_money'),
     path('api/invoices/', money.api_invoices, name='api_invoices'),
     path('api/invoices/<int:invoice_id>/', money.api_invoice, name='api_invoice'),
+    path('api/invoices/<int:invoice_id>/link/', bills.api_invoice_link, name='api_invoice_link'),
+    path('api/invoices/<int:invoice_id>/reply/', bills.api_invoice_reply, name='api_invoice_reply'),
     path('api/team/', team.api_team, name='api_team'),
     path('api/team/<int:member_id>/', team.api_team_member, name='api_team_member'),
     path('api/team/invites/', team.api_team_invites, name='api_team_invites'),
@@ -103,6 +105,8 @@ urlpatterns = [
     path('api/office/requests/<int:request_id>/accept/', portal.api_accept_request, name='api_accept_request'),
     path('api/office/requests/<int:request_id>/decline/', portal.api_decline_request, name='api_decline_request'),
     path('api/follow/', portal.api_follow, name='api_follow'),
+    path('api/bill/', bills.api_bill, name='api_bill'),
+    path('api/bill/answer/', bills.api_bill_answer, name='api_bill_answer'),
     path('api/ask/', portal.api_ask, name='api_ask'),
     path('api/ask/towns/', portal.api_ask_towns, name='api_ask_towns'),
     path('api/contact/', contact.api_contact, name='api_contact'),

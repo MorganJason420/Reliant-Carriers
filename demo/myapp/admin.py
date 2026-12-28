@@ -1,6 +1,6 @@
 from django.contrib import admin
 from .models import (
-    BorderCrossing, Cargo, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, LoadRequest, Membership,
+    BorderCrossing, Cargo, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, InvoiceAnswer, LoadRequest, Membership,
     RestChoice, SosAlert, StopRating, TripOffer,
     Suggestion, TripPaper, Trips, TripStep, Vehicle,
 )
@@ -81,6 +81,12 @@ class ClientLinkAdmin(LookOnlyAdmin):
     list_filter = ('company',)
     list_select_related = ('company', 'created_by')
 admin.site.register(ClientLink, ClientLinkAdmin)
+
+class InvoiceAnswerAdmin(LookOnlyAdmin):
+    list_display = ('invoice', 'kind', 'about', 'name', 'created_at', 'closed_at', 'replied_by')
+    list_filter = ('kind', 'about')
+    list_select_related = ('invoice__company', 'replied_by')
+admin.site.register(InvoiceAnswer, InvoiceAnswerAdmin)
 
 class BorderCrossingAdmin(LookOnlyAdmin):
     list_display = ('trip', 'leaves', 'enters', 'place', 'arrived_at', 'left_at')
