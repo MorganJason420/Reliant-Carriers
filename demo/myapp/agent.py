@@ -57,6 +57,7 @@ from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, repeated, ski
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
 from .steps import minutes, stage
+from .surcharge import fuel_surcharge, is_added
 from .views import CLOSED, refuse
 
 SHOWN = 30
@@ -610,10 +611,18 @@ def bill(trip, last, now):
         reason += f" The truck was held {long(timedelta(minutes=waiting['over_minutes']))} past the free time, so the waiting fee is included."
     elif waiting['over_minutes']:
         reason += ' There was waiting to charge, but this client has no waiting fee in the same currency.'
-    subtotal = trip.price + waiting['fee']
+    fuel = fuel_surcharge(trip)
+    if is_added(fuel):
+        reason += f" {fuel['note']} It is included, as you agreed with this client."
+    elif fuel and fuel['was_priced'] and fuel['amount']:
+        reason += ' Your fuel agreement is not used, because this price was worked out with a newer fuel price. Open the record if you want to add it.'
+    elif fuel and fuel['problem'] == 'no_price':
+        reason += ' You have a fuel agreement with this client, but there is no official diesel price for that day, so nothing is added.'
+    charged = fuel['amount'] if is_added(fuel) else 0
+    subtotal = trip.price + waiting['fee'] + charged
     return suggest(title, reason, Action.INVOICE, link, invoice={
         'client': trip.client.company_name, 'currency': trip.price_currency, 'price': str(trip.price),
-        'waiting_fee': str(waiting['fee']), 'subtotal': str(subtotal), 'tax_percent': str(last.tax_percent),
+        'waiting_fee': str(waiting['fee']), 'fuel_surcharge': str(charged), 'subtotal': str(subtotal), 'tax_percent': str(last.tax_percent),
         'due_on': str(timezone.localdate() + PAY_WITHIN), 'notes': last.notes,
     })
 
@@ -630,7 +639,9 @@ def dearer_fuel(company, now):
         litres = litres_for(company, figures.get('distance'), figures.get('empty_percent'), figures.get('consumption'))
         link = f'/trips/{trip.id}' if trip else '/requests'
         jobs.append((f"{'trip' if trip else 'request'}:{trip.id if trip else one.id}", one, one.pickup_town and one.pickup_town.location, figures.get('priced_on'), litres, link, trip))
-    for one in company.regular_trips.filter(is_paused=False).exclude(price=None).exclude(priced_on=None).exclude(ends_on__lt=today).select_related('pickup_town__country').order_by('id'):
+    # With a fuel agreement, the client pays for the change (see surcharge.py)
+    for one in company.regular_trips.filter(is_paused=False).exclude(price=None).exclude(priced_on=None).exclude(ends_on__lt=today).exclude(
+            client__fuel_base__isnull=False).select_related('pickup_town__country').order_by('id'):
         jobs.append((f'regular:{one.id}', one, one.pickup_location, str(one.priced_on), None, f'/regular/{one.id}/edit', None))
     days = [parse_date(job[3]) for job in jobs if job[3]]
     if not days:
@@ -856,7 +867,7 @@ def carry_out(suggestion, details, user):
         return f"The usual {LEARNED[wanted['name']]} is not fixed any more. You had typed {wanted['from']}, and your records say {wanted['to']}.", None
     if suggestion.action == Action.INVOICE:
         wanted = offer['invoice']
-        invoice, problem = create_invoice(trip, wanted['due_on'], wanted['tax_percent'], wanted['notes'], include_waiting=True)
+        invoice, problem = create_invoice(trip, wanted['due_on'], wanted['tax_percent'], wanted['notes'], include_waiting=True, include_fuel=Decimal(wanted['fuel_surcharge']) != 0)
         if problem:
             return None, problem
         suggestion.link = f'/invoices/{invoice.id}'

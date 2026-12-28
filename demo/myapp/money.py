@@ -24,6 +24,7 @@ from .permissions import InCompany, IsOwner
 from .places import nearest_place
 from .serializers import MaybeLateSerializer
 from .steps import stops
+from .surcharge import fuel_surcharge
 from .views import CLOSED, refuse, trips_for
 
 CENT = Decimal('0.01')
@@ -177,7 +178,7 @@ def trip_money(trip):
         kinds[expense.get_kind_display(), expense.currency] += expense.amount
         costs[expense.currency] += expense.amount
 
-    # Tax on an invoice is passed on, so it is never income. Waiting only counts once it is on an invoice.
+    # Tax on an invoice is passed on, so it is never income. Waiting and fuel surcharges only count once they are on an invoice.
     income = invoice.subtotal if invoice else trip.price
     currency = invoice.currency if invoice else trip.price_currency
     problem = 'no_price' if income is None else 'other_currency' if set(costs) - {currency} else None
@@ -214,7 +215,7 @@ def show_trip_money(trip):
     invoice = active_invoice(trip)
     return Response({
         'price': trip.price, 'price_currency': trip.price_currency, 'usual_currency': usual_currency(trip),
-        'currencies': currency_list(), 'waiting': waiting_fee(trip, timezone.now()), **trip_money(trip),
+        'currencies': currency_list(), 'waiting': waiting_fee(trip, timezone.now()), 'fuel': fuel_surcharge(trip), **trip_money(trip),
         'invoice': invoice and show_invoice(invoice),
         'can_invoice': not invoice and trip.price is not None and trip.client_id is not None and is_finished(trip),
         'is_finished': is_finished(trip), 'has_client': trip.client_id is not None,
@@ -249,6 +250,7 @@ class NewInvoiceSerializer(serializers.Serializer):
     tax_percent = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal(0), max_value=Decimal(100))
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True, default='')
     include_waiting = serializers.BooleanField(default=False)
+    include_fuel = serializers.BooleanField(default=False)
 
     def validate_due_on(self, day):
         if not timezone.localdate() <= day <= timezone.localdate() + timedelta(days=366):
@@ -268,12 +270,13 @@ def show_invoice(invoice):
         'client_name': invoice.client_name, 'client_contact': invoice.client_contact, 'client_email': invoice.client_email,
         'description': invoice.description, 'currency': invoice.currency, 'price': invoice.price,
         'waiting_minutes': invoice.waiting_minutes, 'waiting_rate': invoice.waiting_rate, 'waiting_fee': invoice.waiting_fee,
+        'fuel_surcharge': invoice.fuel_surcharge, 'fuel_note': invoice.fuel_note,
         'subtotal': invoice.subtotal, 'tax_percent': invoice.tax_percent, 'tax': invoice.tax, 'total': invoice.total,
         'notes': invoice.notes,
     }
 
 
-def create_invoice(trip, due_on, tax_percent, notes, include_waiting):
+def create_invoice(trip, due_on, tax_percent, notes, include_waiting, include_fuel=False):
     """
     Returns the new invoice, or the reason there can't be one. Also used by agent.py.
     Everything is copied onto it, so it never changes after it was sent.
@@ -281,7 +284,7 @@ def create_invoice(trip, due_on, tax_percent, notes, include_waiting):
     with transaction.atomic():
         # Locked, so two invoices can't take the same number or be made for the same trip
         company = Company.objects.select_for_update().get(id=trip.company_id)
-        trip = Trips.objects.select_for_update(of=('self',)).select_related('client', 'vehicle').get(id=trip.id)
+        trip = Trips.objects.select_for_update(of=('self',)).select_related('client', 'vehicle', 'company__country').get(id=trip.id)
         if active_invoice(trip):
             return None, 'This trip already has an invoice.'
         if not trip.client:
@@ -292,6 +295,7 @@ def create_invoice(trip, due_on, tax_percent, notes, include_waiting):
             return None, 'An invoice can be made once the trip has been delivered.'
         waiting = waiting_fee(trip, timezone.now())
         charge = include_waiting and waiting['fee'] > 0
+        fuel = include_fuel and fuel_surcharge(trip) or {'amount': 0, 'note': ''}
         client = trip.client
         invoice = Invoice.objects.create(
             company=company, trip=trip, number=(company.invoices.aggregate(last=Max('number'))['last'] or 0) + 1,
@@ -304,6 +308,7 @@ def create_invoice(trip, due_on, tax_percent, notes, include_waiting):
             currency=trip.price_currency, price=trip.price,
             waiting_minutes=waiting['over_minutes'] if charge else 0,
             waiting_rate=waiting['rate'] if charge else None, waiting_fee=waiting['fee'] if charge else 0,
+            fuel_surcharge=fuel['amount'], fuel_note=fuel['note'],
         )
     invoice.refresh_from_db()  # numbers and dates given as text become real ones
     return invoice, None

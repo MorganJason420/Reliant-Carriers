@@ -19,7 +19,9 @@ from .compliance import RegisterUnavailable, can_check, look_up
 from .fuel import distance_unit, show_distance, to_miles
 from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
 from .permissions import IsOffice, NotInDemo
+from .pump_prices import Official, describe
 from .serializers import ExpiryField, MapPointField, TripSerializer
+from .surcharge import change_since, diesel_for
 
 TRIPS_PER_PAGE = 50
 CLOSED = (Trips.Status.COMPLETED, Trips.Status.CANCELLED)
@@ -100,13 +102,31 @@ class OfficeClientSerializer(serializers.ModelSerializer):
         model = Client
         fields = [
             'id', 'company_name', 'contact_person', 'phone', 'email', 'free_waiting_minutes', 'waiting_rate', 'waiting_currency',
+            'fuel_base', 'fuel_currency', 'fuel_share', 'fuel_limit',
         ]
 
     def get_fields(self):
         fields = super().get_fields()
         if not self.context.get('is_owner'):  # what clients pay is for owners only
-            del fields['waiting_rate'], fields['waiting_currency']
+            for name in ('waiting_rate', 'waiting_currency', 'fuel_base', 'fuel_currency', 'fuel_share', 'fuel_limit'):
+                del fields[name]
         return fields
+
+    def to_representation(self, client):
+        shown = super().to_representation(client)
+        company = client.company
+        if self.context.get('is_owner') and company.country:
+            today = timezone.localdate()
+            official = self.context.setdefault('official', Official(today))  # one for the whole list
+            diesel = diesel_for(official, company, None, today, client.fuel_currency or company.country.currency)
+            change, counts = change_since(client, diesel) if diesel and client.fuel_base else (None, False)
+            shown['diesel_now'] = diesel and {
+                'price': round(diesel.price, 2), 'currency': diesel.currency, 'about': describe(diesel), 'change': change and round(change * 100, 1),
+                'adds': round(change * client.fuel_share, 1) if counts else 0}
+        return shown
+
+    def validate_fuel_currency(self, currency):
+        return self.validate_waiting_currency(currency)
 
     def validate_waiting_currency(self, currency):
         if currency and not Country.objects.filter(currency=currency).exists():
@@ -119,6 +139,9 @@ class OfficeClientSerializer(serializers.ModelSerializer):
 
         if (value('waiting_rate') is None) != (not value('waiting_currency')):
             raise serializers.ValidationError({'waiting_currency': 'A waiting fee needs both an amount and a currency.'})
+        missing = [name for name in ('fuel_base', 'fuel_currency', 'fuel_share') if value(name) in (None, '')]
+        if 0 < len(missing) < 3:
+            raise serializers.ValidationError({name: 'A fuel agreement needs a diesel price, a currency and a share.' for name in missing})
         return data
 
 
@@ -365,7 +388,7 @@ def api_vehicle_check(request, record_id):
 @api_view(['GET', 'POST'])
 @permission_classes([IsOffice])
 def api_clients(request):
-    return list_or_add(request, company_of(request).clients.order_by('company_name'), OfficeClientSerializer)
+    return list_or_add(request, company_of(request).clients.select_related('company__country').order_by('company_name'), OfficeClientSerializer)
 
 
 @api_view(['PATCH'])

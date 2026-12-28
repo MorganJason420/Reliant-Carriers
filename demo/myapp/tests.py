@@ -3647,6 +3647,105 @@ class FuelPriceTests(MatcherCase):
         self.assertEqual([check(price, currency='EUR', at=(4.5, 51.9))['level'] for price in (Decimal('2.3'), Decimal('2.5'))], ['ok', 'check'])
 
 
+class SurchargeTests(MatcherCase):
+    """A fuel agreement with a client: 200 a litre, fuel is 35% of the price, and nothing changes within 5%."""
+
+    def setUp(self):
+        super().setUp()
+        pump_prices.country_at.cache_clear()
+        self.today, self.company = timezone.localdate(), self.asha.company
+        self.company.country = self.kenya
+        self.company.save()
+        self.customer = Client.objects.create(
+            company=self.company, company_name='Tea', fuel_base=200, fuel_currency='KES', fuel_share=35, fuel_limit=5)
+        self.job = self.trip(self.asha, self.near, -30, -10, self.nairobi, self.voi, 'completed', client=self.customer, price=100000, price_currency='KES')
+        self.day = timezone.localdate(self.job.pickup_time)
+        self.diesel = FuelPrice.objects.create(
+            country='KE', town='Nairobi', location=Point(*self.nairobi), starts_on=self.day - timedelta(days=5), price=220, currency='KES', fetched_at=self.now)
+        FuelPrice.objects.create(  # dearer after the pickup, which must not count
+            country='KE', town='Nairobi', location=Point(*self.nairobi), starts_on=self.day + timedelta(days=1), price=300, currency='KES', fetched_at=self.now)
+        self.url = f'/api/trips/{self.job.id}/'
+        self.boss = make_member('boss')
+        self.log_in(self.boss)
+
+    def fuel(self, price=None):
+        if price:
+            FuelPrice.objects.filter(id=self.diesel.id).update(price=price)
+        return self.client.get(self.url + 'money/').data['fuel']
+
+    def bill(self, **details):
+        return self.client.post(self.url + 'invoice/', {'due_on': self.today + timedelta(days=30), 'tax_percent': '16', **details}, format='json')
+
+    def test_the_sum(self):
+        for price, amount, problem in (
+            (220, 3500, None), (210, 1750, None), (Decimal('209.9'), 0, 'within_limit'), (200, 0, 'within_limit'), (Decimal('190.1'), 0, 'within_limit'), (180, -3500, None),
+        ):
+            with self.subTest(price):
+                found = self.fuel(price)
+                self.assertEqual((found['amount'], found['problem']), (amount, problem))
+
+    def test_it_is_only_on_the_invoice_when_the_owner_says_so(self):
+        plain = self.bill()
+        self.assertEqual((plain.data['fuel_surcharge'], plain.data['fuel_note'], plain.data['subtotal']), (0, '', 100000))
+        self.client.patch(f"/api/invoices/{plain.data['id']}/", {'action': 'cancel'}, format='json')
+        invoice = self.bill(include_fuel=True).data
+        self.assertEqual((invoice['fuel_surcharge'], invoice['subtotal'], invoice['tax'], invoice['total']), (3500, 103500, 16560, 120060))
+        for words in ('diesel was KES 220.00 a litre in Nairobi', 'EPRA', '10.0% above the agreed KES 200.00', 'Fuel is 35% of the price'):
+            self.assertIn(words, invoice['fuel_note'])
+        Client.objects.update(fuel_base=1)
+        FuelPrice.objects.all().delete()
+        self.assertEqual(self.client.get(f"/api/invoices/{invoice['id']}/").data['total'], 120060)  # a sent invoice never changes
+        self.assertEqual(self.client.get(self.url + 'money/').data['income'], 103500)
+
+    def test_cheaper_diesel_takes_something_off(self):
+        self.fuel(180)
+        invoice = self.bill(include_fuel=True).data
+        self.assertEqual((invoice['fuel_surcharge'], invoice['subtotal']), (-3500, 96500))
+        self.assertIn('Fuel reduction', invoice['fuel_note'])
+
+    def test_when_nothing_can_be_added(self):
+        FuelPrice.objects.all().delete()
+        self.assertEqual(self.fuel()['problem'], 'no_price')
+        self.assertEqual(self.bill(include_fuel=True).data['subtotal'], 100000)
+        Client.objects.update(fuel_base=None, fuel_currency='', fuel_share=None)
+        self.assertIsNone(self.fuel())
+
+    def test_a_price_that_already_counted_newer_fuel_is_not_charged_twice(self):
+        LoadRequest.objects.create(
+            company=self.company, company_name='Tea', pickup_name='Nairobi', drop_off_name='Voi', pickup_date=self.day, cargo='Tea', status='accepted', trip=self.job,
+            price=100000, price_currency='KES', estimate={'units': 'litres per 100 km', 'fuel_price': '220'})
+        self.assertTrue(self.fuel()['was_priced'])
+        Trips.objects.filter(id=self.job.id).update(price=90000)  # they agreed on something else since
+        self.assertFalse(self.fuel()['was_priced'])
+
+    def test_a_pickup_far_from_any_known_town_uses_nairobi(self):
+        Trips.objects.filter(id=self.job.id).update(pickup_location=Point(32.58, 0.32))  # Kampala
+        self.assertEqual(self.fuel()['amount'], 3500)
+
+    def test_the_agent_prepares_it(self):
+        Invoice.objects.create(company=self.company, trip=self.done(self.ben, self.far, self.voi, self.nairobi), number=1, due_on=self.today + timedelta(days=9),
+                               client_name='Tea', description='x', currency='KES', price=1, tax_percent=16)
+        line = next(one for one in self.client.get('/api/agent/').data['suggestions'] if one['action'] == 'invoice')
+        self.assertEqual((line['offer']['invoice']['fuel_surcharge'], line['offer']['invoice']['subtotal']), ('3500.00', '103500.00'))
+        response = self.client.post(f"/api/agent/{line['id']}/", {'decision': 'approve', 'version': line['version']}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Invoice.objects.get(number=2).fuel_surcharge, 3500)
+
+    def test_the_agreement_is_complete_and_only_for_owners(self):
+        url = f'/api/office/clients/{self.customer.id}/'
+        for wrong in ({'fuel_base': None}, {'fuel_currency': ''}, {'fuel_share': None}, {'fuel_share': 101}, {'fuel_base': 0}, {'fuel_limit': -1}, {'fuel_currency': 'XXX'}):
+            with self.subTest(wrong):
+                self.assertEqual(self.client.patch(url, wrong, format='json').status_code, 400)
+        shown = self.client.get('/api/office/clients/').data[0]['diesel_now']
+        self.assertEqual((shown['price'], shown['change'], shown['adds']), (300, 50, Decimal('17.5')))  # today's, not that of the trip
+        self.log_in(make_member('desk', 'dispatcher'))
+        self.assertNotRegex(str(self.client.get('/api/office/clients/').data), 'fuel|diesel')
+        self.client.patch(url, {'fuel_base': 1}, format='json')
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.fuel_base, 200)
+        self.assertEqual(self.client.get(self.url + 'money/').status_code, 403)
+
+
 class RegularTests(MatcherCase):
     url = '/api/office/regular/'
 

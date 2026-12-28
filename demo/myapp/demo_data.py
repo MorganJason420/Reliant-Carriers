@@ -263,6 +263,9 @@ def fill(company, driver_user, sample):
             },
         )
 
+    # One client agreed to share the risk of dearer fuel (see surcharge.py)
+    company.clients.filter(company_name=sample['clients'][0]).update(
+        fuel_base=sample['litre'] * Decimal('0.9'), fuel_currency=sample['currency'], fuel_share=35, fuel_limit=5)
     # A load that goes out every week, for the agent to prepare (see regular.py)
     home, away = (City.objects.filter(name=town[0], location__dwithin=(Point(town[2], town[1]), 0.5)).first() for town in (towns[0], towns[4]))
     RegularTrip.objects.create(

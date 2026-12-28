@@ -238,8 +238,19 @@ class Client(models.Model):
         "waiting fee per hour", max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)],
     )
     waiting_currency = models.CharField(max_length=3, blank=True, help_text="Like USD, EUR or KES")
+    # The fuel agreement (see surcharge.py). Without a base there is none.
+    fuel_base = models.DecimalField(
+        "agreed diesel price", max_digits=10, decimal_places=4, null=True, blank=True, validators=[MinValueValidator(Decimal('0.01'))],
+        help_text="For one litre, with VAT, like the official prices")
+    fuel_currency = models.CharField(max_length=3, blank=True)
+    fuel_share = models.DecimalField(
+        "fuel as a part of the price (%)", max_digits=5, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(100)])
+    fuel_limit = models.DecimalField(
+        "adjust after diesel changes by (%)", max_digits=5, decimal_places=2, default=5, validators=[MinValueValidator(0), MaxValueValidator(50)])
 
     def clean(self):
+        if len({self.fuel_base is None, not self.fuel_currency, self.fuel_share is None}) > 1:
+            raise ValidationError('A fuel agreement needs a diesel price, a currency and the part of the price that is fuel.')
         if (self.waiting_rate is None) != (not self.waiting_currency):
             raise ValidationError('A waiting fee needs both an amount and a currency.')
 
@@ -701,6 +712,8 @@ class Invoice(models.Model):
     waiting_minutes = models.PositiveIntegerField(default=0)
     waiting_rate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     waiting_fee = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    fuel_surcharge = models.DecimalField(max_digits=14, decimal_places=2, default=0, help_text="Below zero when diesel got cheaper")
+    fuel_note = models.CharField(max_length=400, blank=True, help_text="How it was worked out, so the client can check it")
     tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     notes = models.TextField(max_length=1000, blank=True, help_text="How to pay, tax number and so on")
 
@@ -717,7 +730,7 @@ class Invoice(models.Model):
 
     @property
     def subtotal(self):
-        return self.price + self.waiting_fee
+        return self.price + self.waiting_fee + self.fuel_surcharge
 
     @property
     def tax(self):
