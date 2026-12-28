@@ -5,6 +5,7 @@ import { getInvoices } from '../api';
 import { formatDate, formatMoney } from '../tripText';
 import { InvoiceStatus } from './InvoicePage';
 
+const said = { right: 'The client says it looks right', question: 'The client has a question', answered: 'You answered their question' };
 const lists = [['unpaid', 'To be paid'], ['paid', 'Paid'], ['cancelled', 'Cancelled']];
 const none = {
     unpaid: 'Nobody owes you anything. Make an invoice from the page of a delivered trip.',
@@ -52,7 +53,7 @@ function InvoicesPage({ onLogout }) {
                             <li key={invoice.id}>
                                 <span>
                                     <Link className="back-link" to={`/invoices/${invoice.id}`}>{invoice.name}, {invoice.client_name}</Link>
-                                    <small>{invoice.paid_on ? `Paid on ${formatDate(invoice.paid_on)}` : `Due ${formatDate(invoice.due_on)}`}</small>
+                                    <small>{invoice.paid_on ? `Paid on ${formatDate(invoice.paid_on)}` : `Due ${formatDate(invoice.due_on)}`}{said[invoice.said] && `. ${said[invoice.said]}`}</small>
                                 </span>
                                 <strong>{formatMoney(invoice.total, invoice.currency)}</strong>
                                 <InvoiceStatus status={invoice.status} />

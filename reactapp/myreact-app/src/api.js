@@ -119,6 +119,8 @@ export const forgetUsualCosts = () => axios.delete(usualCosts, withToken());
 export const declineRequest = (id) => axios.post(requests(`${encodeURIComponent(id)}/decline/`), {}, withToken());
 // For clients without an account, so without a token. The code from the link goes in the body.
 export const followTrip = (code) => axios.post(`${API_URL}/api/follow/`, { code });
+export const openBill = (code) => axios.post(`${API_URL}/api/bill/`, { code });
+export const answerBill = (answer) => axios.post(`${API_URL}/api/bill/answer/`, answer);
 export const checkAskLink = (code) => axios.post(`${API_URL}/api/ask/`, { code });
 export const askForTruck = (request) => axios.post(`${API_URL}/api/ask/`, request);
 export const findAskTowns = (code, q) => axios.post(`${API_URL}/api/ask/towns/`, { code, q });
@@ -129,6 +131,10 @@ export const getMoney = (days) => axios.get(`${API_URL}/api/money/?days=${days}`
 export const getInvoices = (show, page) => axios.get(`${API_URL}/api/invoices/?show=${show}&page=${page}`, withToken());
 export const getInvoice = (id) => axios.get(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, withToken());
 export const changeInvoice = (id, action, details) => axios.patch(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, { action, ...details }, withToken());
+const invoice = (id, path) => `${API_URL}/api/invoices/${encodeURIComponent(id)}/${path}/`;
+export const getInvoiceLink = (id) => axios.get(invoice(id, 'link'), withToken());
+export const switchInvoiceLink = (id, isOn) => (isOn ? axios.post(invoice(id, 'link'), {}, withToken()) : axios.delete(invoice(id, 'link'), withToken()));
+export const replyToClient = (id, answer, reply) => axios.post(invoice(id, 'reply'), { answer, reply }, withToken());
 export const inviteToTeam = (invite) => axios.post(`${API_URL}/api/team/invites/`, invite, withToken());
 export const cancelInvite = (id) => axios.delete(`${API_URL}/api/team/invites/${id}/`, withToken());
 

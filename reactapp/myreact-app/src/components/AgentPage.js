@@ -9,10 +9,13 @@ import { Lamp } from './TruckParts';
 
 const approveNames = {
     regular: 'Approve: create this trip',
-    message: 'Approve this message', close_trip: 'Approve: complete the trip', swap_truck: 'Approve: change the truck',
+    message: 'Approve this message', reply: 'Approve: show them this answer', close_trip: 'Approve: complete the trip', swap_truck: 'Approve: change the truck',
     invoice: 'Approve: make the invoice', offer: 'Approve: offer it to them', follow: 'Approve: follow my records', check: 'Mark as handled',
 };
 const statusNames = { approved: ['completed', 'Approved'], dismissed: ['', 'Dismissed'], settled: ['', 'Went away by itself'] };
+
+// Actions with words that a person can change first
+const hasWords = (action) => action === 'message' || action === 'reply';
 
 const Send = ({ suggestion }) => (
     <SendButtons message={suggestion.message} subject={suggestion.title} contact={suggestion.offer.contact} />
@@ -50,7 +53,7 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
         setIsSaving(true);
         try {
             const details = { decision, version: suggestion.version };
-            const { data } = await decideSuggestion(suggestion.id, action === 'message' && decision === 'approve' ? { ...details, message } : details);
+            const { data } = await decideSuggestion(suggestion.id, hasWords(action) && decision === 'approve' ? { ...details, message } : details);
             onDecided(data);
         } catch (error) {
             const reasons = error.response?.data;
@@ -72,17 +75,17 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
             {offer.truck && <p className="offer"><strong>{offer.truck.from}</strong> is replaced by <strong>{offer.truck.to}</strong></p>}
             {offer.figure && <p className="offer"><strong>{offer.figure.from}</strong> is replaced by <strong>{offer.figure.to}</strong>, from your records</p>}
             {offer.invoice && <InvoiceOffer invoice={offer.invoice} />}
-            {action === 'message' && (
+            {hasWords(action) && (
                 <div className="profile-form fuel-form">
                     <div className="wide-box">
-                        <label htmlFor={box}>Message, which you can change</label>
+                        <label htmlFor={box}>{action === 'reply' ? 'Answer, which you can change' : 'Message, which you can change'}</label>
                         <textarea id={box} rows="9" maxLength={2000} value={message} onChange={(e) => setEdited(e.target.value)} />
                         <To contact={offer.contact} />
                     </div>
                 </div>
             )}
             <div className="form-buttons">
-                <button className={action === 'check' ? 'plain-button' : 'profile-save'} type="button" disabled={isSaving || (action === 'message' && !message.trim())} onClick={() => decide('approve')}>{approveNames[action]}</button>
+                <button className={action === 'check' ? 'plain-button' : 'profile-save'} type="button" disabled={isSaving || (hasWords(action) && !message.trim())} onClick={() => decide('approve')}>{approveNames[action]}</button>
                 <button className="plain-button" type="button" disabled={isSaving} onClick={() => decide('dismiss')}>{offer.regular ? 'Skip this day' : 'Dismiss'}</button>
                 {suggestion.link && <Link className="back-link" to={suggestion.link}>{offer.regular ? 'Change it first' : offer.repeat ? 'Set it up' : 'Open the record'}</Link>}
             </div>
@@ -92,12 +95,12 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
 }
 
 function Decided({ suggestion }) {
-    const isMessage = suggestion.action === 'message' && suggestion.status === 'approved';
+    const isMessage = hasWords(suggestion.action) && suggestion.status === 'approved';
     return (
         <section className="trip-section just-decided" role="status">
             <h2><Lamp status="valid" /><span>{suggestion.title}</span></h2>
             <p>{suggestion.status === 'dismissed' ? suggestion.result || 'Dismissed. It will not be suggested again.' : suggestion.result}</p>
-            {isMessage && <><p><strong>It is not sent yet.</strong> Choose how you want to send it:</p><To contact={suggestion.offer.contact} /><Send suggestion={suggestion} /></>}
+            {isMessage && <><p>{suggestion.action === 'reply' ? 'The app does not tell them, so you can also send it:' : <><strong>It is not sent yet.</strong> Choose how you want to send it:</>}</p><To contact={suggestion.offer.contact} /><Send suggestion={suggestion} /></>}
             {!isMessage && suggestion.status === 'approved' && suggestion.link && <Link className="back-link" to={suggestion.link}>Open the record</Link>}
         </section>
     );
@@ -161,7 +164,7 @@ function History({ onLogout }) {
                                     {one.link ? <Link className="back-link" to={one.link}>{one.title}</Link> : <strong>{one.title}</strong>}
                                     <small>{one.reason}</small>
                                     <small>{[one.result, one.decided_by && `${statusNames[one.status][1]} by ${one.decided_by}`, formatTime(one.decided_at)].filter(Boolean).join(' | ')}</small>
-                                    {one.action === 'message' && one.status === 'approved' && (
+                                    {hasWords(one.action) && one.status === 'approved' && (
                                         <details><summary>See the message</summary><p className="invoice-notes">{one.message}</p><Send suggestion={one} /></details>
                                     )}
                                 </span>

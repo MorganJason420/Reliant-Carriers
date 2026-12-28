@@ -117,7 +117,7 @@ describe('everyone lands on the right page', () => {
     [null, '/trips', '/login'],
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
-    ...['/request', '/follow'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
+    ...['/request', '/follow', '/bill'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
     ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
@@ -2080,7 +2080,7 @@ describe('client requests and shared trips', () => {
     expect(body).toMatchObject({ code: 'secret-code', pickup_town: 11, drop_off_town: 12, pickup_date: '2030-01-05', drop_off_date: null, weight_kg: null });
   });
 
-  test.each([['/request#old', 'ASK FOR A TRUCK'], ['/follow#old', 'FOLLOW A DELIVERY']])('%s says when the link is off', async (path, title) => {
+  test.each([['/request#old', 'ASK FOR A TRUCK'], ['/follow#old', 'FOLLOW A DELIVERY'], ['/bill#old', 'YOUR INVOICE']])('%s says when the link is off', async (path, title) => {
     axios.post.mockRejectedValue({ response: { status: 404, data: { detail: 'This link does not work any more.' } } });
     openAs(null, path);
     expect(await screen.findByText('This link does not work any more.')).toBeInTheDocument();
@@ -2474,6 +2474,17 @@ describe('operations agent', () => {
   const card = async (title) => within((await screen.findByRole('heading', { name: title })).closest('li'));
   beforeEach(() => axios.post.mockReset());
 
+  test('an answer to a client can be changed, and is shown to them', async () => {
+    const reply = { ...late, action: 'reply', title: 'Tea has a question about INV-0004' };
+    answer([reply], []);
+    openAs('owner', '/agent');
+    fireEvent.change(await screen.findByLabelText('Answer, which you can change'), { target: { value: 'It waited.' } });
+    axios.post.mockResolvedValue({ data: { ...reply, message: 'It waited.', status: 'approved', result: 'On their page.' } });
+    clickButton('Approve: show them this answer');
+    expect(await screen.findByText(/The app does not tell them/)).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][1]).toEqual({ decision: 'approve', version: 'abc', message: 'It waited.' });
+  });
+
   test('a message can be changed, approved, and then opened to send', async () => {
     answer([late, swap], [swap]);
     openAs('dispatcher', '/agent');
@@ -2554,7 +2565,9 @@ describe('money', () => {
     waiting: { over_minutes: 90, rate: '1000.00', currency: 'KES', fee: '1500.00', problem: null, is_running: false, is_missing: false },
     new_invoice: { due_on: '2026-03-07', tax_percent: '16.00', notes: 'Pay by bank' },
   };
-  const answer = (pages) => {
+  const noLink = { code: null, opened_at: null, answers: [], has_delivery: true, has_signature: true, contact: { phone: '+254 700', email: 'mary@example.com' } };
+  const answer = (given) => {
+    const pages = { '/invoices/4/link/': noLink, ...given };
     giveTrip(bareTrip);
     const others = axios.get.getMockImplementation();
     axios.get.mockImplementation((url) => {
@@ -2684,6 +2697,88 @@ describe('money', () => {
     expect(await screen.findByText('Paid on Feb 6, 2026')).toBeInTheDocument();
     expect(axios.patch.mock.calls[0][1]).toEqual({ action: 'paid', paid_on: '2026-02-06' });
     expect(screen.queryByRole('button', { name: 'Cancel this invoice' })).toBeNull();
+  });
+
+  const question = {
+    id: 8, kind: 'wrong', about: 'waiting', about_name: 'The waiting time', name: 'Mary', note: 'Our gate was open.', created_at: '2026-02-06T08:00:00Z', reply: '', closed_at: null,
+  };
+  const bill = {
+    invoice, pickup: 'Juja', drop_off: 'Embu', truck: 'KDA 123A', cargo: [{ description: 'Tea', quantity: 1200 }], can_answer: true, answers: [],
+    about: [['price', 'The price'], ['waiting', 'The waiting time']],
+    delivery: { receiver_name: 'Peter', happened_at: '2026-02-05T14:00:00Z', signature: [[[1, 2], [3, 4]]] },
+    stops: [{
+      stop: 'pickup', planned_at: '2026-02-05T08:00:00Z', arrived_at: '2026-02-05T08:00:00Z', ended_at: '2026-02-05T11:30:00Z',
+      free_minutes: 120, waited_minutes: 210, over_minutes: 90,
+    }],
+  };
+
+  test('an owner makes, sends and switches off the client link', async () => {
+    answer({ '/invoices/4/': invoice });
+    openAs('owner', '/invoices/4');
+    axios.post.mockResolvedValue({ data: { ...noLink, code: 'abc', has_signature: false } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create a private link' }));
+    expect(await screen.findByLabelText(/Private link/)).toHaveValue('http://localhost/bill#abc');
+    expect(screen.getByText(/has no signature, and the client will see that/)).toBeInTheDocument();
+    expect(screen.getByText('Nobody has opened it yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in WhatsApp' }).getAttribute('href')).toContain(encodeURIComponent('/bill#abc'));
+    window.confirm = jest.fn(() => true);
+    axios.delete.mockResolvedValue({ data: noLink });
+    clickButton('Switch the link off');
+    expect(await screen.findByText(/The old one no longer works/)).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toBe('http://localhost:8000/api/invoices/4/link/');
+  });
+
+  test('an owner answers a question about an invoice', async () => {
+    answer({ '/invoices/4/link/': { ...noLink, answers: [question] }, '/invoices/4/': invoice });
+    openAs('owner', '/invoices/4');
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'It waited.' } });
+    axios.post.mockResolvedValue({ data: { ...noLink, answers: [{ ...question, reply: 'It waited.', closed_at: '2026-02-06T09:00:00Z' }] } });
+    clickButton('Send this answer');
+    expect(await screen.findByText(/Asha Haulage answered on/)).toBeInTheDocument();
+    expect(screen.getByText('It waited.')).toHaveClass('invoice-notes');
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual(['http://localhost:8000/api/invoices/4/reply/', { answer: 8, reply: 'It waited.' }]);
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+  });
+
+  test('a client sees the bill with its proof, and agrees', async () => {
+    axios.post.mockResolvedValue({ data: bill });
+    openAs(null, '/bill#abc');
+    expect(await screen.findByRole('heading', { name: 'Invoice INV-0004' })).toBeInTheDocument();
+    expect(axios.post).toHaveBeenCalledWith('http://localhost:8000/api/bill/', { code: 'abc' });
+    expect(screen.getByRole('img', { name: 'Signature of Peter' })).toBeInTheDocument();
+    expect(screen.getByText('3h 30m, 1h 30m over the free time')).toBeInTheDocument();
+    type('Your name', 'Mary');
+    axios.post.mockResolvedValue({ data: { ...bill, answers: [{ ...question, kind: 'right', about: '', note: '' }] } });
+    clickButton('Yes, it looks right');
+    expect(await screen.findByText('Mary: this looks right')).toBeInTheDocument();
+    expect(axios.post.mock.calls[1]).toEqual(['http://localhost:8000/api/bill/answer/', { code: 'abc', kind: 'right', name: 'Mary' }]);
+    clickButton('I found something wrong');
+    expect(screen.getByLabelText('What is wrong?')).toBeInTheDocument();
+  });
+
+  test('a client says what is wrong, and sees the reason if it is refused', async () => {
+    axios.post.mockResolvedValue({ data: bill });
+    openAs(null, '/bill#abc');
+    fireEvent.click(await screen.findByRole('button', { name: 'Something is wrong' }));
+    type('Your name', 'Mary');
+    type('What is it about?', 'waiting');
+    type('What is wrong?', 'Our gate was open.');
+    axios.post.mockRejectedValueOnce({ response: { status: 400, data: { note: ['Too long.'] } } });
+    clickButton('Send your question');
+    expect(await screen.findByText('Too long.')).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: { ...bill, answers: [question] } });
+    clickButton('Send your question');
+    expect(await screen.findByText(/Your question is waiting for an answer/)).toBeInTheDocument();
+    expect(axios.post.mock.calls[2][1]).toEqual({ code: 'abc', kind: 'wrong', name: 'Mary', about: 'waiting', note: 'Our gate was open.' });
+    expect(screen.queryByRole('button', { name: 'Something is wrong' })).toBeNull();
+  });
+
+  test('a cancelled invoice can be read but not answered', async () => {
+    axios.post.mockResolvedValue({ data: { ...bill, invoice: { ...invoice, status: 'cancelled' }, can_answer: false, delivery: null, stops: [] } });
+    openAs(null, '/bill#abc');
+    expect(await screen.findByText('This invoice was cancelled. Please do not pay it.')).toBeInTheDocument();
+    expect(screen.getByText(/No delivery was recorded/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your name')).toBeNull();
   });
 
   test('the money page puts losses first and says what is not counted', async () => {

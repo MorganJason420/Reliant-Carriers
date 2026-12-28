@@ -4,12 +4,13 @@ import '../components.css';
 import { changeInvoice, getInvoice } from '../api';
 import { formatMinutes } from '../dutyTime';
 import { formatDate, formatMoney } from '../tripText';
+import InvoiceShare from './InvoiceShare';
 
 const statusNames = { unpaid: ['', 'Not paid'], overdue: ['late', 'Overdue'], paid: ['completed', 'Paid'], cancelled: ['', 'Cancelled'] };
 
 export const InvoiceStatus = ({ status }) => <span className={`chip ${statusNames[status][0]}`}>{statusNames[status][1]}</span>;
 
-function Invoice({ invoice }) {
+export function Invoice({ invoice }) {
     const money = (amount) => formatMoney(amount, invoice.currency);
     return (
         <article className="trip-section report invoice">
@@ -112,6 +113,7 @@ function InvoicePage({ onLogout }) {
                 <p role="status" className="after-form">{message}</p>
             </div>
             {invoice && <Invoice invoice={invoice} />}
+            {invoice && <InvoiceShare invoice={invoice} onLogout={onLogout} />}
             <p className="trip-note no-print">This is an ordinary invoice. It is not sent to a tax authority, so register it there too if your country asks for that.</p>
         </div>
     );

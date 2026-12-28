@@ -28,6 +28,7 @@ import TripFormPage from './components/TripFormPage';
 import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
 import AskPage from './components/AskPage';
+import BillPage from './components/BillPage';
 import FollowPage from './components/FollowPage';
 import BordersPage from './components/BordersPage';
 import ReturnsPage from './components/ReturnsPage';
@@ -179,6 +180,7 @@ function App() {
               {/* For clients of a trucking company, with a private link and no account */}
               <Route path="/request" element={<AskPage />} />
               <Route path="/follow" element={<FollowPage />} />
+              <Route path="/bill" element={<BillPage />} />
               <Route path="/forgot-password" element={user ? goHome : <ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage onConfirmed={loadEmail} />} />
               <Route path="/reset-password" element={<ResetPasswordPage onLogout={handleLogout} />} />

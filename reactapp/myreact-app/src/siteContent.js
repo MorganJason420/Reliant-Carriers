@@ -48,7 +48,7 @@ export const features = [
       ['You decide', 'Nothing is booked until you accept a request.'],
       ['Expected arrival', 'The client sees when the truck should arrive, with the driver\'s rests counted, and each step on the way.'],
       ['Proof at the end', 'The name and signature of the receiver show on the same page.'],
-      ['Private', 'Clients never see prices, phone numbers or driver names. Switch a link off at any time.'],
+      ['Private', 'On the trip link, clients never see prices, phone numbers or driver names. Switch a link off at any time.'],
     ],
     steps: ['The client sends a request.', 'You accept it and choose a truck and driver.', 'You send the client a link to the trip.', 'They follow it until it is signed for.'],
     note: 'The arrival time is worked out from what the driver last recorded, not live tracking, and traffic is not counted. If the last record is too old, the page says so.',
@@ -167,10 +167,10 @@ export const features = [
       ['A price before you say yes', 'See what a job should cost with today\'s official diesel price in Kenya, the EU and the UK. If diesel rises before the truck leaves, the agent tells you.'],
       ['Charge for waiting and dearer fuel', 'Set a waiting fee and a fuel agreement for each client. The invoice shows the official diesel price, so they can check it.'],
       ['Know who pays late', 'See how many days late each client usually pays and what they owe, before you say yes to their next load. The agent warns you too.'],
-      ['Invoices in a minute', 'Numbered, with your own tax rate, ready to print or save as a PDF.'],
+      ['Bills with their proof', 'Send a numbered invoice as a private link, with the signature and waiting times beside it. The client says it is right, or what is wrong, without an account.'],
     ],
     steps: ['The owner sets the price.', 'Costs are added on the road.', 'The trip is delivered and invoiced.', 'You see what is left.'],
-    note: 'Only owners see prices, invoices and profit. Your amounts are never mixed or converted between currencies. Invoices are not sent to a tax authority. Diesel prices come from EPRA, the European Commission\'s Weekly Oil Bulletin (CC BY 4.0) and the UK government (Open Government Licence), and they include VAT.',
+    note: 'Only owners see prices, invoices and profit, and a client only sees the invoices you send them. Clients can\'t pay on the invoice page. Your amounts are never mixed or converted between currencies. Invoices are not sent to a tax authority. Diesel prices come from EPRA, the European Commission\'s Weekly Oil Bulletin (CC BY 4.0) and the UK government (Open Government Licence), and they include VAT.',
   },
   {
     slug: 'fleet', icon: 'truck', name: 'Fleet yard',
@@ -298,7 +298,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

@@ -53,6 +53,7 @@ const pages = {
   },
   '/request': { title: 'Ask for a Truck | Reliant Carriers' },
   '/follow': { title: 'Follow a Delivery | Reliant Carriers' },
+  '/bill': { title: 'Your Invoice | Reliant Carriers' },
   '/login': { title: 'Log In | Reliant Carriers' },
   '/signup': { title: 'Create a Company Account | Reliant Carriers' },
 };
