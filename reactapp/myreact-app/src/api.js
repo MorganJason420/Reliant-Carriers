@@ -128,7 +128,7 @@ export const decideSuggestion = (id, decision) => axios.post(`${API_URL}/api/age
 export const getMoney = (days) => axios.get(`${API_URL}/api/money/?days=${days}`, withToken());
 export const getInvoices = (show, page) => axios.get(`${API_URL}/api/invoices/?show=${show}&page=${page}`, withToken());
 export const getInvoice = (id) => axios.get(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, withToken());
-export const changeInvoice = (id, action) => axios.patch(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, { action }, withToken());
+export const changeInvoice = (id, action, details) => axios.patch(`${API_URL}/api/invoices/${encodeURIComponent(id)}/`, { action, ...details }, withToken());
 export const inviteToTeam = (invite) => axios.post(`${API_URL}/api/team/invites/`, invite, withToken());
 export const cancelInvite = (id) => axios.delete(`${API_URL}/api/team/invites/${id}/`, withToken());
 

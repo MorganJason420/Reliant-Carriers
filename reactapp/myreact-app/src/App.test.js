@@ -2087,6 +2087,15 @@ describe('client requests and shared trips', () => {
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
   });
 
+  test('an owner sees how a client pays before accepting', async () => {
+    const payments = { counted: 4, enough: 3, usual_days: 12, late: 4, owed: [{ currency: 'KES', amount: '5000.00', overdue: '3000.00' }], overdue: ['INV-0001'], oldest_days: 20, level: 'owes' };
+    office({ '/requests/?show=open&page=1': { requests: [{ ...request, payments }], more: false } });
+    openAs('owner', '/requests');
+    expect(await screen.findByText('How they pay: usually 12 days late')).toBeInTheDocument();
+    expect(screen.getByText(/owe you now: KES\s5,000.00. 1 overdue, the oldest by 20 days. This is your client with the same name/)).toBeInTheDocument();
+    expect(screen.getByText('Owes you')).toHaveClass('late');
+  });
+
   test('the office accepts a request on a filled-in trip form', async () => {
     office();
     openAs('dispatcher', '/requests');
@@ -2670,9 +2679,10 @@ describe('money', () => {
     answer({ '/invoices/4/': invoice });
     openAs('owner', '/invoices/4');
     axios.patch.mockResolvedValue({ data: { ...invoice, status: 'paid', paid_on: '2026-02-06' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark as paid' }));
+    fireEvent.change(await screen.findByLabelText('The money came on'), { target: { value: '2026-02-06' } });
+    clickButton('Mark as paid');
     expect(await screen.findByText('Paid on Feb 6, 2026')).toBeInTheDocument();
-    expect(axios.patch.mock.calls[0][1]).toEqual({ action: 'paid' });
+    expect(axios.patch.mock.calls[0][1]).toEqual({ action: 'paid', paid_on: '2026-02-06' });
     expect(screen.queryByRole('button', { name: 'Cancel this invoice' })).toBeNull();
   });
 

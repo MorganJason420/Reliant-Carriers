@@ -1,5 +1,6 @@
 import { formatMinutes } from '../dutyTime';
 import { formatMoney } from '../tripText';
+import { debt, habit } from './PayRecord';
 import RecordsPage from './RecordsPage';
 
 // Same limits as the Client model in Django
@@ -49,6 +50,7 @@ const facts = (client) => [
     ['Free waiting time', formatMinutes(client.free_waiting_minutes)],
     ...(client.waiting_rate == null ? [] : [['Waiting fee per hour', formatMoney(client.waiting_rate, client.waiting_currency)]]),
     ...agreement(client),
+    ...(client.payments ? [['How they pay', habit(client.payments)], ['Owes you now', debt(client.payments)]] : []),
 ];
 
 const ownerFields = [...fields, ...moneyFields];

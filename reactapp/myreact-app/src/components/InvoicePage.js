@@ -46,11 +46,17 @@ function Invoice({ invoice }) {
     );
 }
 
+const today = () => { // here, not in UTC
+    const now = new Date();
+    return new Date(now - now.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 10);
+};
+
 function InvoicePage({ onLogout }) {
     const { invoiceId } = useParams();
     const [invoice, setInvoice] = useState(null);
     const [message, setMessage] = useState('Loading the invoice...');
     const [isSaving, setIsSaving] = useState(false);
+    const [paidOn, setPaidOn] = useState(today);
 
     useEffect(() => {
         getInvoice(invoiceId).then(({ data }) => {
@@ -62,15 +68,15 @@ function InvoicePage({ onLogout }) {
         });
     }, [invoiceId, onLogout]);
 
-    const change = async (action, done) => {
+    const change = async (action, done, details) => {
         setIsSaving(true);
         try {
-            const { data } = await changeInvoice(invoiceId, action);
+            const { data } = await changeInvoice(invoiceId, action, details);
             setInvoice(data);
             setMessage(done);
         } catch (error) {
             if (error.response?.status === 401) onLogout();
-            else setMessage(error.response?.data?.detail || 'That did not work. Please try again.');
+            else setMessage(error.response?.data?.detail || error.response?.data?.paid_on || 'That did not work. Please try again.');
         } finally {
             setIsSaving(false);
         }
@@ -90,12 +96,18 @@ function InvoicePage({ onLogout }) {
                 {invoice && (
                     <div className="list-choice">
                         <button className="profile-save" type="button" onClick={() => window.print()}>Print or save as PDF</button>
-                        {isUnpaid && <button className="plain-button" type="button" disabled={isSaving} onClick={() => change('paid', 'Marked as paid.')}>Mark as paid</button>}
                         {invoice.status === 'paid' && <button className="plain-button" type="button" disabled={isSaving} onClick={() => change('unpaid', 'Marked as not paid.')}>Mark as not paid</button>}
                         <Link className="plain-button button-link" to={`/trips/${invoice.trip}`}>Open the trip</Link>
                         {invoice.waiting_minutes > 0 && <Link className="plain-button button-link" to={`/trips/${invoice.trip}/report`}>Waiting-time report</Link>}
                         {isUnpaid && <button className="plain-button" type="button" disabled={isSaving} onClick={handleCancel}>Cancel this invoice</button>}
                     </div>
+                )}
+                {isUnpaid && (
+                    <form className="paid-form" onSubmit={(e) => { e.preventDefault(); change('paid', 'Marked as paid.', { paid_on: paidOn }); }}>
+                        <label htmlFor="paid-on">The money came on</label>
+                        <input id="paid-on" type="date" required min={invoice.issued_on} max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+                        <button className="plain-button" type="submit" disabled={isSaving}>Mark as paid</button>
+                    </form>
                 )}
                 <p role="status" className="after-form">{message}</p>
             </div>

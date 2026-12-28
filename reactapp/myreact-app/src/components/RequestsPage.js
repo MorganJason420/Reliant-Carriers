@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import '../components.css';
 import { declineRequest, getLoadRequests, getRequestLink, switchRequestLink } from '../api';
 import { formatDate, formatMoney, formatTime } from '../tripText';
+import PayRecord from './PayRecord';
 import PriceEstimate from './PriceEstimate';
 import { LinkBox, SendButtons } from './SendButtons';
 
@@ -90,6 +91,7 @@ function Request({ one, isOwner, onDeclined, onLogout }) {
             <dl className="trip-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
             {one.notes && <p className="offer invoice-notes">{one.notes}</p>}
             {one.status === 'open' && one.same_name && <p className="offer">You already have a client called {one.company_name}, but with a different email. Please check that it is really them.</p>}
+            {one.payments && <PayRecord record={one.payments} isSure={!one.same_name} />}
             {isOwner && price && <p className="request-price">Your price: <strong>{formatMoney(price.price, price.currency)}</strong> without tax. <span className="chip">Only owners see this</span></p>}
             {one.status === 'open' ? (
                 <>
