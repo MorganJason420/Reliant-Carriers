@@ -18,6 +18,7 @@ from .asking import bring_up_to_date
 from .compliance import RegisterUnavailable, can_check, look_up
 from .fuel import distance_unit, show_distance, to_miles
 from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
+from .payments import pay_records
 from .permissions import IsOffice, NotInDemo
 from .pump_prices import Official, describe
 from .serializers import ExpiryField, MapPointField, TripSerializer
@@ -115,6 +116,10 @@ class OfficeClientSerializer(serializers.ModelSerializer):
     def to_representation(self, client):
         shown = super().to_representation(client)
         company = client.company
+        if self.context.get('is_owner'):
+            if 'payments' not in self.context:
+                self.context['payments'] = pay_records(company)  # one for the whole list
+            shown['payments'] = self.context['payments'].get(client.id)
         if self.context.get('is_owner') and company.country:
             today = timezone.localdate()
             official = self.context.setdefault('official', Official(today))  # one for the whole list

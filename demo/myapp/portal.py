@@ -22,6 +22,7 @@ from .dashboard import is_late, last_seen
 from .eta import expect, late_by
 from .models import Client, ClientLink, LoadRequest, Trips, TripStep
 from .office import OfficeTripSerializer, company_of, find_towns, save
+from .payments import client_of, pay_records
 from .permissions import IsOffice
 from .places import nearest_place
 from .views import CLOSED, refuse
@@ -206,7 +207,8 @@ def api_ask_towns(request):
 def show(one, user=None):
     """Give user only for the office. The price is left out for everyone but owners."""
     by = one.decided_by
-    same_email = one.company.clients.filter(email__iexact=one.email).first() if one.email else None
+    client, is_sure = client_of(one)
+    is_owner = bool(user and user.membership.is_owner)
     return {
         **{name: getattr(one, name) for name in (
             'id', 'status', 'company_name', 'contact_person', 'phone', 'email', 'pickup_date', 'drop_off_date', 'cargo',
@@ -215,10 +217,13 @@ def show(one, user=None):
         'pickup': {'id': one.pickup_town_id, 'name': one.pickup_name},
         'drop_off': {'id': one.drop_off_town_id, 'name': one.drop_off_name},
         'trip': one.trip_id, 'decided_by': by and (by.get_full_name() or by.username),
-        **({'price': one.price, 'price_currency': one.price_currency} if user and user.membership.is_owner else {}),
+        **({
+            'price': one.price, 'price_currency': one.price_currency,
+            'payments': pay_records(one.company, client=client).get(client.id) if client and one.status == Status.OPEN else None,
+        } if is_owner else {}),
         # Anyone with the link can type any name, so a client is only recognised by email
-        'client': same_email and same_email.id,
-        'same_name': not same_email and one.company.clients.filter(company_name__iexact=one.company_name).exists(),
+        'client': client.id if client and is_sure else None,
+        'same_name': bool(client) and not is_sure,
     }
 
 

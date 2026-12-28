@@ -299,7 +299,7 @@ def create_invoice(trip, due_on, tax_percent, notes, include_waiting, include_fu
         client = trip.client
         invoice = Invoice.objects.create(
             company=company, trip=trip, number=(company.invoices.aggregate(last=Max('number'))['last'] or 0) + 1,
-            due_on=due_on, tax_percent=tax_percent, notes=notes,
+            due_on=due_on, tax_percent=tax_percent, notes=notes, client=client,
             client_name=client.company_name, client_contact=client.contact_person, client_email=client.email,
             description=', '.join(filter(None, [
                 f"Transport from {nearest_place(trip.pickup_location) or 'pickup'} to {nearest_place(trip.drop_off_location) or 'drop-off'}",
@@ -347,6 +347,12 @@ def api_invoices(request):
 
 class ChangeInvoiceSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=['paid', 'unpaid', 'cancel'])
+    paid_on = serializers.DateField(required=False)
+
+    def validate_paid_on(self, day):
+        if day > timezone.localdate() + timedelta(days=1):  # it can already be tomorrow where the owner is
+            raise serializers.ValidationError('This day is still to come.')
+        return day
 
 
 @api_view(['GET', 'PATCH'])
@@ -370,7 +376,10 @@ def api_invoice(request, invoice_id):
             elif action == 'unpaid':
                 invoice.paid_on = None
             else:
-                invoice.paid_on = invoice.paid_on or timezone.localdate()
+                day = serializer.validated_data.get('paid_on')
+                if day and day < invoice.issued_on:
+                    return refuse('The payment day is before the invoice was made.')
+                invoice.paid_on = day or invoice.paid_on or timezone.localdate()
             invoice.save(update_fields=['cancelled_at', 'paid_on'])
     return Response({**show_invoice(invoice), 'company': company.name})
 

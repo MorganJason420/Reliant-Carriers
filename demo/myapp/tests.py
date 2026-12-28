@@ -9,12 +9,14 @@ import time
 import zipfile
 from datetime import date, datetime, time as clock_time, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qsl
 
 from cities.models import City, Country
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import Point
@@ -5065,6 +5067,118 @@ class RestPlannerTests(LoggedInTestCase):
         self.assertEqual(self.agent('tight'), [])
 
 
+class PaymentTests(LoggedInTestCase):
+    """How late clients pay, and the warning when one who owes money asks for another truck."""
+
+    def setUp(self):
+        self.kenya, self.today = make_country(), timezone.localdate()
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        self.customer = Client.objects.create(company=self.company, company_name='Tea', contact_person='Mary', email='mary@example.com')
+        self.log_in(self.boss)
+
+    def bill(self, due, paid=None, price=1000, client=None, **details):
+        """due and paid are days from today, so a day before today is below zero."""
+        client = client or self.customer
+        trip = make_trip(self.me, client=client, status='completed', price=0)
+        return Invoice.objects.create(
+            company=client.company, trip=trip, client=client, number=Invoice.objects.count() + 1, issued_on=self.today - timedelta(days=300),
+            due_on=self.today + timedelta(days=due), paid_on=None if paid is None else self.today + timedelta(days=paid),
+            client_name=client.company_name, description='x', price=price, **{'currency': 'KES', **details})
+
+    def ask(self, **details):
+        return LoadRequest.objects.create(**{
+            'company': self.company, 'company_name': 'Tea', 'contact_person': 'Someone', 'email': 'MARY@example.com', 'pickup_name': 'Embu', 'drop_off_name': 'Voi',
+            'pickup_date': self.today + timedelta(days=3), 'cargo': 'Tea', **details})
+
+    def record(self):
+        return self.client.get('/api/office/clients/').data[0]['payments']
+
+    def warnings(self):
+        return [one for one in self.client.get('/api/agent/').data['suggestions'] if 'asks for a truck' in one['title']]
+
+    def test_the_usual_days_late(self):
+        self.assertIsNone(self.record())
+        self.bill(-50, -40), self.bill(-90, -70)
+        self.assertEqual((self.record()['usual_days'], self.record()['counted']), (None, 2))
+        self.bill(-60, -65)  # early
+        found = self.record()
+        self.assertEqual((found['usual_days'], found['late'], found['level'], found['owed']), (10, 2, 'slow', []))
+        self.bill(-500, -400), self.bill(-5, -4, cancelled_at=timezone.now())  # over a year ago, and cancelled
+        self.assertEqual(self.record()['counted'], 3)
+        self.bill(-30), self.bill(20)  # overdue counts so far, and one that is not due does not
+        self.assertEqual((self.record()['counted'], self.record()['usual_days']), (4, 15))
+
+    def test_paying_on_time_is_good(self):
+        for paid in (-40, -45, -41):
+            self.bill(-40, paid)
+        self.assertEqual((self.record()['usual_days'], self.record()['level']), (-1, 'good'))
+        self.bill(-1)
+        self.assertEqual(self.record()['level'], '')
+
+    def test_what_they_owe_keeps_currencies_apart_and_counts_tax(self):
+        self.bill(-20, tax_percent=16), self.bill(10), self.bill(-2, currency='USD')
+        found = self.record()
+        self.assertEqual(found['owed'], [{'currency': 'KES', 'amount': 2160, 'overdue': 1160}, {'currency': 'USD', 'amount': 1000, 'overdue': 1000}])
+        self.assertEqual((found['overdue'], found['oldest_days'], found['level']), (['INV-0001', 'INV-0003'], 20, 'owes'))
+
+    def test_the_agent_warns_before_another_truck(self):
+        self.ask()
+        self.bill(-13)
+        self.assertEqual(self.warnings(), [])  # one invoice, not very late
+        self.bill(-1)
+        line, = self.warnings()
+        self.assertIn('KES 2,000.00 is overdue (INV-0001, INV-0002), the oldest by 13 days.', line['reason'])
+        self.assertEqual((line['action'], line['urgent'], line['offer']['contact']['email']), ('message', True, 'mary@example.com'))
+        self.assertIn('from Embu to Voi', line['message'])
+        Invoice.objects.update(paid_on=self.today)
+        self.assertEqual(self.warnings(), [])
+
+    def test_a_stranger_using_the_name_learns_nothing(self):
+        self.bill(-20)
+        self.ask(email='stranger@example.com', phone='0799')
+        line, = self.warnings()
+        self.assertIn('Only the name matches', line['reason'])
+        self.assertEqual((line['offer']['contact']['email'], line['offer']['contact']['phone']), ('mary@example.com', ''))
+        self.assertNotIn('Embu', line['message'])  # the real client may know nothing about it
+        self.assertTrue(self.client.get('/api/office/requests/').data['requests'][0]['same_name'])
+
+    def test_only_owners_of_the_same_company_see_it(self):
+        self.bill(-20)
+        one = self.ask()
+        for url in ('/api/office/requests/', f'/api/office/requests/{one.id}/'):
+            self.assertIn("'level': 'owes'", str(self.client.get(url).data))
+        self.log_in(self.office)
+        for url in ('/api/office/requests/', f'/api/office/requests/{one.id}/', '/api/office/clients/', '/api/agent/'):
+            with self.subTest(url):
+                self.assertNotRegex(str(self.client.get(url).data), 'payments|overdue|owes|INV-')
+        other = make_member('rival', company=Company.objects.create(name='Rival'))
+        Client.objects.create(company=other.membership.company, company_name='Tea', email='mary@example.com')
+        self.log_in(other)
+        self.assertIsNone(self.record())
+
+    def test_the_owner_says_when_the_money_came(self):
+        invoice = self.bill(-20)
+        url = f'/api/invoices/{invoice.id}/'
+        for wrong in (self.today + timedelta(days=2), self.today - timedelta(days=301), 'soon'):
+            with self.subTest(wrong):
+                self.assertEqual(self.client.patch(url, {'action': 'paid', 'paid_on': wrong}, format='json').status_code, 400)
+        day = self.today - timedelta(days=18)
+        self.assertEqual(self.client.patch(url, {'action': 'paid', 'paid_on': day}, format='json').data['paid_on'], day)
+
+    def test_older_invoices_get_their_client_if_the_name_still_fits(self):
+        same, changed = self.bill(-5), self.bill(-5)
+        Invoice.objects.update(client=None)
+        Invoice.objects.filter(id=changed.id).update(client_name='Coffee')
+        import_module('myapp.migrations.0035_fill_invoice_client').fill_in(apps, None)
+        self.assertEqual([Invoice.objects.get(id=one.id).client for one in (same, changed)], [self.customer, None])
+
+    def test_a_new_invoice_knows_its_client(self):
+        trip = make_trip(self.me, client=self.customer, status='completed', price=1000, price_currency='KES')
+        self.client.post(f'/api/trips/{trip.id}/invoice/', {'due_on': self.today, 'tax_percent': 0}, format='json')
+        self.assertEqual(Invoice.objects.get().client, self.customer)
+
+
 class DemoTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()
@@ -5087,6 +5201,10 @@ class DemoTests(LoggedInTestCase):
         self.start()
         found = [option for leg in self.client.get('/api/office/returns/').data['legs'] for option in leg['options']]
         self.assertEqual([option['name'] for option in found], ['Crossroads Supplies (new)'])
+
+    def test_the_demo_warns_about_a_client_who_pays_late(self):
+        self.start()
+        self.assertTrue([one for one in self.client.get('/api/agent/').data['suggestions'] if 'asks for a truck, and still owes you' in one['title']])
 
     def test_every_country_and_role_opens_a_full_company(self):
         for country in ('KE', 'US', 'NL'):

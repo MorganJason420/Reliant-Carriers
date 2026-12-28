@@ -698,6 +698,8 @@ class Invoice(models.Model):
     """
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='invoices')
     trip = models.ForeignKey(Trips, on_delete=models.PROTECT, related_name='invoices')
+    client = models.ForeignKey(
+        Client, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoices', help_text="To see how they pay. The words on the invoice are copies.")
     number = models.PositiveIntegerField(help_text="Counts up from 1 in each company")
     issued_on = models.DateField(default=today)
     due_on = models.DateField()

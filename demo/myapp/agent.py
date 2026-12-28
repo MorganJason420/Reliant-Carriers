@@ -47,6 +47,7 @@ from .matcher import find_matches, load_of
 from .models import Company, FillUp, LoadRequest, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
+from .payments import client_of, pay_records
 from .permissions import IsOffice
 from .places import nearest_place
 from .prices import litres_for, units_of, usual_figures
@@ -573,6 +574,36 @@ def late_payments(company):
         yield Problem(f'overdue:{invoice.id}', write, invoice.trip, owner_only=True)
 
 
+def asking_while_owing(company):
+    """A client who asks for another truck while older invoices are not paid. Nothing is refused: the owner decides."""
+    records = pay_records(company)
+    if not any(record['level'] == 'owes' for record in records.values()):
+        return
+    for one in company.load_requests.filter(status=LoadRequest.Status.OPEN).select_related('company').order_by('pickup_date', 'id'):
+        client, is_sure = client_of(one)
+        record = client and records.get(client.id)
+        if not record or record['level'] != 'owes':
+            continue
+
+        def write(one=one, client=client, is_sure=is_sure, record=record):
+            names, count, late = ', '.join(record['overdue']), len(record['overdue']), record['oldest_days']
+            owed = ' and '.join(cash(line['overdue'], line['currency']) for line in record['owed'] if line['overdue'])
+            reason = f"{owed} is overdue ({names}), the oldest by {late} {'day' if late == 1 else 'days'}."
+            if record['usual_days'] and record['usual_days'] > 0:
+                reason += f" They usually pay {record['usual_days']} {'day' if record['usual_days'] == 1 else 'days'} late."
+            reason += ' You can ask for the payment first, or ask to be paid before this trip.'
+            if not is_sure:
+                reason += ' Only the name matches your client, not the email, so check that the request is really from them.'
+            contact = to_client(client)  # never the details typed in the request, which could be anyone's
+            text = letter(company, contact['name'], (
+                f"{f'Thank you for asking us for a truck from {one.pickup_name} to {one.drop_off_name}. ' if is_sure else ''}"
+                f"Our records show that {'these invoices are' if count > 1 else 'this invoice is'} overdue: {names}, {owed} in total. "
+                f"Could you please tell us when we can expect the payment{', so we can plan your next trip' if is_sure else ''}? "
+                'If you have already paid, thank you, and please tell us the date.'))
+            return suggest(f'{client.company_name} asks for a truck, and still owes you', reason, Action.MESSAGE, '/requests', text, contact=contact)
+        yield Problem(f"owes:{one.id}:{len(record['overdue'])}", write, owner_only=True)
+
+
 def finished_trips(company, now):
     """Deliveries nobody billed for, and trips that cost more than they earned."""
     trips = with_money(company.trips.filter(
@@ -753,6 +784,7 @@ def find(company, is_owner):
     yield from bad_stops(company, now)
     yield from fuel_to_check(company, now)
     if is_owner:  # money is for owners only
+        yield from asking_while_owing(company)
         yield from late_payments(company)
         yield from finished_trips(company, now)
         yield from dearer_fuel(company, now)
@@ -806,7 +838,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue')
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue', 'owes')
         or suggestion.offer.get('regular', {}).get('is_soon', False),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),

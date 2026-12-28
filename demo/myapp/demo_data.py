@@ -151,10 +151,10 @@ def fill(company, driver_user, sample):
         if trips_after <= 2:
             return
         over = 120 if number % 3 == 1 else 0
-        due = day + timedelta(days=14)
+        due = day + timedelta(days=14 if number % 3 else 7)  # the first client pays late, and asks for another truck
         Invoice.objects.create(
             company=company, trip=on_trip, number=number + 1, issued_on=day, due_on=due,
-            paid_on=due if trips_after > 9 else None, client_name=on_trip.client.company_name, client_contact='Demo contact',
+            paid_on=due + timedelta(days=(10, 0, 2)[number % 3]) if trips_after > 9 else None, client=on_trip.client, client_name=on_trip.client.company_name, client_contact='Demo contact',
             client_email='client@example.com', description=f'Transport, trip {on_trip.id}, truck {on_trip.vehicle.registration_number}',
             currency=sample['currency'], price=on_trip.price, waiting_minutes=over,
             waiting_rate=sample['wait'] if over else None, waiting_fee=Decimal(sample['wait']) * over / 60,
