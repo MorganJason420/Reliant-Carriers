@@ -12,7 +12,7 @@ const toDjango = (fields, form) =>
     Object.fromEntries(fields.map(({ name, type }) =>
         [name, form[name] === '' && ['date', 'number', 'select', 'country'].includes(type) ? null : form[name]]));
 
-function RecordForm({ kind, fields, record, countries, currencies, onSaved, onCancel, onLogout }) {
+function RecordForm({ kind, fields, record, countries, currencies, note, onSaved, onCancel, onLogout }) {
     const [form, setForm] = useState(() => toForm(fields, record));
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
@@ -51,6 +51,7 @@ function RecordForm({ kind, fields, record, countries, currencies, onSaved, onCa
                     {...field}
                 />
             ))}
+            {note}
             <div className="form-buttons">
                 <button className="profile-save" type="submit" disabled={isSaving}>{isSaving ? 'Saving...' : 'Save'}</button>
                 <button className="plain-button" type="button" onClick={onCancel}>Cancel</button>
@@ -62,8 +63,9 @@ function RecordForm({ kind, fields, record, countries, currencies, onSaved, onCa
 
 // The page behind Fleet, Clients and Drivers: a list with a search box, and a form to add or edit.
 // kind is the name Django uses in the address. Without addLabel, nothing can be added.
+// renderFormNote gives a text for under the boxes, from the list of records.
 // renderExtra adds something under a record, and gets a function that loads the list again.
-function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, emptyText, renderNote, renderExtra, onLogout }) {
+function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, emptyText, renderNote, renderExtra, renderFormNote, onLogout }) {
     const [data, setData] = useState(null);
     const [countries, setCountries] = useState([]);
     const [currencies, setCurrencies] = useState([]);
@@ -101,7 +103,7 @@ function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, empty
     };
     const form = (record) => (
         <RecordForm
-            kind={kind} fields={fields} record={record} countries={countries} currencies={currencies}
+            kind={kind} fields={fields} record={record} countries={countries} currencies={currencies} note={renderFormNote?.(records)}
             onSaved={handleSaved} onCancel={() => setEditing(null)} onLogout={onLogout}
         />
     );

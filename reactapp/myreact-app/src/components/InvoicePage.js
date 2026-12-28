@@ -32,6 +32,7 @@ function Invoice({ invoice }) {
                         {invoice.waiting_minutes > 0 && (
                             <tr><td>Waiting over the free time: {formatMinutes(invoice.waiting_minutes)} at {money(invoice.waiting_rate)} an hour</td><td className="amount">{money(invoice.waiting_fee)}</td></tr>
                         )}
+                        {Number(invoice.fuel_surcharge) !== 0 && <tr><td>{invoice.fuel_note}</td><td className="amount">{money(invoice.fuel_surcharge)}</td></tr>}
                     </tbody>
                     <tfoot>
                         <tr><th scope="row">Before tax</th><td className="amount">{money(invoice.subtotal)}</td></tr>

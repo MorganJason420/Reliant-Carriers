@@ -29,6 +29,7 @@ function InvoiceOffer({ invoice }) {
             <ul className="money-list">
                 <li><span>Price</span><strong>{money(invoice.price)}</strong></li>
                 {Number(invoice.waiting_fee) > 0 && <li><span>Waiting fee</span><strong>{money(invoice.waiting_fee)}</strong></li>}
+                {Boolean(Number(invoice.fuel_surcharge)) && <li><span>{Number(invoice.fuel_surcharge) > 0 ? 'Fuel surcharge' : 'Fuel reduction'}</span><strong>{money(invoice.fuel_surcharge)}</strong></li>}
                 <li><span>Before tax</span><strong>{money(invoice.subtotal)}</strong></li>
             </ul>
             <p className="trip-note">Plus {Number(invoice.tax_percent)}% tax. {invoice.client} pays before {formatDate(invoice.due_on)}.</p>

@@ -1183,7 +1183,7 @@ describe('office pages', () => {
     type('Company', 'Tea Exports');
     clickButton('Save');
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '', free_waiting_minutes: 120, waiting_rate: null, waiting_currency: '' }]);
+    expect(sent('post')).toEqual([`${API}/clients/`, { company_name: 'Tea Exports', contact_person: '', phone: '', email: '', free_waiting_minutes: 120, waiting_rate: null, waiting_currency: '', fuel_base: null, fuel_currency: '', fuel_share: null, fuel_limit: 5 }]);
   });
 
   test('drivers can be edited but not added, and accounts without a profile are named', async () => {
@@ -2570,6 +2570,31 @@ describe('money', () => {
     expect(axios.get.mock.calls.some(([url]) => url.includes('/money/'))).toBe(false);
   });
 
+  test('the fuel surcharge is ticked, unless the price already counted newer fuel', async () => {
+    const fuel = { amount: '3500.00', note: 'Fuel surcharge: diesel was KES 220.00 a litre.', problem: null, was_priced: false, change: '10.0%' };
+    answer({ '/expenses/': expenses, '/money/': { ...tripMoney, fuel } });
+    openAs('owner', '/trips/3');
+    expect(await screen.findByText(/Diesel is 10.0% dearer than agreed/)).toBeInTheDocument();
+    clickButton('Make an invoice');
+    expect(screen.getByLabelText(/Add the fuel surcharge: KES\s3,500.00/)).toBeChecked();
+    axios.post.mockResolvedValue({ data: { id: 4 } });
+    clickButton('Create invoice');
+    await waitFor(() => expect(axios.post.mock.calls[0][1]).toMatchObject({ include_fuel: true, include_waiting: true }));
+    cleanup();
+    answer({ '/expenses/': expenses, '/money/': { ...tripMoney, fuel: { ...fuel, was_priced: true } } });
+    openAs('owner', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Make an invoice' }));
+    expect(screen.getByLabelText(/Add the fuel surcharge/)).not.toBeChecked();
+    expect(screen.getByText(/could charge the client twice/)).toBeInTheDocument();
+  });
+
+  test('an invoice shows how the surcharge was worked out', async () => {
+    answer({ '/invoices/4/': { ...invoice, fuel_surcharge: '-900.00', fuel_note: 'Fuel reduction: diesel was KES 180.00 a litre.' } });
+    openAs('owner', '/invoices/4');
+    const row = within((await screen.findByText(/Fuel reduction: diesel was/)).closest('tr'));
+    expect(row.getByText(/-KES\s900.00/)).toBeInTheDocument();
+  });
+
   const comparison = {
     expected: { distance: '100', empty_percent: '100', consumption: '30', fuel_price: '100', road_rate: '10', truck_rate: '', day_rate: '1000', stop_hours: '2', days: '1', extra: '', profit_percent: '15' },
     real: { consumption: '30.5', fuel_price: '125', road_rate: '8', extra: '0', repairs: '700' }, price: '10000.00', currency: 'KES', is_finished: true,
@@ -2625,7 +2650,7 @@ describe('money', () => {
     axios.post.mockResolvedValue({ data: { id: 4 } });
     clickButton('Create invoice');
     await expectPath('/invoices/4');
-    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/invoice/`, { due_on: '2026-03-07', tax_percent: '16.00', notes: 'Pay by bank', include_waiting: true }]);
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([`${TRIP}/invoice/`, { due_on: '2026-03-07', tax_percent: '16.00', notes: 'Pay by bank', include_waiting: true, include_fuel: false }]);
     expect(await screen.findByRole('row', { name: /Total to pay KES\s59,740\.00/ })).toBeInTheDocument();
     expect(screen.getByText(/1h 30m at KES\s1,000\.00 an hour/)).toBeInTheDocument();
   });

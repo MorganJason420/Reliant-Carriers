@@ -32,9 +32,14 @@ const waitingProblem = {
     other_currency: 'It is not charged, because the client\'s waiting fee and this price use different currencies.',
 };
 
+const fuelProblem = {
+    no_price: () => 'There is no official diesel price for the day of the pickup, so nothing is added.',
+    within_limit: ({ change }) => `Diesel changed by ${change}, which is within the limit you agreed, so nothing is added.`,
+};
+
 function InvoiceForm({ money, onSave, onCancel, isSaving, errors }) {
-    const { waiting, new_invoice: usual } = money;
-    const [form, setForm] = useState({ due_on: usual.due_on, tax_percent: usual.tax_percent, notes: usual.notes, include_waiting: Number(waiting.fee) > 0 });
+    const { waiting, fuel, new_invoice: usual } = money;
+    const [form, setForm] = useState({ due_on: usual.due_on, tax_percent: usual.tax_percent, notes: usual.notes, include_waiting: Number(waiting.fee) > 0, include_fuel: Boolean(Number(fuel?.amount)) && !fuel.was_priced });
     const box = (name) => ({ id: `invoice-${name}`, value: form[name], error: errors[name], onChange: (value) => setForm({ ...form, [name]: value }) });
     return (
         <form className="profile-form fuel-form" onSubmit={(e) => { e.preventDefault(); onSave(form); }}>
@@ -46,6 +51,15 @@ function InvoiceForm({ money, onSave, onCancel, isSaving, errors }) {
                     <input type="checkbox" checked={form.include_waiting} onChange={(e) => setForm({ ...form, include_waiting: e.target.checked })} />
                     {' '}Add the waiting fee: {formatMoney(waiting.fee, waiting.currency)}
                 </label>
+            )}
+            {Boolean(Number(fuel?.amount)) && (
+                <div className="wide-box">
+                    <label className="tick">
+                        <input type="checkbox" checked={form.include_fuel} onChange={(e) => setForm({ ...form, include_fuel: e.target.checked })} />
+                        {' '}{Number(fuel.amount) > 0 ? 'Add the fuel surcharge' : 'Take off the fuel reduction'}: {formatMoney(fuel.amount, money.price_currency)}
+                    </label>
+                    <p className="trip-note">{fuel.note}{fuel.was_priced && ' It is not ticked, because this price was worked out with a newer fuel price. Adding it could charge the client twice.'}</p>
+                </div>
             )}
             <p className="wide-box">An invoice can&apos;t be edited later. If something is wrong, you cancel it and make a new one.</p>
             <div className="form-buttons">
@@ -67,7 +81,7 @@ function TripMoney({ tripId, onLogout }) {
     const navigate = useNavigate();
 
     if (!money?.cost_lines) return null;
-    const { invoice, waiting, problem, profit, currency } = money;
+    const { invoice, waiting, fuel, problem, profit, currency } = money;
 
     const run = async (send, after) => {
         setErrors({});
@@ -128,6 +142,12 @@ function TripMoney({ tripId, onLogout }) {
                 <p className="waiting-money">
                     <strong>Waiting to charge: {formatMinutes(waiting.over_minutes)}{Number(waiting.fee) > 0 && `, ${formatMoney(waiting.fee, waiting.currency)}`}</strong>
                     {' '}{waiting.is_running && 'The clock is still running. '}{waitingProblem[waiting.problem] || 'It counts as income once it is on an invoice.'}
+                </p>
+            )}
+            {!invoice && fuel && (
+                <p className="waiting-money">
+                    <strong>Fuel agreement{Number(fuel.amount) ? `: ${formatMoney(fuel.amount, money.price_currency)}` : ''}</strong>
+                    {' '}{fuelProblem[fuel.problem]?.(fuel) || `Diesel is ${fuel.change} ${Number(fuel.amount) > 0 ? 'dearer' : 'cheaper'} than agreed. You choose on the invoice whether it counts.`}
                 </p>
             )}
             {!invoice && waiting.is_missing && <p className="trip-note">A step was missed, so some waiting could not be measured.</p>}
