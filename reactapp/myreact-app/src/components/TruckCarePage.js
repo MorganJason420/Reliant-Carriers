@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import '../components.css';
 import { addRepair, changeTruckProblem, deletePlan, getMaintenance, getTruckCare, removeRepair, saveServicePlan } from '../api';
 import { formatDate, formatMoney } from '../tripText';
+import { DocumentSection } from './Documents';
 import FormBox from './FormBox';
 import ProblemList from './ProblemList';
 import ReportProblem from './ReportProblem';
@@ -237,6 +238,7 @@ function TruckCarePage({ onLogout }) {
                         )}
                         <p className="trip-note">Dates marked "around" are a guess from how much the truck drove lately.</p>
                     </section>
+                    <DocumentSection owner="truck" id={truck.id} onLogout={onLogout} />
                     <History truck={truck} isBusy={isBusy} run={run} />
                     {truck.ended.length > 0 && <section className="trip-section"><h2>CLOSED PROBLEMS</h2><ProblemList problems={truck.ended} /></section>}
                 </>

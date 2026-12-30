@@ -206,6 +206,23 @@ export const features = [
     note: 'Nothing is measured on the truck: distances come from the odometer readings people type. The app warns, but cannot stop a truck. A report does not replace the daily vehicle check your country asks for.',
   },
   {
+    slug: 'cargo-checks', icon: 'box', name: 'Cargo checks and documents',
+    title: 'Know what was loaded, what arrived and what changed',
+    summary: 'Drivers count the goods at both ends, with photos and the seal number. Papers stay with the trip, truck or driver.',
+    description: 'Cargo checks for trucking companies: counts at pickup and delivery, photos, seal numbers, and private storage for delivery notes, permits and licences.',
+    problem: 'A client says ten boxes are missing. Were they loaded? Were they damaged before? Without a count and a photo from the pickup, it is your word against theirs.',
+    points: [
+      ['Counted at both ends', 'What was loaded, what arrived and what was damaged, with the time, the place and photos. It works without a signal.'],
+      ['Seals that tell a story', 'Write down the seal at the pickup. If customs opens it, the driver saves the new number and why.'],
+      ['Differences you see today', 'If something does not match, the office hears it, and the agent prepares a message to the client.'],
+      ['Signed with the count', 'The driver shows the count to the receiver before they sign, and the delivery report shows both.'],
+      ['Papers where you need them', 'Delivery notes, customs papers, permits and licences, as a photo or a PDF, with the trip, truck or driver.'],
+      ['A warning before they run out', 'Save the last day of a permit, and it shows up with your other papers to renew.'],
+    ],
+    steps: ['The driver counts at the pickup and takes photos.', 'They count again at the delivery, and the receiver signs.', 'The app compares both counts and the seals.', 'The office finds out what happened, and writes it down.'],
+    note: 'The app compares what people count. It does not count the goods itself, and it does not decide who is responsible. This is not cargo insurance.',
+  },
+  {
     slug: 'control-room', icon: 'board', name: 'Control room',
     title: 'The whole company on one screen',
     summary: 'Trips on the road, late trips, the next departures and papers to renew, refreshed every minute.',
@@ -315,7 +332,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to ten everyday questions', 'Truck problems, service plans and repair history']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to eleven everyday questions', 'Truck problems, service plans and repair history', 'Cargo counts, seals and photos', 'Private documents for trips, trucks and drivers']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

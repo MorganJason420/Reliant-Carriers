@@ -16,6 +16,8 @@ const names = {
     rating: ({ stop }) => (stop === 'pickup' ? 'Your answers about the pickup' : 'Your answers about the drop-off'),
     offer: ({ answer }) => (answer === 'accept' ? 'Yes to the trip' : 'No to the trip'),
     problem: () => 'Your report about the truck',
+    cargo: ({ stop }) => (stop === 'on_way' ? 'The new seal' : 'Your cargo count'),
+    document: () => 'Your document',
     rest: ({ choice }) => ({ rest: 'Will rest', tired: 'Tired, will stop', keep: 'Keeps driving' }[choice]),
     expense: ({ amount, currency }) => `Expense, ${currency} ${amount}`,
 };

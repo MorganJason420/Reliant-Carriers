@@ -10,6 +10,7 @@ import { useLive } from '../useLive';
 import { useWhenSent } from '../useSaved';
 import { whereAmI } from '../whereAmI';
 import FormBox from './FormBox';
+import CountShown from './CountShown';
 import SignaturePad from './SignaturePad';
 
 // Turns orange once the free time agreed with the client is used up
@@ -29,7 +30,7 @@ function WaitingClock({ stop }) {
     );
 }
 
-function DeliveryForm({ isSaving, onSave, onCancel }) {
+function DeliveryForm({ tripId, isSaving, onSave, onCancel }) {
     const [name, setName] = useState('');
     const [lines, setLines] = useState([]);
     const [couldNotSign, setCouldNotSign] = useState(false);
@@ -48,6 +49,7 @@ function DeliveryForm({ isSaving, onSave, onCancel }) {
     return (
         <form className="profile-form delivery-form" onSubmit={handleSubmit}>
             <FormBox id="receiver" label="Who received the cargo?" required maxLength={100} autoComplete="off" value={name} onChange={setName} />
+            <CountShown tripId={tripId} />
             {!couldNotSign && <SignaturePad lines={lines} onChange={setLines} />}
             <label className="tick"><input type="checkbox" checked={couldNotSign} onChange={(e) => setCouldNotSign(e.target.checked)} /> They could not sign</label>
             <div className="form-buttons">
@@ -127,7 +129,7 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
                     )}
                 </>
             )}
-            {isDelivering && <DeliveryForm isSaving={isSaving} onCancel={() => setIsDelivering(false)} onSave={(proof) => handleStep('delivered', proof)} />}
+            {isDelivering && <DeliveryForm tripId={tripId} isSaving={isSaving} onCancel={() => setIsDelivering(false)} onSave={(proof) => handleStep('delivered', proof)} />}
             {isOffice && isDelivered && !isClosed && (
                 <div className="form-buttons">
                     <button className="profile-save" type="button" disabled={isSaving} onClick={() => run(() => saveRecord('trips', tripId, { status: 'completed' }), 'This trip is completed.')}>Mark as completed</button>

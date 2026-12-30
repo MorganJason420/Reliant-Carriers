@@ -135,8 +135,9 @@ describe('everyone lands on the right page', () => {
       ['owner', page, page], ['dispatcher', page, ADMIN_HOME], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/team', '/login'],
-    ...['owner', 'dispatcher', 'driver'].map((role) => [role, '/maintenance', '/maintenance']),
+    ...['owner', 'dispatcher', 'driver'].flatMap((role) => [[role, '/maintenance', '/maintenance'], [role, '/documents', '/documents']]),
     [null, '/maintenance', '/login'],
+    [null, '/documents', '/login'],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     axios.get.mockReturnValue(new Promise(() => {})); // only the address matters here, so pages stay loading
     axios.post.mockReturnValue(new Promise(() => {}));
@@ -3150,5 +3151,168 @@ describe('maintenance', () => {
     clickButton('Save the plan');
     expect(await screen.findByText('This truck already has a plan with this name.')).toBeInTheDocument();
     expect(axios.put.mock.calls[0][1]).toMatchObject({ every: null, every_months: '6', start_odometer: 100000 });
+  });
+});
+
+describe('cargo and documents', () => {
+  const check = {
+    id: 8, stop: 'pickup', lines: [{ name: 'Tea', planned: 40, counted: 38, damaged: 1 }], seal: 'A1', note: '', place: 'Voi', by: 'Asha Test', checked_at: '2026-02-05T09:00:00Z',
+    sent_at: null, settled_at: null, settled_by: null, outcome: '', photos: [21], problems: ['Tea: 40 planned, but 38 loaded.'], is_old: false, is_signed: null,
+  };
+  const cargo = { can_add: true, next: 'drop_off', seal: 'A1', most_photos: 4, planned: [{ name: 'Tea', count: 40 }], loaded: [{ name: 'Tea', count: 38, damaged: 1 }], checks: [check] };
+  const fresh = { ...cargo, next: 'pickup', seal: '', loaded: null, checks: [] };
+  const permit = {
+    id: 4, label: 'Road permit', kind: 'permit', kind_name: 'Permit', owner: { type: 'truck', id: 5, name: 'KDA 123A' }, is_pdf: false, size_kb: 200, office_only: false,
+    expiry: { date: '2026-02-20', status: 'expires_soon' }, added_at: '2026-02-01T09:00:00Z', added_by: 'Ben', can_remove: true,
+  };
+  const papers = {
+    documents: [permit], more: false, counts: { all: 1, soon: 1, trip: 0, truck: 1, driver: 0 }, kinds: [['permit', 'Permit'], ['insurance', 'Insurance'], ['other', 'Something else']],
+    dated_elsewhere: { truck: ['insurance'], driver: [], trip: [] }, can_hide: true, biggest_pdf: 5000000, owners: { trip: [[3, 'Trip 3, 5 Feb 2026']], truck: [[5, 'KDA 123A']], driver: [] },
+  };
+  const trip = {
+    id: 3, status: 'in_progress', pickup_location: { place: 'Nairobi' }, drop_off_location: { place: 'Voi' }, current_location: { place: 'Voi' }, pickup_time: '2026-02-05T08:00:00Z',
+    drop_off_time: '2026-02-06T08:00:00Z', distance: null, estimated_duration_hours: null, fuel_stops_required: null, vehicle: null, co_driver: null, client: null, cargo: [], warnings: [],
+    driver: { name: 'Asha Test', phone: '', licence_number: '', licence_country: '', licence_expiry: null },
+  };
+  const serve = (answers) => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      const found = Object.entries(answers).find(([part]) => url.includes(part));
+      return found ? Promise.resolve({ data: found[1] }) : url.endsWith('/trips/3/') ? Promise.resolve({ data: trip }) : others(url);
+    });
+  };
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const pick = (label, file) => fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } });
+  const photo = new File(['x'], 'cargo.jpg', { type: 'image/jpeg' });
+  beforeEach(() => {
+    axios.post.mockReset();
+    axios.delete.mockReset();
+    shrinkPhoto.mockResolvedValue('data:image/jpeg;base64,small');
+    URL.createObjectURL = jest.fn(() => 'blob:file');
+    URL.revokeObjectURL = jest.fn();
+  });
+
+  test('a driver counts the goods with a photo and the seal', async () => {
+    axios.post.mockResolvedValue({ data: cargo });
+    serve({ '/trips/3/cargo/': fresh });
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Count at the pickup' }));
+    expect(screen.getByText('40 planned')).toBeInTheDocument();
+    expect(screen.getByLabelText('You count')).toHaveValue(null); // never filled in for them
+    type('You count', '38');
+    type('Of these, damaged', '1');
+    type('Seal number (empty if there is no seal)', ' A1 ');
+    pick('Add a photo', photo);
+    expect(await screen.findByAltText('Your 1')).toBeInTheDocument();
+    clickButton('Save the count');
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    const [url, sent] = axios.post.mock.calls[0];
+    expect(url).toMatch('/trips/3/cargo/');
+    expect(sent).toMatchObject({ stop: 'pickup', seal: 'A1', lines: [{ name: 'Tea', counted: 38, damaged: 1 }], photos: ['data:image/jpeg;base64,small'], phone_key: expect.any(String) });
+  });
+
+  test('without a signal the count waits on the phone', async () => {
+    axios.post.mockRejectedValue(new Error('Network Error'));
+    serve({ '/trips/3/cargo/': fresh });
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Count at the pickup' }));
+    type('You count', '40');
+    clickButton('Save the count');
+    expect(await screen.findByText(/It is kept on your phone/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Kept on this phone' })).getByText(/40 x Tea/)).toBeInTheDocument();
+  });
+
+  test('the delivery is compared with what was loaded, and other goods can be added', async () => {
+    axios.post.mockRejectedValue({ response: { status: 400, data: { lines: [{ name: ['Too long.'] }] } } });
+    serve({ '/trips/3/cargo/': cargo });
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Count at the delivery' }));
+    expect(screen.getByText('38 were loaded')).toBeInTheDocument();
+    type('You count', '38');
+    clickButton('Add other goods');
+    type('What is it?', 'Cups');
+    fireEvent.change(screen.getAllByLabelText('You count')[1], { target: { value: '5' } });
+    clickButton('Save the count');
+    expect(await screen.findByText('Too long.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][1].lines).toEqual([{ name: 'Tea', counted: 38, damaged: 0 }, { name: 'Cups', counted: 5, damaged: 0 }]);
+  });
+
+  test('a new seal needs its number and a reason, not a count', async () => {
+    axios.post.mockResolvedValue({ data: cargo });
+    serve({ '/trips/3/cargo/': cargo });
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'New seal on the way' }));
+    expect(screen.queryByLabelText('You count')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Who opened it, and why?')).toBeRequired();
+    type('Number of the new seal', 'C3');
+    type('Who opened it, and why?', 'Customs');
+    clickButton('Save the new seal');
+    await waitFor(() => expect(axios.post.mock.calls[0][1]).toMatchObject({ stop: 'on_way', seal: 'C3', note: 'Customs' }));
+    expect(axios.post.mock.calls[0][1]).not.toHaveProperty('lines');
+  });
+
+  test('the receiver sees the count before they sign', async () => {
+    const steps = { now: '2026-02-05T10:00:00Z', company: 'Test', left: ['delivered'], steps: [], stops: [] };
+    const counted = { ...cargo, checks: [check, { ...check, id: 9, stop: 'drop_off', problems: [] }] };
+    serve({ '/trips/3/cargo/': counted, '/trips/3/steps/': steps });
+    openAs('driver', '/trips/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Delivered' }));
+    expect((await screen.findByText('Show this to the receiver before they sign.')).parentElement).toHaveTextContent('38 x Tea (1 damaged). Seal A1.');
+  });
+
+  test('the office sees a difference, opens the photo and closes it', async () => {
+    axios.post.mockResolvedValue({ data: cargo });
+    serve({ '/trips/3/cargo/': cargo, '/cargo/photos/21/': 'photo' });
+    openAs('dispatcher', '/trips/3');
+    expect(await screen.findByText('Tea: 40 planned, but 38 loaded.')).toBeInTheDocument();
+
+    clickButton('See the photos (1)');
+    expect(await screen.findByAltText('Cargo photo 1, opens in full size')).toHaveAttribute('src', 'blob:file');
+    clickButton('Write how it ended');
+    type(/What happened/, 'Two came later');
+    clickButton('Close this difference');
+    expect(await screen.findByText('This difference is closed.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([expect.stringMatching('/office/trips/3/cargo/8/'), { outcome: 'Two came later' }]);
+  });
+
+  test('the office finds, adds and removes documents', async () => {
+    window.confirm = jest.fn(() => true);
+    axios.post.mockResolvedValue({ data: papers });
+    axios.delete.mockResolvedValue({});
+    serve({ '/api/documents/': papers });
+    openAs('owner', '/documents');
+    expect(await screen.findByRole('link', { name: 'KDA 123A' })).toHaveAttribute('href', '/maintenance/5');
+    type('Find a document', 'kda');
+    clickButton('Find');
+    await waitFor(() => expect(axios.get.mock.calls.some(([url]) => url.includes('q=kda'))).toBe(true));
+    clickButton('Remove Road permit, KDA 123A');
+    expect(await screen.findByText('The document was removed.')).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toMatch('/api/documents/4/');
+    clickButton('Add a document');
+    type('What does it belong to?', 'truck-5');
+    type('What is it?', 'insurance');
+    expect(screen.queryByLabelText('Runs out on (if it does)')).not.toBeInTheDocument();
+    type('What is it?', 'permit');
+    type('Runs out on (if it does)', '2027-01-01');
+    clickButton('Save the document');
+    expect(await screen.findByText('Take a photo or choose a file first.')).toBeInTheDocument();
+    pick('Take a photo or choose a file', photo);
+    await screen.findByAltText('Your document');
+    clickButton('Save the document');
+    expect(await screen.findByText('The document was saved.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0][1]).toMatchObject({ owner: 'truck', owner_id: 5, kind: 'permit', expires_on: '2027-01-01', office_only: false, file: 'data:image/jpeg;base64,small' });
+  });
+
+  test('a driver opens a PDF, and one that is too big is not sent', async () => {
+    const mine = { ...papers, can_hide: false, documents: [{ ...permit, is_pdf: true, can_remove: false }], biggest_pdf: 3 };
+    serve({ '/documents/4/file/': 'pdf', '/api/documents/': mine });
+    openAs('driver', '/documents');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Road permit, KDA 123A' }));
+    expect(await screen.findByRole('link', { name: 'Save the PDF' })).toHaveAttribute('download', 'Road permit, KDA 123A.pdf');
+    expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
+    clickButton('Add a document');
+    expect(screen.queryByLabelText(/Only for the office/)).not.toBeInTheDocument();
+    pick('Take a photo or choose a file', new File(['12345'], 'big.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText(/This PDF is too big/)).toBeInTheDocument();
   });
 });

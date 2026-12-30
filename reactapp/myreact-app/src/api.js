@@ -160,5 +160,14 @@ export const deletePlan = (id, planId) => axios.delete(care(`${id}/plans/${planI
 export const addRepair = (id, repair) => axios.post(care(`${id}/repairs/`), repair, withToken());
 export const removeRepair = (id, repairId) => axios.delete(care(`${id}/repairs/${repairId}/`), withToken());
 export const changeTruckProblem = (id, problemId, details) => axios.post(care(`${id}/problems/${problemId}/`), details, withToken());
+export const getCargo = (id) => axios.get(trip(id, 'cargo/'), withToken());
+export const checkCargo = (id, check) => axios.post(trip(id, 'cargo/'), check, { ...withToken(), timeout: check.photos?.length ? 120000 : 20000 });
+export const getCargoPhoto = (id) => axios.get(`${API_URL}/api/cargo/photos/${id}/`, { ...withToken(), responseType: 'blob' });
+export const settleCargo = (id, checkId, outcome) => axios.post(office(`trips/${encodeURIComponent(id)}/cargo/${checkId}/`), { outcome }, withToken());
+const papers = (path = '') => `${API_URL}/api/documents/${path}`;
+export const getDocuments = (question) => axios.get(papers(`?${new URLSearchParams(question)}`), withToken());
+export const addDocument = (_, document) => axios.post(papers(), document, { ...withToken(), timeout: 120000 });
+export const getDocumentFile = (id) => axios.get(papers(`${id}/file/`), { ...withToken(), responseType: 'blob' });
+export const removeDocument = (id) => axios.delete(papers(`${id}/`), withToken());
 export const getUnits = () => axios.get(office('units/'), withToken());
 export const findTowns = (typed) => axios.get(office(`towns/?q=${encodeURIComponent(typed)}`), withToken());

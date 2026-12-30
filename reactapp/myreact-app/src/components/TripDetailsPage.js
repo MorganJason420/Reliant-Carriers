@@ -5,6 +5,8 @@ import { getTrip } from '../api';
 import { keepPage, lastPage } from '../lastPages';
 import { formatTime, statusLabel, tripTitle } from '../tripText';
 import BorderPapers from './BorderPapers';
+import CargoChecks from './CargoChecks';
+import { DocumentSection } from './Documents';
 import DutyLog from './DutyLog';
 import ExpenseLog from './ExpenseLog';
 import Expiry from './Expiry';
@@ -73,8 +75,10 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                 key={`steps-${trip.id}`} tripId={trip.id} isOffice={isOffice} isClosed={['completed', 'cancelled'].includes(trip.status)}
                 isOnTripPage onChanged={onChanged} onLogout={onLogout}
             />
+            <CargoChecks key={`cargo-${trip.id}-${trip.status}`} tripId={trip.id} isOffice={isOffice} onLogout={onLogout} />
             <TripSites key={`sites-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
             <BorderPapers key={`border-${trip.id}-${trip.status}`} tripId={trip.id} onChanged={onChanged} onLogout={onLogout} />
+            <DocumentSection key={`documents-${trip.id}`} owner="trip" id={trip.id} onLogout={onLogout} />
             {isOffice && <ShareTrip key={`share-${trip.id}`} trip={trip} onLogout={onLogout} />}
             <DutyLog key={`duty-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
             <FuelLog key={`fuel-${trip.id}`} tripId={trip.id} onLogout={onLogout} />

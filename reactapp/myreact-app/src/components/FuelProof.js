@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { addReceipt, getReceipt } from '../api';
 import { shrinkPhoto } from '../photo';
 import { formatTime } from '../tripText';
+import PrivateFile from './PrivateFile';
 
 const lamps = { ok: ['valid', '✓', 'Fits'], check: ['expired', '!', 'To check'], missing: ['expires_soon', '!', 'Missing'], unknown: ['unknown', '?', 'Not known'] };
 
@@ -20,23 +21,6 @@ export function FuelChecks({ fillUp }) {
     );
 }
 
-function Photo({ id, number }) {
-    const [address, setAddress] = useState('');
-    const [failed, setFailed] = useState(false);
-    useEffect(() => {
-        let isOn = true;
-        let made = '';
-        getReceipt(id).then(({ data }) => {
-            if (!isOn) return;
-            made = URL.createObjectURL(data);
-            setAddress(made);
-        }).catch(() => isOn && setFailed(true));
-        return () => { isOn = false; if (made) URL.revokeObjectURL(made); };
-    }, [id]);
-    if (failed) return <p>We could not load this photo. Please check your connection.</p>;
-    return address ? <a href={address} target="_blank" rel="noopener noreferrer"><img src={address} alt={`Receipt ${number}, opens in full size`} /></a> : <p>Loading the photo...</p>;
-}
-
 // Photos are only loaded when someone asks, to save a driver's data
 export function Receipts({ ids }) {
     const [isOpen, setIsOpen] = useState(false);
@@ -44,7 +28,7 @@ export function Receipts({ ids }) {
     return (
         <>
             <button className="plain-button" type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>{isOpen ? 'Hide the receipt' : `See the receipt${ids.length > 1 ? `s (${ids.length})` : ''}`}</button>
-            {isOpen && <div className="receipt-photos">{ids.map((id, index) => <Photo key={id} id={id} number={index + 1} />)}</div>}
+            {isOpen && <div className="receipt-photos">{ids.map((id, index) => <PrivateFile key={id} getFile={getReceipt} id={id} name={`Receipt ${index + 1}`} />)}</div>}
         </>
     );
 }

@@ -19,6 +19,7 @@ const tripKinds = {
     rest: { title: 'Time to rest soon', time: 'Driving since', lamp: 'expires_soon' },
     over_hours: { title: 'No driving time left', time: 'Driving since', lamp: 'expired' },
     border: { title: 'Border papers not ready', time: 'Pickup', lamp: 'expires_soon' },
+    cargo: { title: 'Cargo does not match', time: 'Counted', lamp: 'expired' },
     delivered: { title: 'Delivered, ready to close', time: 'Signed for on', lamp: 'valid' },
 };
 
@@ -28,7 +29,7 @@ function Details({ item }) {
         return (
             <>
                 <strong>{trip.title}: {item.pickup || 'Unnamed place'} to {item.drop_off || 'Unnamed place'}</strong>
-                <span>{item.name && `${item.name}. `}{trip.time} {formatTime(item.time)}{item.missing ? `. ${item.missing} still to check` : ''}</span>
+                <span>{item.name && `${item.name}. `}{item.text && `${item.text}${item.more ? ` And ${item.more} more.` : ''} `}{trip.time} {formatTime(item.time)}{item.missing ? `. ${item.missing} still to check` : ''}</span>
             </>
         );
     }

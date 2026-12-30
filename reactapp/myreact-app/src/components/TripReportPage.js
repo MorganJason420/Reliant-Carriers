@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import '../components.css';
-import { getSteps, getTrip } from '../api';
+import { getCargo, getSteps, getTrip } from '../api';
+import { checkNames, countText } from '../cargoText';
 import { formatMinutes } from '../dutyTime';
 import { stepNames, stopNames, waitingText } from '../stepText';
 import { formatTime, placeName, tripTitle } from '../tripText';
@@ -9,8 +10,9 @@ import { Signature } from './SignaturePad';
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-function Report({ trip, data }) {
+function Report({ trip, data, cargo }) {
     const { steps, stops, company } = data;
+    const counts = (cargo.checks || []).filter((check) => !check.is_old);
     const delivery = steps.find(({ kind }) => kind === 'delivered');
     const over = stops.reduce((total, stop) => total + (stop.over_minutes || 0), 0);
     const isUnfinished = stops.some((stop) => stop.is_running);
@@ -66,6 +68,21 @@ function Report({ trip, data }) {
                 </table>
             </div>
 
+            {counts.length > 0 && (
+                <>
+                    <h2>Cargo checks</h2>
+                    {counts.map((check) => (
+                        <section key={check.id}>
+                            <h3>{checkNames[check.stop]}</h3>
+                            {/* Notes and how it ended are for the company. This page may go to the client. */}
+                            <p>{countText(check)}.{check.stop === 'on_way' && ` "${check.note}"`}</p>
+                            {check.problems.map((text) => <p key={text}><strong>{text}</strong></p>)}
+                            <p className="trip-note">{[check.by, formatTime(check.checked_at), check.place && `near ${check.place}`, check.sent_at && 'sent later', check.photos.length > 0 && `${check.photos.length} ${check.photos.length === 1 ? 'photo' : 'photos'} in the app`].filter(Boolean).join(', ')}.{check.is_signed && ' The receiver signed after this count.'}</p>
+                        </section>
+                    ))}
+                </>
+            )}
+
             <h2>Proof of delivery</h2>
             {!delivery ? <p>Not delivered yet.</p> : (
                 <>
@@ -85,8 +102,8 @@ function TripReportPage({ onLogout }) {
     const [message, setMessage] = useState('Loading the report...');
 
     useEffect(() => {
-        Promise.all([getTrip(tripId), getSteps(tripId)]).then(([trip, steps]) => {
-            setFound({ trip: trip.data, data: steps.data });
+        Promise.all([getTrip(tripId), getSteps(tripId), getCargo(tripId)]).then(([trip, steps, cargo]) => {
+            setFound({ trip: trip.data, data: steps.data, cargo: cargo.data });
             setMessage('');
         }).catch((error) => {
             if (error.response?.status === 401) onLogout();

@@ -2283,7 +2283,8 @@ a.bay:hover { background-color: var(--paper); }
 .receipt-choice { flex-wrap: wrap; }
 .receipt-choice img { width: 64px; height: 84px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
 .receipt-choice small { color: var(--muted); }
-.photo-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.receipt-choice { position: relative; }
+.photo-input, .profile-form input.photo-input { position: absolute; left: 0; min-width: 0; width: 1px; padding: 0; border: 0; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .photo-input:focus-visible + label { outline: 3px solid var(--orange); outline-offset: 2px; }
 .photo-input:disabled + label { opacity: 0.6; }
 .fuel-checks { margin: 12px 0; padding: 0; list-style: none; }
@@ -2340,3 +2341,23 @@ a.bay:hover { background-color: var(--paper); }
 .choices input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
 .choices label:has(input:checked) { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--ink); }
 .choices label.unsafe:has(input:checked) { border-color: var(--red); box-shadow: inset 4px 0 0 var(--red); }
+
+/* CARGO CHECKS AND DOCUMENTS */
+.cargo-form { margin-top: 20px; padding: 0; box-shadow: none; }
+.cargo-form h3 { grid-column: 1 / -1; margin: 0; }
+.cargo-line { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 10px 18px; align-items: end; min-width: 0; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.cargo-line legend { padding: 0 6px; margin-left: -6px; font-weight: 600; overflow-wrap: anywhere; }
+.cargo-line p { margin: 0; color: var(--muted); }
+.add-goods { justify-self: start; }
+.cargo-photos { display: flex; align-items: center; gap: 12px; grid-column: 1 / -1; }
+.cargo-photos > span { display: flex; align-items: center; gap: 8px; }
+.cargo-problem { display: block; margin-top: 6px; color: var(--red); }
+.old-check { opacity: 0.65; }
+.count-shown { grid-column: 1 / -1; margin: 0; padding: 14px 18px; border-left: 5px solid var(--orange); border-radius: 10px; background-color: #f6f6f6; }
+.file-name { font-weight: 600; overflow-wrap: anywhere; }
+.document-search { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0; }
+.document-search > div { flex: 0 1 420px; }
+.document-search label { display: block; margin-bottom: 6px; font-weight: 600; }
+.document-search button { margin: 0; }
+.document-search input { width: 100%; padding: 11px 14px; border: 1px solid #c9c9c9; border-radius: var(--round-small); background-color: #fff; font: inherit; }
+.care-list .receipt-photos { margin-top: 12px; }
