@@ -21,6 +21,9 @@ import { ConfirmEmailPage, EmailBanner, EmailPage } from './components/EmailPage
 import { ChangePasswordPage, ForgotPasswordPage, ResetPasswordPage } from './components/PasswordPages';
 import TeamPage from './components/TeamPage';
 import FleetPage from './components/FleetPage';
+import MaintenancePage from './components/MaintenancePage';
+import MyTruckPage from './components/MyTruckPage';
+import TruckCarePage from './components/TruckCarePage';
 import ClientsPage from './components/ClientsPage';
 import DriversPage from './components/DriversPage';
 import OfficeTripsPage from './components/OfficeTripsPage';
@@ -210,6 +213,8 @@ function App() {
               <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />
 
               <Route path="/fleet" element={isOffice(user) ? <FleetPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/maintenance" element={!user ? goHome : isOffice(user) ? <MaintenancePage onLogout={handleLogout} /> : <MyTruckPage onLogout={handleLogout} />} />
+              <Route path="/maintenance/:truckId" element={isOffice(user) ? <TruckCarePage onLogout={handleLogout} /> : goHome} />
               <Route path="/clients" element={isOffice(user) ? <ClientsPage isOwner={user.role === 'owner'} onLogout={handleLogout} /> : goHome} />
               <Route path="/drivers" element={isOffice(user) ? <DriversPage onLogout={handleLogout} /> : goHome} />
               <Route path="/trips/new" element={isOffice(user) ? <TripFormPage key="new" onLogout={handleLogout} /> : goHome} />

@@ -150,5 +150,15 @@ export const checkVehicle = (id) => axios.post(office(`vehicles/${id}/check/`), 
 export const getOfficeTrips = (show, page) => axios.get(office(`trips/?show=${show}&page=${page}`), withToken());
 export const getOfficeTrip = (id) => axios.get(office(`trips/${encodeURIComponent(id)}/`), withToken());
 export const findMatches = (load) => axios.get(office(`match/?${new URLSearchParams(load)}`), withToken());
+const care = (path = '') => office(`maintenance/${path}`);
+export const getMyTruck = () => axios.get(`${API_URL}/api/truck/`, withToken());
+export const reportProblem = (_, problem) => axios.post(`${API_URL}/api/truck/`, problem, notForever());
+export const getMaintenance = () => axios.get(care(), withToken());
+export const getTruckCare = (id) => axios.get(care(`${encodeURIComponent(id)}/`), withToken());
+export const saveServicePlan = (id, planId, plan) => (planId ? axios.put(care(`${id}/plans/${planId}/`), plan, withToken()) : axios.post(care(`${id}/plans/`), plan, withToken()));
+export const deletePlan = (id, planId) => axios.delete(care(`${id}/plans/${planId}/`), withToken());
+export const addRepair = (id, repair) => axios.post(care(`${id}/repairs/`), repair, withToken());
+export const removeRepair = (id, repairId) => axios.delete(care(`${id}/repairs/${repairId}/`), withToken());
+export const changeTruckProblem = (id, problemId, details) => axios.post(care(`${id}/problems/${problemId}/`), details, withToken());
 export const getUnits = () => axios.get(office('units/'), withToken());
 export const findTowns = (typed) => axios.get(office(`towns/?q=${encodeURIComponent(typed)}`), withToken());

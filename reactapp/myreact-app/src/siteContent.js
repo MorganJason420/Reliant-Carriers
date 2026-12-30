@@ -189,6 +189,23 @@ export const features = [
     steps: ['Add each truck once.', 'Add its paper dates.', 'Choose it when planning a trip.', 'The yard shows where it stands.'],
   },
   {
+    slug: 'truck-care', icon: 'wrench', name: 'Maintenance and breakdowns',
+    title: 'An unsafe truck stays off your next trip',
+    summary: 'Drivers report what is wrong, the agent warns before a service is due, and each repair is kept with its cost.',
+    description: 'Truck maintenance software: driver problem reports, service plans by distance or months, repair history with costs, and help after a breakdown.',
+    problem: 'A driver says the brakes feel soft. The message gets lost, the next driver takes the same truck, and a cheap repair becomes a breakdown far from home.',
+    points: [
+      ['Reported from the cab', 'What is wrong, and whether it is safe to drive. It works without a signal, and the driver hears how it ended.'],
+      ['Unsafe means unsafe', 'The truck is left out of new plans until someone records the repair, or what was found instead, with their name.'],
+      ['Services before they are due', 'Plan them by distance, months, or whichever comes first. The agent also suggests a day without a trip.'],
+      ['Help after a breakdown', 'The agent looks for a free truck of the same type nearby, with valid papers.'],
+      ['Every repair in one place', 'Date, workshop, odometer and cost, together with repairs paid on the road.'],
+      ['Trucks that cost too much', 'Owners see which truck costs more than similar ones, and what makes the difference.'],
+    ],
+    steps: ['A driver reports a problem, or a service comes near.', 'The office sees it, and the agent prepares what to do.', 'The workshop does the work.', 'You save the repair, and the truck is ready again.'],
+    note: 'Nothing is measured on the truck: distances come from the odometer readings people type. The app warns, but cannot stop a truck. A report does not replace the daily vehicle check your country asks for.',
+  },
+  {
     slug: 'control-room', icon: 'board', name: 'Control room',
     title: 'The whole company on one screen',
     summary: 'Trips on the road, late trips, the next departures and papers to renew, refreshed every minute.',
@@ -298,7 +315,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to nine everyday questions']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to ten everyday questions', 'Truck problems, service plans and repair history']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

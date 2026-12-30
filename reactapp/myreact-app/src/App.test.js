@@ -118,7 +118,7 @@ describe('everyone lands on the right page', () => {
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
     ...['/request', '/follow', '/bill'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
-    ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/maintenance/5', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -135,6 +135,8 @@ describe('everyone lands on the right page', () => {
       ['owner', page, page], ['dispatcher', page, ADMIN_HOME], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/team', '/login'],
+    ...['owner', 'dispatcher', 'driver'].map((role) => [role, '/maintenance', '/maintenance']),
+    [null, '/maintenance', '/login'],
   ])('%s opening %s goes to %s', async (role, path, expected) => {
     axios.get.mockReturnValue(new Promise(() => {})); // only the address matters here, so pages stay loading
     axios.post.mockReturnValue(new Promise(() => {}));
@@ -3014,5 +3016,139 @@ describe('public pages', () => {
     clickLink('Contact Us');
     await waitFor(() => expect(document.title).toBe('Contact Us | Reliant Carriers'));
     expect(document.querySelector('meta[name="description"]').content).toMatch(/Nairobi/);
+  });
+});
+
+describe('maintenance', () => {
+  const parts = [['brakes', 'Brakes'], ['other', 'Something else']];
+  const safeties = [['safe', 'Safe to drive, but needs a repair'], ['unsure', 'Not sure, someone should check it'], ['unsafe', 'Not safe, or it does not move']];
+  const problem = {
+    id: 7, part: 'Brakes', safety: 'unsure', safety_text: 'Not sure, someone should check it', is_unsafe: false, note: 'Soft pedal', place: 'Voi', reported_by: 'Asha',
+    reported_at: '2026-02-05T09:00:00Z', sent_at: null, held_by: null, closed_at: null, closed_by: null, repair: null, outcome: '', trip: 3,
+  };
+  const plan = { id: 4, name: 'Oil', status: 'expired', due: '300 km over', last_on: '2025-12-01', every: 10000, every_months: null, starts_on: '2025-12-01', start_odometer: 100000 };
+  const truck = {
+    id: 5, name: 'KDA 123A', model: 'Scania R450', trip: 3, status: 'expired', off_road: '', unit: 'km', odometer: 110300, read_on: '2026-02-01', per_week: 700, problems: [problem], services: [plan],
+  };
+  const full = {
+    ...truck, currencies: ['KES', 'USD'], currency: 'KES', today: '2026-02-05', totals: [{ currency: 'KES', amount: '7000.00' }], ended: [], history_total: 2,
+    history: [
+      { id: 9, done_on: '2025-12-01', work: 'New oil', workshop: 'Quick Fix', cost: '5000.00', currency: 'KES', odometer: 100000, added_by: 'Ben', trip: null, finished: ['Oil'] },
+      { id: null, done_on: '2025-11-01', work: 'Puncture', workshop: 'Voi', cost: '2000.00', currency: 'KES', odometer: null, added_by: 'Asha', trip: 2, finished: [] },
+    ],
+  };
+  const list = { trucks: [truck, { ...truck, id: 6, name: 'KDB 2', status: '', problems: [], services: [], trip: null }], parts, safeties, counts: { off_road: 0, problems: 1, overdue: 1, soon: 0 } };
+  const mine = { parts, safeties, trucks: [{ id: 5, name: 'KDA 123A', model: 'Scania R450', is_current: true, problems: [] }], ended: [] };
+
+  const serve = (answers) => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      const found = Object.entries(answers).find(([end]) => url.endsWith(end));
+      return found ? Promise.resolve({ data: found[1] }) : others(url);
+    });
+  };
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  test('a driver reports a problem and is told not to drive', async () => {
+    axios.post.mockResolvedValue({ data: mine });
+    serve({ '/api/truck/': mine });
+    openAs('driver', '/maintenance');
+    fireEvent.change(await screen.findByLabelText('What is wrong?'), { target: { value: 'brakes' } });
+    clickButton('Report the problem');
+    expect(await screen.findByText('Choose if the truck is safe to drive.')).toBeInTheDocument();
+    expect(axios.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Not safe, or it does not move'));
+    clickButton('Report the problem');
+    expect(await screen.findByText(/Do not drive this truck until it is repaired or checked/)).toBeInTheDocument();
+    const [url, sent] = axios.post.mock.calls[0];
+    expect(url).toMatch('/api/truck/');
+    expect(sent).toMatchObject({ truck: 5, part: 'brakes', safety: 'unsafe', phone_key: expect.any(String) });
+  });
+
+  test('without a signal the report waits on the phone', async () => {
+    axios.post.mockRejectedValue(new Error('Network Error'));
+    serve({ '/api/truck/': mine });
+    openAs('driver', '/maintenance');
+    fireEvent.change(await screen.findByLabelText('What is wrong?'), { target: { value: 'brakes' } });
+    fireEvent.click(screen.getByLabelText('Not safe, or it does not move'));
+    clickButton('Report the problem');
+    expect(await screen.findByText(/Do not drive this truck, and call your office/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Kept on this phone' })).getByText(/Brakes/)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('outbox'))[0]).toMatchObject({ type: 'problem', tripId: null });
+  });
+
+  test('a driver sees how an earlier report ended, and when a truck is not safe', async () => {
+    serve({ '/api/truck/': {
+      ...mine, trucks: [{ ...mine.trucks[0], problems: [{ ...problem, is_unsafe: true }] }],
+      ended: [{ ...problem, id: 8, truck: 'KDA 123A', closed_at: '2026-02-06T09:00:00Z', closed_by: 'Ben', repair: 'New pads' }],
+    } });
+    openAs('driver', '/maintenance');
+    expect(await screen.findByText('Do not drive this truck.')).toBeInTheDocument();
+    expect(screen.getByText('Repaired: New pads')).toBeInTheDocument();
+  });
+
+  test('the cab warns about an unsafe truck', async () => {
+    serve({ '/cab/': { ...quietCab, off_road: 'brakes' } });
+    openAs('driver', DRIVER_HOME);
+    expect(await screen.findByText(/It was reported as not safe: brakes/)).toBeInTheDocument();
+  });
+
+  test('the office sees the trucks that need the workshop first', async () => {
+    serve({ '/office/maintenance/': list });
+    openAs('dispatcher', '/maintenance');
+    expect(await screen.findByRole('link', { name: 'KDA 123A' })).toHaveAttribute('href', '/maintenance/5');
+    expect(screen.getByText('Oil: 300 km over')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'KDB 2' })).not.toBeInTheDocument();
+    clickButton('All trucks (2)');
+    expect(screen.getByRole('link', { name: 'KDB 2' })).toBeInTheDocument();
+    expect(screen.getByText('No service plan yet')).toBeInTheDocument();
+  });
+
+  test('a repair finishes a problem and a service together', async () => {
+    axios.post.mockResolvedValue({ data: { ...full, problems: [], status: 'valid' } });
+    serve({ '/maintenance/5/': full });
+    openAs('owner', '/maintenance/5');
+    expect(await screen.findByText('110,300 km')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'trip 2' })).toHaveAttribute('href', '/trips/2');
+    clickButton('Add a repair');
+    type('What was done?', 'Pads and oil');
+    fireEvent.click(screen.getByLabelText('Repaired: brakes'));
+    expect(screen.getByLabelText('Odometer (km), optional')).not.toBeRequired();
+    fireEvent.click(screen.getByLabelText('Service done: Oil'));
+    type('Odometer (km)', '110400');
+    clickButton('Save the repair');
+    expect(await screen.findByText('The repair was saved.')).toBeInTheDocument();
+    const [url, sent] = axios.post.mock.calls[0];
+    expect(url).toMatch('/office/maintenance/5/repairs/');
+    expect(sent).toEqual({ work: 'Pads and oil', done_on: '2026-02-05', workshop: '', odometer: '110400', cost: null, currency: 'KES', plans: [4], problems: [7] });
+    expect(screen.getByText('Nobody has reported a problem that is still open.')).toBeInTheDocument();
+  });
+
+  test('a problem can be held, and only closed with words', async () => {
+    axios.post.mockResolvedValue({ data: full });
+    serve({ '/maintenance/5/': full });
+    openAs('owner', '/maintenance/5');
+    fireEvent.click(await screen.findByRole('button', { name: 'Take it off the road' }));
+    await waitFor(() => expect(axios.post.mock.calls[0]).toEqual([expect.stringMatching('/5/problems/7/'), { action: 'hold' }, expect.anything()]));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Take it off the road' })).toBeEnabled());
+    clickButton('No repair needed');
+    expect(screen.getByRole('button', { name: 'Close the problem' })).toBeDisabled();
+    type(/What was found/, 'Only dust, Ben looked');
+    clickButton('Close the problem');
+    await waitFor(() => expect(axios.post.mock.calls[1][1]).toEqual({ action: 'close', outcome: 'Only dust, Ben looked' }));
+    expect(await screen.findByText('The problem was closed.')).toBeInTheDocument();
+  });
+
+  test('a plan is changed, and the reasons of Django show beside the box', async () => {
+    axios.put.mockRejectedValue({ response: { status: 400, data: { name: ['This truck already has a plan with this name.'] } } });
+    serve({ '/maintenance/5/': full });
+    openAs('owner', '/maintenance/5');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change Oil' }));
+    expect(screen.getByLabelText('Every how many km?')).toHaveValue(10000);
+    type('Every how many km?', '');
+    type('Every how many months?', '6');
+    clickButton('Save the plan');
+    expect(await screen.findByText('This truck already has a plan with this name.')).toBeInTheDocument();
+    expect(axios.put.mock.calls[0][1]).toMatchObject({ every: null, every_months: '6', start_odometer: 100000 });
   });
 });

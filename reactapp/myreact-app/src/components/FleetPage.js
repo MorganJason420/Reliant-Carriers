@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import Expiry from './Expiry';
 import OfficialCheck from './OfficialCheck';
 import RecordsPage from './RecordsPage';
@@ -35,7 +36,12 @@ function FleetPage({ onLogout }) {
         <RecordsPage
             title="FLEET" kind="vehicles" fields={fields} nameOf={(truck) => truck.registration_number}
             renderFacts={facts} addLabel="Add a truck" onLogout={onLogout}
-            renderExtra={(truck, reload) => <OfficialCheck truck={truck} onChanged={reload} onLogout={onLogout} />}
+            renderExtra={(truck, reload) => (
+                <>
+                    <p><Link className="back-link" to={`/maintenance/${truck.id}`}>Services and repairs of {truck.registration_number}</Link></p>
+                    <OfficialCheck truck={truck} onChanged={reload} onLogout={onLogout} />
+                </>
+            )}
             emptyText="You have no trucks yet. Add your first one to use it on trips."
         />
     );

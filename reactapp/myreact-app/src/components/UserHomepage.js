@@ -128,6 +128,12 @@ function UserHomePage({ user, onLogout }) {
             )}
             {cab?.has_profile && (
                 <>
+                    {cab.off_road && (
+                        <section className="trip-section trip-warnings">
+                            <h2>DO NOT DRIVE THIS TRUCK YET</h2>
+                            <p>It was reported as not safe: {cab.off_road}. Ask your office before you go. <Link className="back-link" to="/maintenance">See the report</Link></p>
+                        </section>
+                    )}
                     <DriverOffers onChanged={reload} onLogout={onLogout} />
                     <Cluster cab={cab} isOld={Boolean(message)} onChanged={reload} onLogout={onLogout} />
                     {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} duty={cab.duty?.status} onLogout={onLogout} />}
@@ -148,7 +154,7 @@ function UserHomePage({ user, onLogout }) {
                                     <li key={label}><Lamp status={expiry?.status} /><span>{label}</span><span><Expiry expiry={expiry} /></span></li>
                                 ))}
                             </ul>
-                            <p className="trip-note">Something wrong here? Tell your office, who can correct it.</p>
+                            <p className="trip-note">A wrong date? Tell your office. Something wrong with the truck itself? <Link className="back-link" to="/maintenance">Report a problem</Link></p>
                         </section>
                         <Week cab={cab} />
                     </div>

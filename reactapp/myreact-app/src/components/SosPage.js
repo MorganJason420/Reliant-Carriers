@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import '../components.css';
 import { changeSos } from '../api';
 import { addToItem, keepAndSend, removeItem, sendAll, useOutbox } from '../outbox';
@@ -87,6 +88,7 @@ function Sent({ sos, isBusy, onChange }) {
             <div className="sos-kinds" role="group" aria-label="What is happening?">
                 {kinds.map(([value, label]) => <button key={value} type="button" className="plain-button" aria-pressed={alert.kind === value} disabled={isBusy} onClick={() => onChange({ kind: value })}>{label}</button>)}
             </div>
+            {alert.kind === 'breakdown' && <p>Safe for now? <Link className="back-link" to="/maintenance">Say what is wrong with the truck</Link>, so nobody drives it before it is repaired. Your alert stays on.</p>}
             <form className="sos-note" onSubmit={(e) => { e.preventDefault(); onChange({ note: note.trim() }); }}>
                 <label htmlFor="sos-note">Anything else, if you can</label>
                 <input id="sos-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />

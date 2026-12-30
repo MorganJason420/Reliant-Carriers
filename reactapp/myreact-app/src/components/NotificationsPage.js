@@ -33,6 +33,9 @@ function Details({ item }) {
         );
     }
     if (item.kind === 'sos') return <><strong>SOS: {item.name} needs help</strong><span>{item.place && `Near ${item.place}. `}Pressed {formatTime(item.time)}</span></>;
+    if (item.kind === 'truck_problem') return <><strong>{item.name}: {item.part.toLowerCase()}, {item.is_unsafe ? 'not safe to drive' : 'please check it'}</strong><span>Reported {formatTime(item.time)}{item.place && `, near ${item.place}`}</span></>;
+    if (item.kind === 'truck_done') return <><strong>Your report about {item.name} is closed: {item.part.toLowerCase()}</strong><span>{item.text}</span></>;
+    if (item.kind === 'service') return <><strong>{item.name}: {item.service} is overdue</strong><span>Last done {formatDate(item.date)}</span></>;
     if (item.kind === 'load_request') return <><strong>{item.name} asks for a truck: {item.pickup} to {item.drop_off}</strong><span>Sent {formatTime(item.time)}</span></>;
     if (item.kind === 'question') return <><strong>{item.client} has a question about {item.name}: {item.about.toLowerCase()}</strong><span>Sent {formatTime(item.time)}</span></>;
     if (item.kind === 'overdue') return <><strong>{item.name}, {item.client}: payment is overdue</strong><span>Was due {formatDate(item.date)}</span></>;
@@ -89,7 +92,7 @@ function NotificationsPage({ notifications, onLogout }) {
                     {items.map((item) => (
                         <li key={item.id}>
                             <Link className={item.is_read ? 'read' : undefined} to={item.link} onClick={() => !item.is_read && markRead([item.id])}>
-                                <Lamp status={item.kind === 'load_request' ? 'new' : tripKinds[item.kind]?.lamp || item.expiry?.status || 'expired'} />
+                                <Lamp status={item.kind === 'load_request' ? 'new' : item.kind === 'truck_done' ? 'valid' : item.kind === 'truck_problem' && !item.is_unsafe ? 'expires_soon' : tripKinds[item.kind]?.lamp || item.expiry?.status || 'expired'} />
                                 <span className="notice-text"><Details item={item} /></span>
                                 {!item.is_read && <span className="chip in_progress">Unread</span>}
                             </Link>

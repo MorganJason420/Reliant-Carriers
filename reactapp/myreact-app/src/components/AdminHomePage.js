@@ -83,6 +83,7 @@ function DispatchBoard({ trips, total }) {
 
 function Yard({ bays, total }) {
     const state = (bay) => {
+        if (bay.off_road) return ['expired', `Off the road: ${bay.off_road}`];
         if (bay.expired.length) return ['expired', `Expired: ${bay.expired.join(', ')}`];
         return bay.trip_id ? ['away', 'On the road'] : ['ready', 'Ready'];
     };
@@ -95,7 +96,7 @@ function Yard({ bays, total }) {
                         const [kind, text] = state(bay);
                         return (
                             <li key={bay.id}>
-                                <Link className={`bay ${kind}`} to={bay.trip_id ? `/trips/${bay.trip_id}` : '/fleet'}>
+                                <Link className={`bay ${kind}`} to={bay.off_road ? `/maintenance/${bay.id}` : bay.trip_id ? `/trips/${bay.trip_id}` : '/fleet'}>
                                     <TruckIcon />
                                     <strong>{bay.registration_number}</strong>
                                     <span>{bay.name}</span>
