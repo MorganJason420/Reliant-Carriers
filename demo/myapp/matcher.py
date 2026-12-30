@@ -8,6 +8,7 @@ It follows fixed rules, not AI, in three steps:
 
 There is no live tracking, so where a truck is comes from its trips and the last things its driver recorded.
 """
+from collections import defaultdict
 from datetime import timedelta
 from math import isfinite
 
@@ -28,6 +29,7 @@ from .permissions import IsOffice
 from .rest import speed_in, way_of
 from .roads import find_road, metres
 from .sites import usual_loading
+from .truck_care import look_after, off_road, open_problems
 
 SHOWN = 3
 TRIED = 12  # pairs driven on paper, which is the slow part
@@ -94,7 +96,7 @@ class Diary:
 
 
 def look_at_trucks(company, load, diary_of):
-    good, left_out = [], []
+    good, left_out, broken = [], [], off_road(company)
     for truck in company.vehicles.select_related('registration_country'):
         diary = diary_of(vehicle=truck)
         old = [f'{label} on {day(getattr(truck, name))}' for name, label in DOCUMENTS.items()
@@ -103,6 +105,8 @@ def look_at_trucks(company, load, diary_of):
             continue  # asked for, so not worth a line
         if truck.id in load['unsafe_trucks']:
             why = 'was called unsafe by a driver for this trip'
+        elif truck.id in broken:
+            why = f'is off the road until it is repaired: {broken[truck.id]}'
         elif diary.why_not:
             why = diary.why_not
         elif old:
@@ -188,7 +192,20 @@ def try_out(truck, truck_diary, driver, driver_diary, load, now):
     return empty, at_pickup, arrival
 
 
-def explain(pair, load, company, now):
+def care_notes(company, trucks, last_day):
+    """{truck id: what to check first}: open problems that are not unsafe, and services that are due before the trip ends."""
+    notes = defaultdict(list)
+    for problem in open_problems(company):
+        notes[problem.vehicle_id].append(f'{problem.vehicle.registration_number} has an open problem: {problem.get_part_display().lower()}.')
+    cared = look_after(trucks)
+    for truck in trucks:
+        for service in cared[truck.id].services:
+            if service.status == 'expired' or (service.first and service.first <= last_day):
+                notes[truck.id].append(f"{truck.registration_number} {'needs' if service.status == 'expired' else 'will need'} a service: {service.plan.name}.")
+    return notes
+
+
+def explain(pair, load, company, now, notes):
     """One line of the answer: the pair, the good reasons, and what to check first."""
     truck, truck_diary, missing, driver, driver_diary = pair
     empty, at_pickup, arrival = try_out(truck, truck_diary, driver, driver_diary, load, now)
@@ -217,6 +234,7 @@ def explain(pair, load, company, now):
         check.append(f"No date recorded for {number}: {', '.join(missing)}.")
     else:
         good.append('Truck papers are valid for the whole trip')
+    check += notes.get(truck.id, [])
     if driver.licence_expiry:
         good.append('Licence is valid for the whole trip')
     else:
@@ -319,6 +337,8 @@ def find_matches(company, load, skip_trip=None):
             pairs.append(((others, cost + (apart if apart > TOGETHER else 0)), order, truck.id, (truck, truck_diary, missing, driver, driver_diary)))
     pairs.sort(key=lambda one: one[:3])
 
+    notes = care_notes(company, [truck for _, truck, _, _ in trucks], load['last_day'])
+
     # A few partners for each truck and driver, because the nearest driver may have no hours left
     tried, used = [], {}
     for cost, _, _, pair in pairs:
@@ -327,7 +347,7 @@ def find_matches(company, load, skip_trip=None):
             continue
         for key in keys:
             used[key] = used.get(key, 0) + 1
-        tried.append((cost, explain(pair, load, company, now)))
+        tried.append((cost, explain(pair, load, company, now, notes)))
         if len(tried) == TRIED:
             break
     tried.sort(key=lambda one: (one[1]['late_start_minutes'] > 0, one[1]['late_minutes'] > 0, one[1]['late_minutes'], one[0]))

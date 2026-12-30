@@ -15,6 +15,7 @@ from .office import DOCUMENTS, OfficeTripLineSerializer, company_of, person_name
 from .permissions import InCompany, IsOffice
 from .serializers import EXPIRES_SOON_DAYS, ExpiryField, TripSerializer, show_trip_distance
 from .steps import stage
+from .truck_care import off_road
 from .views import trips_for
 
 STARTING_SOON = timedelta(days=7)
@@ -72,20 +73,21 @@ def duty_now(driver, vehicle, now):
 
 
 def yard(company):
-    """Every truck in its bay: the ones with expired papers first, then those on the road, then the rest."""
+    """Every truck in its bay: the ones that can't go first, then those on the road, then the rest."""
     today = timezone.localdate()
     on_trips = dict(company.trips.filter(
         status=Trips.Status.IN_PROGRESS,
     ).exclude(vehicle=None).values_list('vehicle_id', 'id'))
+    broken = off_road(company)
     bays = [
         {
             'id': truck.id, 'registration_number': truck.registration_number, 'name': f'{truck.make} {truck.model}',
-            'trip_id': on_trips.get(truck.id),
+            'trip_id': on_trips.get(truck.id), 'off_road': broken.get(truck.id, ''),
             'expired': [label for name, label in DOCUMENTS.items() if getattr(truck, name) and getattr(truck, name) < today],
         }
         for truck in company.vehicles.order_by('registration_number')
     ]
-    return sorted(bays, key=lambda bay: (not bay['expired'], not bay['trip_id']))
+    return sorted(bays, key=lambda bay: (not bay['off_road'], not bay['expired'], not bay['trip_id']))
 
 
 def business(company, now):
@@ -145,7 +147,7 @@ def api_overview(request):
         'counts': {
             'on_road': on_road.count(), 'starting_soon': starting.count(), 'papers': len(papers), 'trucks': len(bays),
             'late': late.count() + starting.filter(pickup_time__lt=now).count(),
-            'ready': sum(not bay['trip_id'] and not bay['expired'] for bay in bays),
+            'ready': sum(not bay['trip_id'] and not bay['expired'] and not bay['off_road'] for bay in bays),
         },
         # What a new company still has to add before its first trip
         'setup': {
@@ -167,7 +169,7 @@ def api_cab(request):
     if not me:  # accounts from before signup made a driver profile
         return Response({
             'now': now, 'has_profile': False, 'trip': None, 'upcoming': [], 'duty': None, 'hours': None,
-            'country': None, 'recent_duty': [], 'lights': [],
+            'country': None, 'recent_duty': [], 'lights': [], 'off_road': '',
         })
 
     trips = trips_for(request.user).select_related('vehicle__registration_country', 'client', 'company__country')
@@ -210,6 +212,7 @@ def api_cab(request):
             {'id': change.id, 'status': change.status, 'started_at': change.started_at, 'ended_at': end}
             for change, end in zip(changes, ends)
         ],
+        'off_road': off_road(truck.company).get(truck.id, '') if truck else '',
         'lights': [
             {'label': label, 'expiry': expiry and ExpiryField().to_representation(expiry)} for label, expiry in lights
         ],

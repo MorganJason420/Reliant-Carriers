@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 from cities.models import City
 from django.conf import settings
 from django.contrib.gis.db.models.functions import Distance
+from django.contrib.gis.geos import Point
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.db.models import Q
@@ -45,8 +46,8 @@ from .eta import expect, late_by
 from .fuel import METRIC, units_for
 from .maps import in_unit
 from .roads import find_road
-from .matcher import find_matches, load_of
-from .models import Company, FillUp, InvoiceAnswer, LoadRequest, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep
+from .matcher import find_matches, load_of, straight
+from .models import Company, FillUp, InvoiceAnswer, LoadRequest, RegularTrip, RestChoice, Suggestion, TripOffer, Trips, TripStep, TruckProblem
 from .money import PAY_WITHIN, active_invoice, create_invoice, overdue, trip_money, waiting_fee, with_money
 from .office import DOCUMENTS, company_of, person_name
 from .payments import client_of, pay_records
@@ -61,6 +62,7 @@ from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
 from .steps import minutes, stage, stops
 from .surcharge import fuel_surcharge, is_added
+from .truck_care import due_words, free_day, look_after, off_road, open_problems
 from .views import CLOSED, refuse
 
 SHOWN = 30
@@ -222,45 +224,115 @@ def late_ahead(company, trips, now):
         yield Problem(f'late_ahead:{trip.id}:{trip.drop_off_time.isoformat()}:{late // 180}', write, trip)
 
 
-def spare_truck(company, trip, last_day):
-    """Another truck of the same type that is free, big enough, and has all its papers recorded and valid."""
+def spare_trucks(company, trip, last_day):
+    """Other trucks of the same type that are free, big enough, fit for the road, and have all papers recorded and valid."""
     busy = company.trips.exclude(id=trip.id).exclude(status__in=CLOSED).exclude(vehicle=None).filter(
         Q(pickup_time__lt=trip.drop_off_time, drop_off_time__gt=trip.pickup_time)
         | Q(status=Trips.Status.IN_PROGRESS, drop_off_time__lt=timezone.now()),  # late, so nobody knows when it is back
     ).values('vehicle')
     trucks = company.vehicles.filter(
         vehicle_type=trip.vehicle.vehicle_type, **{f'{name}__gte': last_day for name in DOCUMENTS},
-    ).exclude(id__in=busy)
+    ).exclude(id__in=busy).exclude(id__in=off_road(company)).exclude(id=trip.vehicle_id)
     load = sum(item.weight_kg or 0 for item in trip.cargo.all())
     if load:
         trucks = trucks.filter(capacity_kg__gte=load)
-    return trucks.order_by('registration_number').first()
+    return trucks.order_by('registration_number')
+
+
+def breakdowns(company, trips, now):
+    """A truck that broke down with cargo on it. The nearest free truck could take over, but someone has to bring it there."""
+    broken = off_road(company)
+    for trip in trips:
+        if trip.vehicle_id not in broken:
+            continue
+
+        def write(trip=trip):
+            number, seen = trip.vehicle.registration_number, last_seen(trip)
+            title = f'{number} cannot go on: {route(trip)}'
+            where = f" It was last seen near {seen['place']}." if seen['at'] and seen['place'] else ''
+            reason = f'{broken[trip.vehicle_id].capitalize()} reported as not safe.{where} Make sure {person_name(trip.driver)} is somewhere safe.'
+            here = Point(seen['lng'], seen['lat'], srid=4326)
+            spares = list(spare_trucks(company, trip, timezone.localdate(max(trip.drop_off_time, now)))[:SHOWN])
+            ends = {one.vehicle_id: one.drop_off_location for one in company.trips.filter(
+                vehicle__in=spares, status=Trips.Status.COMPLETED).order_by('vehicle', '-drop_off_time').distinct('vehicle')}
+            spares.sort(key=lambda truck: (truck.id not in ends, truck.id in ends and straight(ends[truck.id], here)))
+            if not spares:
+                return suggest(title, f'{reason} No other truck of this type is free with valid papers, so get it repaired there, and tell the client.', link=f'/trips/{trip.id}')
+            spare, near = spares[0], ''
+            if spare.id in ends:
+                far = in_unit(straight(ends[spare.id], here), company)
+                near = f", about {far['value']:,} {far['unit']} away by its last trip" if far['value'] else ', and its last trip ended there'
+            return suggest(
+                title, f'{reason} {spare.registration_number} is free with valid papers{near}. Someone has to bring it and move the cargo, so agree on that before you approve.',
+                Action.SWAP_TRUCK, f'/trips/{trip.id}', truck={'id': spare.id, 'from': number, 'to': spare.registration_number})
+        yield Problem(f'breakdown:{trip.id}:{trip.vehicle_id}', write, trip)
+
+
+def problems_with_trucks(company, now):
+    """What drivers reported and nobody closed yet, with a day when the truck could go to the workshop."""
+    for problem in open_problems(company):
+        kind = 'truck_off' if problem.is_unsafe else 'truck_check' if problem.safety == TruckProblem.Safety.UNSURE else 'truck_fix'
+
+        def write(problem=problem, kind=kind):
+            number, part = problem.vehicle.registration_number, problem.get_part_display().lower()
+            by = problem.reported_by and (problem.reported_by.get_full_name() or problem.reported_by.username)
+            reason = f"Reported {f'by {by} ' if by else ''}{long(now - problem.reported_at)} ago{f', near {problem.place}' if problem.place else ''}."
+            reason += f' "{problem.note}"' if problem.note else ''
+            if kind == 'truck_off':
+                title, reason = f'{number} is off the road: {part}', f'{reason} It is left out of new trips until you record the repair, or what was found instead.'
+            elif kind == 'truck_check':
+                title, reason = f'{number} should be checked: {part}', f'{reason} The driver is not sure that it is safe, so have someone look before it drives on.'
+            else:
+                title, free = f'{number} needs a repair: {part}', free_day(problem.vehicle, now)
+                reason = f"{reason} It is safe to drive.{f' It has no trip on {day(free)}, which could be a good day for the workshop.' if free else ''}"
+            return suggest(title, reason, link=f'/maintenance/{problem.vehicle_id}')
+        yield Problem(f'{kind}:{problem.id}', write)
+
+
+def services_due(company, now):
+    trucks = {truck.id: truck for truck in company.vehicles.select_related('registration_country').order_by('registration_number')}
+    for truck_id, care in look_after(list(trucks.values())).items():
+        for service in care.services:
+            if service.status == 'valid':
+                continue
+
+            def write(truck=trucks[truck_id], service=service):
+                free, is_over = free_day(truck, now), service.status == 'expired'
+                words = due_words(service, units_for(truck))
+                reason = f'{words[0].upper()}{words[1:]}. It was last done on {day(service.last_on)}.'
+                reason += f' {truck.registration_number} has no trip on {day(free)}, so that day could work.' if free else ' It has no free day in the next two weeks, or is late now, so make room for it.'
+                return suggest(f"{truck.registration_number}: {service.plan.name} is {'overdue' if is_over else 'due soon'}", reason, link=f'/maintenance/{truck.id}')
+            # Once when it comes near, and once when it is over
+            yield Problem(f'service:{service.plan.id}:{service.last_on}:{service.status}', write)
 
 
 def trucks_to_swap(company, now):
     planned = company.trips.filter(status=Trips.Status.PLANNED, pickup_time__gt=now).exclude(vehicle=None)
+    broken = off_road(company)
     for trip in planned.select_related('vehicle').prefetch_related('cargo').order_by('pickup_time', 'id'):
         truck, last_day = trip.vehicle, timezone.localdate(trip.drop_off_time)
         old = [
             f'{label} on {day(getattr(truck, name))}' for name, label in DOCUMENTS.items()
             if getattr(truck, name) and getattr(truck, name) < last_day
         ]
-        if not old:
+        if not old and truck.id not in broken:
             continue
 
         def write(trip=trip, truck=truck, last_day=last_day, old=old):
             title = f'{truck.registration_number} should not take this trip: {route(trip)}'
-            reason = f"Papers run out before the trip ends: {', '.join(old)}."
-            spare = spare_truck(company, trip, last_day)
+            reason = f'It is off the road until it is repaired: {broken[truck.id]}.' if truck.id in broken else ''
+            reason += f"{' ' if reason else ''}Papers run out before the trip ends: {', '.join(old)}." if old else ''
+            spare = spare_trucks(company, trip, last_day).first()
             if not spare:
-                reason += ' No other truck of this type is free with valid papers, so renew them or move the trip.'
+                fix = ' and '.join(filter(None, [truck.id in broken and 'have it repaired', old and 'renew the papers']))
+                reason += f' No other truck of this type is free with valid papers, so {fix}, or move the trip.'
                 return suggest(title, reason, link=f'/trips/{trip.id}/edit')
             reason += f' {spare.registration_number} is free then, and its papers are valid. Check that it can reach the pickup in time.'
             return suggest(
                 title, reason, Action.SWAP_TRUCK, f'/trips/{trip.id}',
                 truck={'id': spare.id, 'from': truck.registration_number, 'to': spare.registration_number},
             )
-        yield Problem(f'truck_papers:{trip.id}:{truck.id}:{last_day}', write, trip)
+        yield Problem(f"{'truck_held' if truck.id in broken else 'truck_papers'}:{trip.id}:{truck.id}:{last_day}", write, trip)
 
 
 FIX_FIRST = {
@@ -826,6 +898,7 @@ def find(company, is_owner):
     yield from held
     delivered = {trip.id for trip in on_road if any(step.kind == TripStep.Kind.DELIVERED for step in trip.steps.all())}
     moving = [trip for trip in on_road if trip.id not in delivered]
+    yield from breakdowns(company, moving, now)
     yield from tired_drivers(moving, now)
     yield from drivers_to_rest(moving, now)
     # A truck held at a stop gets one message, not a second one for being late
@@ -836,6 +909,8 @@ def find(company, is_owner):
     yield from trips_said_no_to(company, now)
     yield from regular_trips(company, now)
     yield from trucks_to_swap(company, now)
+    yield from problems_with_trucks(company, now)
+    yield from services_due(company, now)
     yield from border_papers(company, now)
     yield from tight_trips(company, now)
     yield from deliveries_to_close(on_road, now)
@@ -899,7 +974,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'border', 'overdue', 'owes', 'question')
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'truck_held', 'breakdown', 'truck_off', 'truck_check', 'border', 'overdue', 'owes', 'question')
         or suggestion.offer.get('regular', {}).get('is_soon', False),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),

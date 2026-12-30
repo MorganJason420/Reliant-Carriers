@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import ask, bills, borders, compare, contact, dashboard, agent, emails, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
+from . import ask, bills, borders, compare, contact, dashboard, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -84,6 +84,14 @@ urlpatterns = [
     path('api/office/units/', office.api_units, name='api_units'),
     path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),
     path('api/office/vehicles/<int:record_id>/', office.api_vehicle, name='api_vehicle'),
+    path('api/truck/', maintenance.api_truck_problems, name='api_truck_problems'),
+    path('api/office/maintenance/', maintenance.api_maintenance, name='api_maintenance'),
+    path('api/office/maintenance/<int:truck_id>/', maintenance.api_truck, name='api_truck'),
+    path('api/office/maintenance/<int:truck_id>/plans/', maintenance.api_plans, name='api_plans'),
+    path('api/office/maintenance/<int:truck_id>/plans/<int:plan_id>/', maintenance.api_plan, name='api_service_plan'),
+    path('api/office/maintenance/<int:truck_id>/repairs/', maintenance.api_repairs, name='api_repairs'),
+    path('api/office/maintenance/<int:truck_id>/repairs/<int:repair_id>/', maintenance.api_repair, name='api_repair'),
+    path('api/office/maintenance/<int:truck_id>/problems/<int:problem_id>/', maintenance.api_truck_problem, name='api_truck_problem'),
     path('api/office/vehicles/<int:record_id>/check/', office.api_vehicle_check, name='api_vehicle_check'),
     path('api/office/clients/', office.api_clients, name='api_clients'),
     path('api/office/clients/<int:record_id>/', office.api_client, name='api_client'),

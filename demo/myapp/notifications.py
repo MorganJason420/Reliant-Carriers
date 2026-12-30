@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from .bills import open_questions
 from .borders import not_ready
 from .dashboard import papers_running_out
-from .models import Driver, Notification, TripOffer, Trips, TripStep
+from .models import Driver, Notification, TripOffer, Trips, TripStep, TruckProblem
 from .money import overdue
 from .permissions import InCompanyAnytime
 from .places import nearest_place
@@ -24,10 +24,12 @@ from .rest import needs_rest
 from .serializers import ExpiryField
 from .sos import name_of
 from .steps import stage
+from .truck_care import look_after, open_problems
 from .views import trips_for
 
 SHOWN = 30
 BORDER_SOON = timedelta(days=3)
+ENDED = timedelta(days=3)
 
 
 def calls_for_help(user):
@@ -91,6 +93,31 @@ def offers(user, now):
             yield f'accepted:{offer.id}', {'kind': 'accepted', **details}
 
 
+def trucks_to_repair(company):
+    """For the office: problems that need someone now, and services that are over."""
+    for problem in open_problems(company):
+        if problem.is_unsafe or problem.safety == TruckProblem.Safety.UNSURE:
+            yield f"truck_problem:{problem.id}:{'unsafe' if problem.is_unsafe else 'check'}", {
+                'kind': 'truck_problem', 'name': problem.vehicle.registration_number, 'part': problem.get_part_display(), 'is_unsafe': problem.is_unsafe,
+                'place': problem.place, 'time': problem.reported_at, 'link': f'/maintenance/{problem.vehicle_id}',
+            }
+    trucks = {truck.id: truck.registration_number for truck in company.vehicles.order_by('registration_number')}
+    for truck_id, care in look_after(list(company.vehicles.all())).items():
+        for service in care.services:
+            if service.status == 'expired':
+                yield f'service:{service.plan.id}:{service.last_on}', {
+                    'kind': 'service', 'name': trucks[truck_id], 'service': service.plan.name, 'date': service.last_on, 'link': f'/maintenance/{truck_id}'}
+
+
+def answered_problems(user, now):
+    """For the driver: how a problem they reported ended. Silence is why people stop reporting."""
+    ended = user.truck_problems.filter(closed_at__gt=now - ENDED, vehicle__company=user.membership.company_id).select_related('vehicle', 'repair')
+    for problem in ended.order_by('-closed_at', '-id'):
+        yield f'truck_done:{problem.id}', {
+            'kind': 'truck_done', 'name': problem.vehicle.registration_number, 'part': problem.get_part_display(),
+            'text': problem.repair.work if problem.repair else problem.outcome, 'time': problem.closed_at, 'link': '/maintenance'}
+
+
 def new_trips(user, now):
     asked = TripOffer.objects.filter(driver__user=user, is_current=True, status=TripOffer.Status.OPEN)
     trips = trips_for(user).filter(status=Trips.Status.PLANNED, pickup_time__gte=now).exclude(offers__in=asked)
@@ -124,6 +151,7 @@ def needs_attention(user):
                 'time': one.created_at, 'link': '/requests',
             }) for one in user.membership.company.load_requests.filter(status='open').order_by('pickup_date', 'id')
         )
+        found.update(trucks_to_repair(user.membership.company))
         found.update(
             paper(line['page'], line['id'], line['name'], line['document'], line['expiry'])
             for line in papers_running_out(user.membership.company)
@@ -147,6 +175,7 @@ def needs_attention(user):
         expiry = ExpiryField().to_representation(me.licence_expiry)
         if expiry['status'] != 'valid':
             found.update([paper('profile', me.id, '', 'licence', expiry)])
+    found.update(answered_problems(user, now))
     found.update(new_trips(user, now))
     return found
 

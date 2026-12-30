@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, StopRating, TripOffer, TripPaper, Trips, TripStep, Vehicle,
+    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -222,6 +222,25 @@ def fill(company, driver_user, sample):
         TripPaper(trip=abroad, key=paper['key'], status=TripPaper.Status.READY)
         for paper in [paper for paper in papers if not paper['depends']][::2]
     )
+
+    # Keeping the trucks fit (see truck_care.py): one service is over, one comes soon, and the brakes of one truck are not safe
+    for number, truck in enumerate(trucks):
+        km = odometers[truck.id]
+        served = Repair.objects.create(
+            vehicle=truck, done_on=days(-140 - number), odometer_km=round(Decimal(km) - (41000, 28500, 12000, 9000, 6000)[number], 1),
+            work='New oil and filters', workshop='Demo workshop', cost=sample['fee'] * 8, currency=sample['currency'])
+        plan = ServicePlan.objects.create(
+            vehicle=truck, name='Oil and filters', every_km=Decimal(30000 if number < 2 else 40000), every_months=12, starts_on=days(-480), start_km=max(Decimal(km) - 80000, 0))
+        plan.repairs.add(served)
+        ServicePlan.objects.create(vehicle=truck, name='Brake check', every_months=6, starts_on=days(-40 * (number + 1) + 30))
+    found = TruckProblem.Safety
+    for truck, who, part, safety, note, hours_ago, place in (
+        (trucks[4], third.user, 'brakes', found.UNSAFE, 'It pulls to the left, and the pedal is soft.', 7, towns[0]),
+        (trucks[0], me.user, 'lights', found.SAFE, 'The left marker light does not work.', 3.1, towns[0]),
+    ):
+        TruckProblem.objects.create(
+            vehicle=truck, reported_by=who, part=part, safety=safety, note=note, reported_at=now - hours_ago * hour, location=Point(place[2], place[1]), place=place[0],
+            trip=current if truck == trucks[0] else None)
 
     # Receipts for the last three fill-ups. Two have the same photo, so there is something to check (see pumps.py)
     paper = Path(__file__).with_name('demo_receipt.jpg').read_bytes()

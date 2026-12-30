@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     BorderCrossing, Cargo, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, InvoiceAnswer, LoadRequest, Membership,
-    RestChoice, SosAlert, StopRating, TripOffer,
+    Repair, RestChoice, ServicePlan, SosAlert, StopRating, TripOffer, TruckProblem,
     Suggestion, TripPaper, Trips, TripStep, Vehicle,
 )
 from .trials import extend
@@ -123,6 +123,21 @@ class SuggestionAdmin(LookOnlyAdmin):
     list_filter = ('status', 'action', 'company')
     list_select_related = ('company', 'decided_by')
 admin.site.register(Suggestion, SuggestionAdmin)
+
+class TruckProblemAdmin(LookOnlyAdmin):
+    list_display = ('reported_at', 'vehicle', 'part', 'safety', 'closed_at')
+    list_select_related = ('vehicle',)
+admin.site.register(TruckProblem, TruckProblemAdmin)
+
+class RepairAdmin(LookOnlyAdmin):
+    list_display = ('done_on', 'vehicle', 'work', 'cost', 'currency')
+    list_select_related = ('vehicle',)
+admin.site.register(Repair, RepairAdmin)
+
+class ServicePlanAdmin(LookOnlyAdmin):
+    list_display = ('vehicle', 'name', 'every_km', 'every_months')
+    list_select_related = ('vehicle',)
+admin.site.register(ServicePlan, ServicePlanAdmin)
 
 class VehicleAdmin(admin.ModelAdmin):
     list_display = (

@@ -41,7 +41,7 @@ from .models import (
     RestChoice, SosAlert, StopRating, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, Membership,
     Notification, RegularTrip, Suggestion, TripPaper,
-    Trips, TripStep, Vehicle,
+    Repair, ServicePlan, Trips, TripStep, TruckProblem, Vehicle,
 )
 from . import traffic
 from .pumps import Looker, mark_checked
@@ -49,6 +49,7 @@ from . import pump_prices
 from .regular import repeated, times_on
 from .roads import FERRY, Network, find_road, network
 from .serializers import ExpiryField
+from .truck_care import day as day_text, months_later
 from .stops import KINDS, all_stops, along, cell_of, find_stops, in_view
 
 PASSWORD = 'Lorry-Route-88'
@@ -5382,7 +5383,7 @@ class AskTests(LoggedInTestCase):
     def test_a_new_company_gets_an_honest_answer_to_everything(self):
         Driver.objects.all().delete()
         data = self.client.get(self.url).data
-        self.assertEqual([(answer['count'], answer['rows']) for answer in data['answers']], [(0, [])] * 9)
+        self.assertEqual([(answer['count'], answer['rows']) for answer in data['answers']], [(0, [])] * 10)
         self.assertEqual(data['briefing'], 'No truck is on the road and nothing leaves in the next 24 hours. Nothing is late.')
         self.assertIn('not added any trucks', self.ask('trucks')['text'])
         self.assertIn('not enough records', self.ask('costs')['text'])
@@ -5547,6 +5548,280 @@ class AskTests(LoggedInTestCase):
         self.assertEqual((answer['count'], len(answer['rows']), answer['more']), (12, 10, 2))
 
 
+class TruckCareTests(MatcherCase):
+    """Problems, services and repairs (see truck_care.py and maintenance.py). The numbers are in km, because the trucks are Kenyan."""
+
+    def setUp(self):
+        super().setUp()
+        self.company, self.today = self.asha.company, timezone.localdate()
+        self.office = User.objects.get(username='office')
+
+    def ago(self, days):
+        return self.today - timedelta(days=days)
+
+    def page(self, truck=None):
+        return f'/api/office/maintenance/{(truck or self.near).id}/'
+
+    def report(self, by=None, code=201, truck=None, **fields):
+        self.log_in((by or self.asha).user)
+        response = self.client.post('/api/truck/', {'truck': (truck or self.near).id, 'part': 'brakes', 'safety': 'unsafe', **fields}, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        self.log_in(self.office)
+        return TruckProblem.objects.order_by('id').last() if code == 201 else response.data
+
+    def fuel(self, truck, days, km):
+        return FillUp.objects.create(
+            vehicle=truck, filled_at=self.now - timedelta(days=days), litres=50, odometer_km=km, cost=100, currency='KES')
+
+    def plan(self, code=201, truck=None, **fields):
+        details = {'name': 'Oil', 'every': 10000, 'every_months': None, 'starts_on': str(self.ago(60)), 'start_odometer': 100000, **fields}
+        response = self.client.post(self.page(truck) + 'plans/', details, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def repair(self, code=201, **fields):
+        response = self.client.post(self.page() + 'repairs/', {'done_on': str(self.today), 'work': 'New pads', **fields}, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        return response.data
+
+    def found(self, start):
+        """What the agent says about one kind of problem."""
+        self.client.get('/api/agent/')
+        return list(Suggestion.objects.filter(key__startswith=start, status='open'))
+
+    # --- Problems ---
+
+    def test_a_driver_reports_only_trucks_they_drive(self):
+        self.log_in(self.asha.user)
+        Trips.objects.filter(driver=self.asha).update(drop_off_time=self.now - timedelta(days=31))
+        self.assertEqual(self.client.get('/api/truck/').data['trucks'], [])
+        Trips.objects.filter(driver=self.asha).update(drop_off_time=self.now - timedelta(days=20))
+        self.assertEqual([truck['name'] for truck in self.client.get('/api/truck/').data['trucks']], ['KAA 1'])
+        self.report()
+        self.assertIn('truck', self.report(truck=self.far, code=400))
+        rival = make_vehicle(self.kenya, registration_number='RIVAL', company=make_company('Rival'))
+        self.assertIn('truck', self.report(truck=rival, code=400))
+
+    def test_a_driver_who_refused_a_truck_can_still_report_it(self):
+        trip = self.trip(self.asha, self.far, 20, 30, self.nairobi, self.voi)
+        TripOffer.objects.create(
+            trip=trip, driver=self.asha, vehicle=self.far, status='declined', reason='truck', terms='x', answer_by=self.now, answered_at=self.now)
+        self.assertEqual(self.report(truck=self.far).vehicle, self.far)
+
+    def test_a_report_is_kept_once_with_its_place_and_trip(self):
+        trip = self.trip(self.asha, self.near, -1, 5, self.nairobi, self.mombasa, 'in_progress')
+        for _ in range(2):
+            self.log_in(self.asha.user)
+            response = self.client.post('/api/truck/', {
+                'truck': self.near.id, 'part': 'tyres', 'safety': 'unsure', 'lat': -3.39, 'lng': 38.57, 'phone_key': 'a1', 'seconds_ago': 3600}, format='json')
+        self.assertEqual(response.status_code, 200)
+        problem = TruckProblem.objects.get()
+        self.assertEqual((problem.trip, problem.place, problem.sent_at is not None), (trip, 'Voi', True))
+        self.assertAlmostEqual(problem.reported_at, self.now - timedelta(hours=1), delta=timedelta(minutes=2))
+
+    def test_something_else_needs_words(self):
+        self.assertIn('note', self.report(part='other', code=400))
+
+    def test_an_unsafe_truck_is_kept_off_new_trips(self):
+        planned = self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        before = self.client.get('/api/office/overview/').data['counts']['ready']
+        self.report()
+        found = self.match(start=60, end=90)
+        self.assertEqual(self.why(found, 'KAA 1'), 'is off the road until it is repaired: brakes')
+        self.assertNotIn('KAA 1', [truck for truck, _ in self.names(found)])
+        overview = self.client.get('/api/office/overview/').data
+        self.assertEqual(overview['counts']['ready'], before - 1)
+        self.assertEqual((overview['yard'][0]['registration_number'], overview['yard'][0]['off_road']), ('KAA 1', 'brakes'))
+        self.assertIn('KAA 1 should not be driven: brakes reported as not safe.', self.client.get(f'/api/trips/{planned.id}/').data['warnings'])
+        self.log_in(self.asha.user)
+        self.assertEqual(self.client.get('/api/cab/').data['off_road'], 'brakes')
+
+    def test_a_safe_problem_only_warns(self):
+        planned = self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        self.report(part='lights', safety='safe')
+        found = self.match(start=60, end=90)
+        mine = next(one for one in found['options'] if one['truck']['name'] == 'KAA 1')
+        self.assertIn('KAA 1 has an open problem: lights.', mine['check'])
+        self.assertIn('KAA 1 has an open problem: lights.', self.client.get(f'/api/trips/{planned.id}/').data['warnings'])
+        self.assertEqual(self.client.get('/api/office/maintenance/').data['counts'], {'off_road': 0, 'problems': 1, 'overdue': 0, 'soon': 0})
+
+    def test_the_office_can_be_more_careful_and_never_less_without_words(self):
+        self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        problem = self.report(safety='unsure')
+        url = f'{self.page()}problems/{problem.id}/'
+        self.assertEqual(self.client.post(url, {'action': 'hold'}).data['off_road'], 'brakes')
+        self.assertIn('outcome', self.client.post(url, {'action': 'close'}).data)
+        data = self.client.post(url, {'action': 'close', 'outcome': 'Ben checked it, only dust.'}).data
+        self.assertEqual((data['off_road'], data['problems'], data['ended'][0]['outcome']), ('', [], 'Ben checked it, only dust.'))
+        problem.refresh_from_db()
+        self.assertEqual((problem.safety, problem.closed_by, problem.held_by), ('unsure', self.office, self.office))
+        self.assertEqual(self.client.post(url, {'action': 'hold'}).status_code, 400)
+
+    def test_a_repair_ends_the_problem_and_the_driver_hears_it(self):
+        self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        problem = self.report()
+        data = self.repair(problems=[problem.id], cost='5000', currency='KES', workshop='Quick Fix')
+        self.assertEqual((data['off_road'], data['history'][0]['finished'], data['totals'][0]['amount']), ('', ['Brakes'], Decimal('5000')))
+        self.repair(problems=[problem.id], code=400)  # already closed
+        self.log_in(self.asha.user)
+        bell = [one for one in self.client.get('/api/notifications/').data['items'] if one['kind'] == 'truck_done']
+        self.assertEqual([one['text'] for one in bell], ['New pads'])
+        self.assertNotIn('5000', str(self.client.get('/api/truck/').data))
+        # Taking back a wrong repair opens the problem again
+        self.log_in(self.office)
+        data = self.client.delete(f"{self.page()}repairs/{data['history'][0]['id']}/").data
+        self.assertEqual((data['off_road'], data['history']), ('brakes', []))
+
+    # --- Services ---
+
+    def test_a_service_by_distance_follows_the_odometer(self):
+        self.fuel(self.near, 60, 100000), self.fuel(self.near, 0, 106000)
+        line, = self.plan()['services']
+        self.assertEqual((line['status'], line['due']), ('valid', f'due in 4,000 km, around {day_text(self.today + timedelta(days=40))}'))
+        self.fuel(self.near, 0, 109500)
+        self.assertEqual(self.client.get(self.page()).data['services'][0]['status'], 'expires_soon')
+        self.fuel(self.near, 0, 110300)
+        line, = self.client.get(self.page()).data['services']
+        self.assertEqual((line['status'], line['due']), ('expired', '300 km over'))
+
+    def test_a_service_by_time_or_whichever_comes_first(self):
+        line, = self.plan(name='Brakes', every=None, every_months=1, start_odometer=None)['services']
+        self.assertEqual(line['status'], 'expired')
+        self.assertIn('was due on', line['due'])
+        both = next(one for one in self.plan(name='Both', every=50000, every_months=2, starts_on=str(self.ago(45)))['services'] if one['name'] == 'Both')
+        self.assertEqual(both['status'], 'expires_soon')  # the distance is far away, but the months are nearly over
+
+    def test_the_last_day_of_a_month_is_not_skipped(self):
+        self.assertEqual(months_later(date(2027, 1, 31), 1), date(2027, 2, 28))
+        self.assertEqual(months_later(date(2027, 12, 15), 13), date(2029, 1, 15))
+
+    def test_a_repair_restarts_its_plan_and_removing_it_goes_back(self):
+        self.fuel(self.near, 2, 111000)
+        plan, = self.plan()['services']
+        self.assertEqual(plan['status'], 'expired')
+        self.assertIn('odometer', self.repair(plans=[plan['id']], code=400))
+        data = self.repair(plans=[plan['id']], odometer=111200)
+        self.assertEqual(data['history'][0]['finished'], ['Oil'])
+        self.assertTrue(data['services'][0]['due'].startswith('due in 10,000 km'))
+        self.assertEqual(data['services'][0]['last_on'], self.today)
+        back = self.client.delete(f"{self.page()}repairs/{data['history'][0]['id']}/").data
+        self.assertEqual(back['services'][0]['due'], '1,000 km over')
+
+    def test_a_wrong_odometer_is_not_accepted(self):
+        self.fuel(self.near, 10, 100000)
+        self.assertIn('already at 100,000 km', str(self.repair(odometer=90000, code=400)))
+        self.assertIn('too high', str(self.repair(odometer=1000000, code=400)))
+        self.assertIn('only at 100,000 km', str(self.repair(odometer=120000, done_on=str(self.ago(20)), code=400)))
+        self.assertIn('done_on', self.repair(done_on=str(self.today + timedelta(days=5)), code=400))
+        self.repair(odometer=100400)
+
+    def test_a_plan_is_checked_and_can_change(self):
+        self.assertIn('every', self.plan(every=None, start_odometer=None, code=400))
+        self.assertIn('start_odometer', self.plan(start_odometer=None, code=400))
+        plan, = self.plan()['services']
+        self.assertIn('name', self.plan(name='OIL', code=400))
+        url = f"{self.page()}plans/{plan['id']}/"
+        changed = {'name': 'Oil and filters', 'every': 20000, 'every_months': 12, 'starts_on': str(self.ago(60)), 'start_odometer': 100000}
+        self.assertEqual(self.client.put(url, changed, format='json').data['services'][0]['every'], 20000)
+        self.assertEqual(self.client.delete(url).data['services'], [])
+
+    def test_miles_for_a_truck_from_the_usa(self):
+        truck = make_vehicle(make_country('US', 'USA', 'USD'), registration_number='TX 1')
+        self.fuel(truck, 1, Decimal('170590.5'))  # 106,000 miles
+        line = self.plan(truck=truck)
+        self.assertEqual((line['unit'], line['odometer'], line['services'][0]['every'], line['services'][0]['start_odometer']), ('miles', 106000, 10000, 100000))
+        self.assertIn('due in 4,000 miles', line['services'][0]['due'])
+
+    # --- The agent ---
+
+    def test_the_agent_offers_another_truck_for_a_planned_trip(self):
+        planned = self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        self.report()
+        swap, = self.found('truck_held')
+        self.assertIn('off the road until it is repaired: brakes. KBB 2 is free then', swap.reason)
+        off, = self.found('truck_off')
+        self.assertEqual(off.link, f'/maintenance/{self.near.id}')
+        line = next(one for one in self.client.get('/api/agent/').data['suggestions'] if one['id'] == swap.id)
+        self.assertTrue(line['urgent'])
+        self.assertEqual(self.client.post(f'/api/agent/{swap.id}/', {'decision': 'approve', 'version': line['version']}).status_code, 200)
+        planned.refresh_from_db()
+        self.assertEqual(planned.vehicle, self.far)
+
+    def test_two_broken_trucks_never_replace_each_other(self):
+        self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        self.trip(self.ben, self.far, 60, 70, self.nairobi, self.voi)
+        self.report(), self.report(self.ben, truck=self.far)
+        for swap in self.found('truck_held'):
+            self.assertEqual(swap.action, 'check')
+            self.assertIn('so have it repaired, or move the trip', swap.reason)
+
+    def test_the_agent_helps_with_a_breakdown_on_the_road(self):
+        self.trip(self.asha, self.near, -2, 6, self.nairobi, self.mombasa, 'in_progress')
+        self.report(part='engine')
+        line, = self.found('breakdown')
+        self.assertIn('Engine or a leak reported as not safe.', line.reason)
+        self.assertIn('Someone has to bring it and move the cargo', line.reason)
+        self.assertEqual(line.offer['truck']['to'], 'KBB 2')
+        Vehicle.objects.filter(id=self.far.id).update(insurance_expiry=self.ago(1))
+        self.assertEqual(self.found('breakdown')[0].action, 'check')
+
+    def test_the_agent_finds_a_free_day_for_a_service(self):
+        self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        self.plan(every=None, every_months=1, start_odometer=None)
+        line, = self.found('service')
+        self.assertIn('KAA 1: Oil is overdue', line.title)
+        first = timezone.localdate(self.now + timedelta(hours=30)) + timedelta(days=1)
+        self.assertIn(f'KAA 1 has no trip on {day_text(first)}', line.reason)
+        self.assertIn('KAA 1 needs a service: Oil', ' '.join(self.client.get(f"/api/trips/{Trips.objects.get(status='planned').id}/").data['warnings']))
+
+    def test_the_agent_answers_who_needs_the_workshop(self):
+        self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        def answers():
+            return {one['key']: one for one in self.client.get('/api/agent/today/').data['answers']}
+        self.assertIn('no service plan yet', answers()['workshop']['note'])
+        self.report()
+        self.plan(every=None, every_months=1, start_odometer=None)
+        found = answers()
+        self.assertEqual((found['workshop']['count'], found['workshop']['text']), (1, '1 truck needs the workshop, and 1 is off the road until then.'))
+        self.assertEqual([one['name'] for one in found['workshop']['rows']], ['KAA 1: brakes', 'KAA 1: Oil'])
+        self.assertTrue(all(one['fix'] for one in found['workshop']['rows']))
+        self.assertIn('1 truck is off the road until repaired.', found['trucks']['text'])
+
+    # --- Who may see what ---
+
+    def test_only_the_office_opens_the_workshop_pages(self):
+        self.trip(self.asha, self.near, 20, 30, self.nairobi, self.voi)
+        problem, plan = self.report(), self.plan()['services'][0]
+        calls = [
+            ('get', '/api/office/maintenance/'), ('get', self.page()), ('post', self.page() + 'plans/'), ('put', f"{self.page()}plans/{plan['id']}/"),
+            ('delete', f"{self.page()}plans/{plan['id']}/"), ('post', self.page() + 'repairs/'), ('post', f'{self.page()}problems/{problem.id}/')]
+        self.log_in(self.asha.user)
+        for method, url in calls:
+            self.assertEqual(getattr(self.client, method)(url).status_code, 403, url)
+        self.log_in(make_member('rival', company=make_company('Rival')))
+        self.assertEqual(self.client.get('/api/office/maintenance/').data['trucks'], [])
+        for method, url in calls[1:]:
+            self.assertEqual(getattr(self.client, method)(url).status_code, 404, url)
+
+    def test_records_of_another_truck_are_not_accepted(self):
+        self.trip(self.ben, self.far, 20, 30, self.nairobi, self.voi)
+        problem, plan = self.report(self.ben, truck=self.far), self.plan(truck=self.far)['services'][0]
+        self.repair(problems=[problem.id], code=400)
+        self.assertEqual(self.repair(plans=[plan['id']])['history'][0]['finished'], [])
+        self.assertEqual(self.client.post(f'{self.page()}problems/{problem.id}/', {'action': 'hold'}).status_code, 404)
+
+    def test_the_page_stays_quick_with_many_trucks(self):
+        def questions():
+            with CaptureQueriesContext(connection, ) as found:
+                self.client.get('/api/office/maintenance/')
+            return len(found)
+        self.plan()
+        few = questions()
+        for number in range(6):
+            self.plan(truck=self.truck(f'MORE {number}'))
+        self.assertEqual(questions(), few)
+
+
 class DemoTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()
@@ -5586,6 +5861,12 @@ class DemoTests(LoggedInTestCase):
         self.assertEqual({answer['key']: answer['count'] for answer in data['answers']}['costs'], 1)
         costly = next(answer['rows'][0]['text'] for answer in data['answers'] if answer['key'] == 'costs')
         self.assertIn('The biggest difference is repair', costly)
+
+    def test_the_demo_has_trucks_for_the_workshop(self):
+        self.start()
+        data = self.client.get('/api/office/maintenance/').data
+        self.assertEqual(data['counts'], {'off_road': 1, 'problems': 2, 'overdue': 1, 'soon': 2})
+        self.assertEqual((data['trucks'][0]['name'], data['trucks'][0]['off_road']), ('DEMO 05E', 'brakes'))
 
     def test_every_country_and_role_opens_a_full_company(self):
         for country in ('KE', 'US', 'NL'):

@@ -687,6 +687,98 @@ class Expense(PlacedRecord):
         return f"{self.get_kind_display()}: {self.amount} {self.currency}"
 
 
+class Repair(models.Model):
+    """One visit to the workshop: a service, a repair, or both."""
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='repairs')
+    done_on = models.DateField()
+    odometer_km = models.DecimalField(max_digits=9, decimal_places=1, null=True, blank=True, validators=[MinValueValidator(0)])
+    work = models.CharField(max_length=300, help_text="What was done")
+    workshop = models.CharField(max_length=100, blank=True)
+    cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    currency = models.CharField(max_length=3, blank=True, help_text="Like USD, EUR or KES")
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-done_on', '-id']
+
+    def __str__(self):
+        return f"{self.vehicle}: {self.work}"
+
+
+class ServicePlan(models.Model):
+    """
+    Something a truck needs again and again, after a distance, a time, or whichever comes first. When it was last done is
+    the newest repair linked to it, or the start typed here, so removing a wrong repair also corrects the plan.
+    """
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='service_plans')
+    name = models.CharField(max_length=60)
+    every_km = models.DecimalField(max_digits=8, decimal_places=1, null=True, blank=True, validators=[MinValueValidator(100)])
+    every_months = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(120)])
+    starts_on = models.DateField(help_text="When it was last done before this plan was made")
+    start_km = models.DecimalField(max_digits=9, decimal_places=1, null=True, blank=True, validators=[MinValueValidator(0)])
+    repairs = models.ManyToManyField(Repair, related_name='plans', blank=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['vehicle', 'name'], name='one_plan_per_name'),
+        ]
+
+    def __str__(self):
+        return f"{self.vehicle}: {self.name}"
+
+
+class TruckProblem(PlacedRecord):
+    """
+    Something wrong with a truck. One that is not safe keeps the truck off new trips until the office closes it, with
+    a repair or with what was found instead. What the driver said is never changed (see truck_care.py).
+    """
+    class Part(models.TextChoices):
+        BRAKES = 'brakes', 'Brakes'
+        TYRES = 'tyres', 'Tyres or wheels'
+        LIGHTS = 'lights', 'Lights'
+        STEERING = 'steering', 'Steering'
+        ENGINE = 'engine', 'Engine or a leak'
+        GEARS = 'gears', 'Clutch or gears'
+        ELECTRICS = 'electrics', 'Battery or electrics'
+        TRAILER = 'trailer', 'Trailer or coupling'
+        BODY = 'body', 'Mirrors, doors or body'
+        OTHER = 'other', 'Something else'
+
+    class Safety(models.TextChoices):
+        SAFE = 'safe', 'Safe to drive, but needs a repair'
+        UNSURE = 'unsure', 'Not sure, someone should check it'
+        UNSAFE = 'unsafe', 'Not safe, or it does not move'
+
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='problems')
+    trip = models.ForeignKey(Trips, on_delete=models.SET_NULL, null=True, blank=True, related_name='truck_problems')
+    reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='truck_problems')
+    part = models.CharField(max_length=20, choices=Part.choices)
+    safety = models.CharField(max_length=20, choices=Safety.choices, help_text="What the person who reported it said")
+    note = models.CharField(max_length=300, blank=True)
+    reported_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    phone_key = models.CharField(max_length=40, blank=True, editable=False)
+    # The office can always be more careful than the driver, never less without closing it
+    held_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    held_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    closed_at = models.DateTimeField(null=True, blank=True)
+    repair = models.ForeignKey(Repair, on_delete=models.SET_NULL, null=True, blank=True, related_name='problems')
+    outcome = models.CharField(max_length=300, blank=True, help_text="What was found, when it needed no repair")
+
+    class Meta:
+        ordering = ['-reported_at', '-id']
+
+    @property
+    def is_unsafe(self):
+        return self.safety == self.Safety.UNSAFE or self.held_at is not None
+
+    def __str__(self):
+        return f"{self.vehicle}: {self.get_part_display()}"
+
+
 def today():
     return localdate()
 

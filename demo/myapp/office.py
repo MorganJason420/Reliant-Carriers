@@ -23,6 +23,7 @@ from .permissions import IsOffice, NotInDemo
 from .pump_prices import Official, describe
 from .serializers import ExpiryField, MapPointField, TripSerializer
 from .surcharge import change_since, diesel_for
+from .truck_care import warnings_for
 
 TRIPS_PER_PAGE = 50
 CLOSED = (Trips.Status.COMPLETED, Trips.Status.CANCELLED)
@@ -301,6 +302,8 @@ def trip_warnings(trip):
     for name, expiry in documents:
         if expiry and expiry < last_day:
             warnings.append(f'{name} expires on {expiry:%d %b %Y}, before this trip ends.')
+    if trip.vehicle:
+        warnings += warnings_for(trip.vehicle, last_day)
 
     same_time = Trips.objects.filter(
         company=trip.company_id, pickup_time__lt=trip.drop_off_time, drop_off_time__gt=trip.pickup_time,

@@ -22,13 +22,14 @@ from rest_framework.response import Response
 from .agent import cash, day, long, refresh, route, show
 from .dashboard import is_late, papers_running_out, yard
 from .eta import expect, late_by
-from .fuel import distance_unit, show_miles
+from .fuel import distance_unit, show_miles, units_for
 from .matcher import is_delivered
-from .models import BorderCrossing, DutyChange, Expense, FillUp, Trips, TripStep
+from .models import BorderCrossing, DutyChange, Expense, FillUp, Repair, Trips, TripStep
 from .office import DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .places import nearest_place
 from .pump_prices import update_soon
+from .truck_care import due_words, look_after, off_road, open_problems
 
 SHOWN = 10  # lines in one answer. The number in front of it always counts all of them.
 TOP = 5  # problems. The page has the full list below them.
@@ -141,14 +142,17 @@ def free_trucks(desk):
     bays = yard(desk.company)
     if not bays:
         return Answer(0, 'You have not added any trucks yet.')
-    ready = [bay for bay in bays if not bay['trip_id'] and not bay['expired']]
-    parked = sum(bool(bay['expired']) and not bay['trip_id'] for bay in bays)
+    ready = [bay for bay in bays if not bay['trip_id'] and not bay['expired'] and not bay['off_road']]
+    broken = sum(bool(bay['off_road']) and not bay['trip_id'] for bay in bays)
+    parked = sum(bool(bay['expired']) and not bay['trip_id'] and not bay['off_road'] for bay in bays)
     closing = sum(trip.vehicle_id is not None and is_delivered(trip) for trip in desk.on_road)
     text = f"{len(ready)} of {many(len(bays), 'truck')} {'is' if len(ready) == 1 else 'are'} free."
     if closing:
         text += f" {many(closing, 'more has', 'more have')} delivered, and {'is' if closing == 1 else 'are'} free once you close the trip."
     if parked:
         text += f" {many(parked, 'truck')} can't go because of expired papers."
+    if broken:
+        text += f" {many(broken, 'truck is', 'trucks are')} off the road until repaired."
     trucks = {truck.id: truck for truck in desk.company.vehicles.all()}
     last = {trip.vehicle_id: trip for trip in desk.company.trips.filter(
         status=Status.COMPLETED, drop_off_time__lte=desk.now, vehicle__in=[bay['id'] for bay in ready],
@@ -245,6 +249,37 @@ def papers(desk):
     return Answer(len(found), text + (f", and {many(over, 'has', 'have')} already expired." if over else '.'), [lambda paper=paper: line(paper) for paper in found])
 
 
+def workshop(desk):
+    """Open problems first, then the services that are due."""
+    trucks = {truck.id: truck for truck in desk.company.vehicles.select_related('registration_country').order_by('registration_number')}
+    problems, cared = open_problems(desk.company), look_after(list(trucks.values()))
+    due = [(trucks[truck], service) for truck, care in cared.items() for service in care.services if service.status != 'valid']
+    due.sort(key=lambda one: (one[1].status != 'expired', one[1].first or date.max))
+    count = len({problem.vehicle_id for problem in problems} | {truck.id for truck, _ in due})
+    if not count:
+        if not trucks:
+            return Answer(0, 'You have not added any trucks yet.')
+        without = sum(not care.services for care in cared.values())
+        return Answer(0, 'No truck has an open problem or a service that is due.', note=f"{many(without, 'truck has', 'trucks have')} no service plan yet, so the agent can't warn you." if without else '')
+    off = len(off_road(desk.company))
+    text = f"{many(count, 'truck needs', 'trucks need')} the workshop" + (f", and {many(off, 'is', 'are')} off the road until then." if off else '.')
+
+    def problem_row(problem):
+        said = f'{problem.get_safety_display()}. Reported {long(desk.now - problem.reported_at)} ago.' + (f' "{problem.note}"' if problem.note else '')
+        return row(
+            f'{problem.vehicle.registration_number}: {problem.get_part_display().lower()}', said, f'/maintenance/{problem.vehicle_id}', 'expired' if problem.is_unsafe else 'expires_soon',
+            next((line for line in desk.lines if line.key.startswith('truck_') and line.key.split(':')[0] in ('truck_off', 'truck_check', 'truck_fix') and line.key.split(':')[1] == str(problem.id)), None))
+
+    def service_row(truck, service):
+        words = due_words(service, units_for(truck))
+        return row(
+            f'{truck.registration_number}: {service.plan.name}', f'{words[0].upper()}{words[1:]}.', f'/maintenance/{truck.id}', service.status,
+            next((line for line in desk.lines if line.key.startswith(f'service:{service.plan.id}:')), None))
+    return Answer(
+        count, text, [lambda problem=problem: problem_row(problem) for problem in problems] + [lambda one=one: service_row(*one) for one in due],
+        'Distances come from the odometer readings typed with fuel and repairs.')
+
+
 def without_proof(desk):
     trips = list(desk.company.trips.filter(
         status=Status.COMPLETED, drop_off_time__gt=desk.now - PROOF_BACK, drop_off_time__lte=desk.now,
@@ -287,7 +322,10 @@ def costly_trucks(desk):
     for trip, currency, kind, amount in Expense.objects.filter(trip__in=trips).order_by().values_list('trip', 'currency', 'kind').annotate(Sum('amount')):
         costs[trip][currency, names[kind].lower()] += amount
 
-    trucks, skipped = {}, 0
+    trucks, skipped, workshop_costs = {}, 0, defaultdict(Decimal)
+    for truck, currency, amount in Repair.objects.filter(
+            vehicle__company=company, done_on__gt=timezone.localdate(desk.now - COST_BACK), cost__gt=0).order_by().values_list('vehicle', 'currency').annotate(Sum('cost')):
+        workshop_costs[truck, currency] += amount
     for number, trip in trips.items():
         currencies = {currency for currency, _ in costs[number]}
         if len(currencies) != 1 or not trip['estimated_distance_miles']:
@@ -298,7 +336,10 @@ def costly_trucks(desk):
         total['miles'] += trip['estimated_distance_miles']
         for (_, kind), amount in costs[number].items():
             total['kinds'][kind] += amount
-    note = 'Fuel and expenses recorded on trips completed in the last 90 days, for their planned distance.'
+    for key, total in trucks.items():
+        if key in workshop_costs:
+            total['kinds']['repair'] += workshop_costs[key]
+    note = 'Fuel and expenses of trips completed in the last 90 days, for their planned distance, and workshop costs of the same time.'
     if skipped:
         note += f" {many(skipped, 'trip is', 'trips are')} not counted: no costs, no distance, or costs in more than one currency."
     known = company.vehicles.in_bulk([truck for truck, _ in trucks])
@@ -351,6 +392,7 @@ QUESTIONS = (
     ('drivers', 'Which drivers have no trip?', free_drivers, False),
     ('quiet', 'Which trips have gone quiet?', quiet_trips, False),
     ('papers', 'Which papers are running out?', papers, False),
+    ('workshop', 'Which trucks need the workshop?', workshop, False),
     ('proof', 'Which deliveries have no proof?', without_proof, False),
     ('costs', 'Which trucks cost too much?', costly_trucks, True),
 )
