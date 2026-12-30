@@ -5544,6 +5544,57 @@ class StatementTests(LoggedInTestCase):
         self.assertLessEqual(len(many), len(few) + 1)
 
 
+class SearchTests(LoggedInTestCase):
+    """The search box above every office page."""
+
+    def setUp(self):
+        cache.clear()
+        self.kenya = make_country()
+        make_town(self.kenya, 'Juja', -1.10, 37.01)
+        self.me, self.boss = make_driver('me'), make_member('boss')
+        self.me.firstname, self.me.lastname = 'Asha', 'Otieno'
+        self.me.save()
+        self.company = self.me.company
+        self.truck = make_vehicle(self.kenya, registration_number='KDA 123A')
+        self.buyer = Client.objects.create(company=self.company, company_name='Highland Tea', contact_person='Mary')
+        self.trip = make_trip(self.me, vehicle=self.truck, client=self.buyer)
+        Warehouse.objects.create(company=self.company, name='Tea Depot', location=Point(36.9, -1.3))
+        self.log_in(self.boss)
+
+    def find(self, words):
+        response = self.client.get('/api/office/search/', {'q': words})
+        self.assertEqual(response.status_code, 200, response.data)
+        return [(one['kind'], one['link']) for one in response.data]
+
+    def test_it_finds_every_kind_of_record(self):
+        trip = ('Trip', f'/trips/{self.trip.id}')
+        self.assertEqual(self.find('tea'), [trip, ('Client', '/clients'), ('Place', '/warehouses')])
+        self.assertEqual(self.find('kda 123'), [trip, ('Truck', f'/maintenance/{self.truck.id}')])
+        self.assertEqual(self.find('OTIENO asha'), [trip, ('Driver', '/drivers')])
+        self.assertEqual(self.find('asha tea'), [trip])  # words from two different fields
+        self.assertIn(trip, self.find(f'trip {self.trip.id}'))
+        self.assertEqual(self.find('nothing like this'), [])
+
+    def test_only_owners_find_invoices(self):
+        bill = Invoice.objects.create(company=self.company, trip=self.trip, number=7, client_name='Highland Tea', currency='KES', price=100, due_on=timezone.localdate())
+        self.assertIn(('Invoice', f'/invoices/{bill.id}'), self.find('inv-0007'))
+        self.log_in(make_member('dispatch', 'dispatcher'))
+        self.assertEqual(self.find('inv-0007'), [])
+        self.assertNotIn('Invoice', [kind for kind, _ in self.find('highland')])
+
+    def test_it_stays_inside_the_company_and_the_office(self):
+        self.log_in(make_member('rival', company=Company.objects.create(name='Rival')))
+        for words in ('tea', 'kda', 'asha', f'trip {self.trip.id}'):
+            self.assertEqual(self.find(words), [])
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get('/api/office/search/', {'q': 'tea'}).status_code, 403)
+
+    def test_what_cannot_be_searched(self):
+        for words in ('', 'a', 'x' * 61):
+            self.assertEqual(self.client.get('/api/office/search/', {'q': words}).status_code, 400)
+        self.find('99999999999999999999')  # too big for a trip number, and not a problem
+
+
 class WarehouseTests(LoggedInTestCase):
     """A company's own places with their gates, and the world's warehouses from OpenStreetMap."""
 
