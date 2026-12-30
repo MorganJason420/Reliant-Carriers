@@ -5346,6 +5346,207 @@ class BillTests(LoggedInTestCase):
             self.assertEqual(self.question().status_code, 400)
 
 
+class AskTests(LoggedInTestCase):
+    """The answers on the agent's page (see ask.py)."""
+    url = '/api/agent/today/'
+
+    def setUp(self):
+        self.kenya, self.now = make_country(), timezone.now()
+        self.me, self.boss, self.office = make_driver('me'), make_member('boss'), make_member('office', 'dispatcher')
+        self.company = self.me.company
+        Company.objects.filter(id=self.company.id).update(country=self.kenya)
+        self.log_in(self.boss)
+
+    def hours(self, number):
+        return self.now + timedelta(hours=number)
+
+    def trip(self, start, end, driver=None, **fields):
+        return make_trip(driver or self.me, pickup_time=self.hours(start), drop_off_time=self.hours(end), **fields)
+
+    def step(self, trip, kind, hours, **fields):
+        planned = {'planned_at': trip.drop_off_time, 'free_minutes': 60} if kind.startswith('arrived') else {}
+        return TripStep.objects.create(trip=trip, driver=trip.driver, kind=kind, happened_at=self.hours(hours), **planned, **fields)
+
+    def truck(self, number, days=300, **fields):
+        dates = {f'{name}_expiry': timezone.localdate() + timedelta(days=days) for name in ('registration', 'insurance', 'inspection')}
+        return make_vehicle(self.kenya, registration_number=number, **{**dates, **fields})
+
+    def ask(self, key):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return next((answer for answer in response.data['answers'] if answer['key'] == key), None)
+
+    def names(self, key):
+        return [line['name'] for line in self.ask(key)['rows']]
+
+    def test_a_new_company_gets_an_honest_answer_to_everything(self):
+        Driver.objects.all().delete()
+        data = self.client.get(self.url).data
+        self.assertEqual([(answer['count'], answer['rows']) for answer in data['answers']], [(0, [])] * 9)
+        self.assertEqual(data['briefing'], 'No truck is on the road and nothing leaves in the next 24 hours. Nothing is late.')
+        self.assertIn('not added any trucks', self.ask('trucks')['text'])
+        self.assertIn('not enough records', self.ask('costs')['text'])
+
+    def test_only_the_office_can_ask_and_only_owners_about_money(self):
+        self.client.credentials()
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        for number in range(3):
+            self.spend(self.trip(-30, -20, status='completed', vehicle=self.truck(f'T{number}'), estimated_distance_miles=100, price=77777, price_currency='KES'), 54321)
+        self.log_in(self.office)
+        self.assertIsNone(self.ask('costs'))
+        self.assertNotRegex(str(self.client.get(self.url).data), '54,?321|77,?777|KES')
+
+    def test_another_company_never_shows(self):
+        other = make_company('Rival')
+        rival = make_driver('rival', other)
+        truck = self.truck('RIVAL 1', days=-3, company=other)
+        self.trip(-40, -20, rival, status='in_progress', vehicle=truck)
+        self.trip(-60, -50, rival, status='completed', vehicle=truck)
+        data = self.client.get(self.url).data
+        self.assertEqual({answer['key']: answer['count'] for answer in data['answers'] if answer['count']}, {'drivers': 1})
+        self.assertNotIn('RIVAL', str(data))
+
+    def test_free_trucks_are_the_ones_the_control_room_counts(self):
+        make_town(self.kenya, 'Mombasa', -4.04, 39.66)
+        moving, delivered, free, soon = (self.truck(name) for name in ('MOVING', 'DONE', 'FREE', 'SOON'))
+        self.truck('OLD', days=-1)
+        self.truck('NODATE', insurance_expiry=None)
+        self.trip(-2, 5, status='in_progress', vehicle=moving)
+        self.step(self.trip(-9, 1, status='in_progress', vehicle=delivered), 'delivered', -1)
+        self.trip(-60, -50, status='completed', vehicle=free)
+        next_trip = self.trip(50.5, 60, vehicle=soon)
+        answer = self.ask('trucks')
+        self.assertEqual(answer['count'], self.client.get('/api/office/overview/').data['counts']['ready'])
+        self.assertEqual(answer['text'], "3 of 6 trucks are free. 1 more has delivered, and is free once you close the trip. 1 truck can't go because of expired papers.")
+        lines = {line['name']: line['text'] for line in answer['rows']}
+        self.assertEqual(list(lines)[-1], 'SOON')
+        self.assertIn('ended near Mombasa. No trip planned.', lines['FREE'])
+        self.assertIn('No date saved for its insurance.', lines['NODATE'])
+        self.assertIn(f'Next is trip {next_trip.id}, in 2 days.', lines['SOON'])
+
+    def test_drivers_without_a_trip(self):
+        helper, planned, idle = make_driver('helper'), make_driver('planned'), make_driver('idle')
+        gone = make_driver('gone')
+        User.objects.filter(id=gone.user_id).update(is_active=False)
+        for driver, name in ((helper, 'Helper'), (planned, 'Planned'), (idle, 'Idle'), (gone, 'Gone')):
+            Driver.objects.filter(id=driver.id).update(firstname=name, licence_expiry=timezone.localdate() - timedelta(days=1))
+        self.trip(-2, 5, status='in_progress', co_driver=helper)
+        self.trip(5, 9, planned)
+        answer = self.ask('drivers')
+        self.assertEqual((answer['count'], answer['text']), (1, '1 of 4 drivers has no trip at all. 1 more is not driving now, but has a trip planned.'))
+        self.assertEqual([(line['name'], line['status']) for line in answer['rows']], [('Idle Test', 'expired'), ('Planned Test', 'expired')])
+
+    def test_late_trips_come_with_the_fix_the_agent_prepared(self):
+        late, unstarted = self.trip(-9, -3, status='in_progress'), self.trip(-1, 9)
+        self.step(self.trip(-9, -3, status='in_progress'), 'delivered', -4)  # not late
+        answer = self.ask('late')
+        self.assertEqual((answer['count'], answer['text']), (2, '2 trips are late now.'))
+        self.assertEqual([line['link'] for line in answer['rows']], [f'/trips/{late.id}', f'/trips/{unstarted.id}'])
+        fixes = {line['id']: line['trip'] for line in Suggestion.objects.values('id', 'trip')}
+        self.assertEqual([fixes[line['fix']] for line in answer['rows']], [late.id, unstarted.id])
+        self.assertIn('2 trips are late, or will be.', self.client.get(self.url).data['briefing'])
+
+    def test_a_truck_that_will_arrive_late_is_said_before_it_is(self):
+        self.trip(-3, 5, status='in_progress')
+        with patch('myapp.ask.expect', return_value={'late_minutes': 95}):
+            answer = self.ask('late')
+        self.assertEqual((answer['count'], answer['text']), (1, '1 trip will probably arrive late.'))
+        self.assertIn('expected about 1h 35m after the plan', answer['rows'][0]['text'])
+
+    def test_quiet_trips(self):
+        never, old, duty = (self.trip(-20, 9, status='in_progress') for _ in range(3))
+        self.step(old, 'arrived_pickup', -14)
+        self.step(duty, 'arrived_pickup', -14)
+        DutyChange.objects.create(trip=duty, driver=self.me, status='driving', started_at=self.hours(-2))
+        self.step(self.trip(-30, 9, status='in_progress'), 'delivered', -20)
+        self.trip(-11, 9, status='in_progress')
+        answer = self.ask('quiet')
+        self.assertEqual([line['link'] for line in answer['rows']], [f'/trips/{never.id}', f'/trips/{old.id}'])
+        self.assertIn('Nothing was recorded since', answer['rows'][0]['text'])
+        self.assertIn('Asha Test last recorded something 14h 0m ago', answer['rows'][1]['text'])
+
+    def test_papers_running_out(self):
+        self.truck('OLD', insurance_expiry=timezone.localdate() - timedelta(days=2), inspection_expiry=timezone.localdate() + timedelta(days=9))
+        answer = self.ask('papers')
+        self.assertEqual(answer['text'], '2 papers need to be renewed, and 1 has already expired.')
+        self.assertEqual([line['status'] for line in answer['rows']], ['expired', 'expires_soon'])
+        titles = [Suggestion.objects.get(id=line['fix']).title for line in answer['rows']]
+        self.assertEqual(titles, ['OLD: insurance has expired', 'OLD: inspection expires soon'])
+
+    def test_deliveries_without_proof(self):
+        missing, unsigned, signed = (self.trip(-30, -20 - number, status='completed') for number in range(3))
+        self.trip(-1000, -900, status='completed')  # too long ago
+        self.step(unsigned, 'delivered', -21)
+        self.step(signed, 'delivered', -22, signature=[[[1, 1], [2, 2]]])
+        answer = self.ask('proof')
+        self.assertEqual((answer['count'], answer['text']), (2, 'Of 3 trips completed in the last 30 days: 1 without a recorded delivery and 1 without a signature.'))
+        self.assertEqual([line['link'] for line in answer['rows']], [f'/trips/{missing.id}', f'/trips/{unsigned.id}'])
+
+    def test_deliveries_that_need_someone(self):
+        self.trip(-2, 9, status='in_progress')
+        done = self.trip(-9, 1, status='in_progress')
+        self.step(done, 'delivered', -1)
+        answer = self.ask('attention')
+        self.assertEqual((answer['count'], answer['text']), (1, '1 of 2 deliveries on the road needs you.'))
+        self.assertEqual((answer['rows'][0]['link'], answer['rows'][0]['text']), (f'/trips/{done.id}', 'Delivered, ready to close.'))
+
+    def test_the_biggest_problems_start_with_the_urgent_ones(self):
+        self.truck('OLD', days=-1)
+        self.trip(-9, -3, status='in_progress')
+        answer = self.ask('problems')
+        self.assertEqual((answer['count'], answer['text']), (4, '4 things are waiting for you to decide, and 1 is urgent.'))
+        self.assertEqual([line['status'] for line in answer['rows']], ['expired'] + ['expires_soon'] * 3)
+
+    # --- Costs ---
+
+    def spend(self, trip, amount, currency='KES', kind='toll'):
+        return Expense.objects.create(trip=trip, added_by=self.me.user, kind=kind, amount=amount, currency=currency)
+
+    def fleet(self, *amounts, trips=3, **fields):
+        """A truck for each amount, which is what each of its trips of 100 km cost."""
+        for number, amount in enumerate(amounts):
+            truck = self.truck(f'T{number}', **fields)
+            for _ in range(trips):
+                self.spend(self.trip(-30, -20, status='completed', vehicle=truck, estimated_distance_miles=62.1371), amount)
+
+    def test_a_truck_that_costs_too_much(self):
+        self.fleet(1000, 1500, 1100)
+        answer = self.ask('costs')
+        self.assertEqual((answer['count'], answer['text']), (1, '1 truck costs clearly more than your similar trucks.'))
+        self.assertEqual([line['name'] for line in answer['rows']], ['T1', 'T2', 'T0'])
+        self.assertEqual(answer['rows'][0]['text'], 'KES 15.00 per km over 3 trips. Similar trucks cost about KES 10.50. The biggest difference is toll, KES 4.50 more.')
+
+    def test_too_few_trucks_or_trips_are_never_called_costly(self):
+        self.fleet(1000, 9000)
+        answer = self.ask('costs')
+        self.assertEqual((answer['count'], len(answer['rows'])), (0, 2))
+        self.assertIn('Comparing needs 3 trucks', answer['text'])
+        Trips.objects.all().delete()
+        Vehicle.objects.all().delete()
+        self.fleet(1000, 1000, 9000, trips=2)
+        self.assertIn('not enough records', self.ask('costs')['text'])
+
+    def test_vans_are_not_compared_with_tractors_and_currencies_never_mix(self):
+        self.fleet(1000, 1000, 1000)
+        van = self.truck('VAN', vehicle_type='van')
+        for _ in range(3):
+            self.spend(self.trip(-30, -20, status='completed', vehicle=van, estimated_distance_miles=62.1371), 5000)
+        mixed = self.trip(-30, -20, status='completed', vehicle=van, estimated_distance_miles=62.1371)
+        self.spend(mixed, 1), self.spend(mixed, 1, 'USD')
+        self.trip(-30, -20, status='completed', vehicle=van, estimated_distance_miles=62.1371)  # no costs
+        answer = self.ask('costs')
+        self.assertEqual((answer['count'], answer['text']), (0, 'No truck costs clearly more than your similar trucks.'))
+        self.assertIn('2 trips are not counted', answer['note'])
+
+    def test_long_answers_are_cut_but_counted_in_full(self):
+        for number in range(12):
+            self.truck(f'T{number:02}')
+        answer = self.ask('trucks')
+        self.assertEqual((answer['count'], len(answer['rows']), answer['more']), (12, 10, 2))
+
+
 class DemoTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()
@@ -5377,6 +5578,14 @@ class DemoTests(LoggedInTestCase):
         self.start()
         line, = [one for one in self.client.get('/api/agent/').data['suggestions'] if one['action'] == 'reply']
         self.assertIn('so it waited', line['message'])
+
+    def test_the_demo_has_an_answer_to_every_question(self):
+        self.start()
+        data = self.client.get('/api/agent/today/').data
+        self.assertEqual([answer['key'] for answer in data['answers'] if not answer['rows']], ['drivers', 'quiet', 'proof'])
+        self.assertEqual({answer['key']: answer['count'] for answer in data['answers']}['costs'], 1)
+        costly = next(answer['rows'][0]['text'] for answer in data['answers'] if answer['key'] == 'costs')
+        self.assertIn('The biggest difference is repair', costly)
 
     def test_every_country_and_role_opens_a_full_company(self):
         for country in ('KE', 'US', 'NL'):
