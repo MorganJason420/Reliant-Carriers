@@ -38,10 +38,10 @@ from .emergency import NUMBERS
 from .eta import expect
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
-    RestChoice, SosAlert, StopRating, TripOffer,
+    RestChoice, SosAlert, StatementLink, StopRating, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, Membership,
     Notification, RegularTrip, Suggestion, TripPaper,
-    CargoCheck, Document, Repair, ServicePlan, Trips, TripStep, TruckProblem, Vehicle,
+    CargoCheck, Document, Repair, ServicePlan, Trips, TripStep, TruckProblem, Vehicle, Warehouse, WarehousePhoto,
 )
 from . import traffic
 from .pumps import Looker, mark_checked
@@ -2845,6 +2845,7 @@ class CompanySeparationTests(LoggedInTestCase):
             ('get', f'/api/trips/{trip}/expenses/'), ('post', f'/api/trips/{trip}/expenses/'),
             ('delete', f'/api/trips/{trip}/expenses/{their_expense.id}/'),
             ('get', f'/api/trips/{trip}/money/'), ('patch', f'/api/trips/{trip}/money/'), ('post', f'/api/trips/{trip}/invoice/'),
+            ('get', f'/api/statements/{their_client.id}/2026-01/'), ('post', f'/api/statements/{their_client.id}/2026-01/'),
             ('get', f'/api/invoices/{their_invoice.id}/'), ('patch', f'/api/invoices/{their_invoice.id}/'),
             ('post', f'/api/trips/{trip}/duty/'), ('post', f'/api/trips/{trip}/fuel/'),
             ('get', f'/api/office/trips/{trip}/'), ('patch', f'/api/office/trips/{trip}/'),
@@ -5345,6 +5346,347 @@ class BillTests(LoggedInTestCase):
         cache.clear()
         with patch('myapp.bills.ANSWERS_PER_INVOICE', 1):
             self.assertEqual(self.question().status_code, 400)
+
+
+class StatementTests(LoggedInTestCase):
+    """The monthly statement: the sums, the proof, the private link, and the message the agent prepares."""
+
+    def setUp(self):
+        cache.clear()
+        self.kenya, self.today = make_country(), timezone.localdate()
+        self.me, self.boss = make_driver('me'), make_member('boss')
+        self.company = self.me.company
+        self.customer = Client.objects.create(company=self.company, company_name='Tea', contact_person='Mary', email='mary@example.com', phone='+254700')
+        self.this = self.today.replace(day=1)
+        self.last = (self.this - timedelta(days=1)).replace(day=1)
+        self.before = (self.last - timedelta(days=1)).replace(day=1)
+        self.url = f'/api/statements/{self.customer.id}/{self.last:%Y-%m}/'
+        self.log_in(self.boss)
+
+    def bill(self, issued, price=1000, due=None, paid=None, cancelled=None, **details):
+        client = details.pop('client', self.customer)
+        trip = make_trip(self.me, client=client, status='completed', price=0)
+        return Invoice.objects.create(**{
+            'company': client.company, 'trip': trip, 'client': client, 'number': Invoice.objects.count() + 1, 'issued_on': issued,
+            'due_on': due or issued + timedelta(days=30), 'paid_on': paid, 'client_name': client.company_name, 'description': 'x', 'price': price, 'currency': 'KES',
+            'cancelled_at': cancelled and datetime.combine(cancelled, clock_time(12), dt_timezone.utc), **details})
+
+    def on(self, start, day):
+        return start.replace(day=day)
+
+    def sums(self, month=None):
+        response = self.client.get(self.url if month is None else f'/api/statements/{self.customer.id}/{month:%Y-%m}/')
+        self.assertEqual(response.status_code, 200)
+        return response.data['currencies']
+
+    def fill(self):
+        """INV-0001 old and paid last month, 0002 new and open, 0003 new and paid this month, 0004 new and cancelled, 0005 of this month."""
+        self.bill(self.on(self.before, 10), 500, paid=self.on(self.last, 5))
+        self.bill(self.on(self.last, 6), 1000, due=self.on(self.last, 20), tax_percent=10)
+        self.bill(self.on(self.last, 7), 200, paid=self.this)
+        self.bill(self.on(self.last, 8), 50, cancelled=self.on(self.last, 9))
+        self.bill(self.this, 7)
+
+    def test_the_sums_agree(self):
+        self.fill()
+        one, = self.sums()
+        self.assertEqual(
+            [one[name] for name in ('opening', 'invoiced', 'paid', 'cancelled', 'closing', 'overdue', 'owed_today')], [500, 1350, 500, 50, 1300, 1100, 1100])
+        self.assertEqual(
+            [(line['kind'], line['invoice'], line['amount'], line['balance']) for line in one['lines']],
+            [('payment', 'INV-0001', -500, 0), ('invoice', 'INV-0002', 1100, 1100), ('invoice', 'INV-0003', 200, 1300), ('invoice', 'INV-0004', 50, 1350), ('cancelled', 'INV-0004', -50, 1300)])
+        self.assertEqual([(line['invoice'], line['days_late'] > 0, line['paid_since']) for line in one['open']], [('INV-0002', True, None), ('INV-0003', False, self.this)])
+
+    def test_each_month_starts_where_the_last_one_ended(self):
+        self.fill()
+        closing = 0
+        for month in (self.before, self.last, self.this):
+            one, = self.sums(month)
+            self.assertEqual(one['opening'], closing)
+            self.assertEqual(one['opening'] + one['invoiced'] - one['paid'] - one['cancelled'], one['closing'])
+            self.assertEqual(sum(line['amount'] for line in one['open']), one['closing'])
+            closing = one['closing']
+        self.assertEqual(closing, sum(invoice.total for invoice in Invoice.objects.filter(paid_on=None, cancelled_at=None)))
+
+    def test_a_later_cancellation_does_not_change_an_old_month(self):
+        invoice = self.bill(self.on(self.last, 3))
+        before = self.sums()[0]['closing']
+        Invoice.objects.filter(id=invoice.id).update(cancelled_at=timezone.now())
+        one, = self.sums()
+        self.assertEqual((one['closing'], one['owed_today'], one['open'][0]['cancelled_since']), (before, 0, self.today))
+
+    def test_currencies_are_never_added_together(self):
+        self.bill(self.on(self.last, 3), 10), self.bill(self.on(self.last, 3), 20, currency='USD')
+        self.assertEqual([(one['currency'], one['closing']) for one in self.sums()], [('KES', 10), ('USD', 20)])
+
+    def test_other_clients_and_empty_months(self):
+        other = Client.objects.create(company=self.company, company_name='Coffee')
+        self.bill(self.on(self.last, 3), client=other)
+        self.assertEqual(self.sums(), [])
+        data = self.client.get(f'/api/statements/?month={self.last:%Y-%m}').data
+        self.assertEqual([line['client'] for line in data['clients']], ['Coffee'])
+        self.assertEqual((data['months'], data['is_so_far']), ([f'{self.this:%Y-%m}', f'{self.last:%Y-%m}'], False))
+        self.assertTrue(self.client.get('/api/statements/').data['is_so_far'])
+        Invoice.objects.update(client=None)
+        self.assertEqual(self.client.get(f'/api/statements/?month={self.last:%Y-%m}').data['without_client'], 1)
+
+    def test_months_that_are_not_months(self):
+        ahead = (self.this + timedelta(days=32)).strftime('%Y-%m')
+        for month in ('2026-13', '2026-1', 'x', '1999-01', '٢٠٢٦-01', ahead):
+            with self.subTest(month):
+                self.assertEqual(self.client.get(f'/api/statements/{self.customer.id}/{month}/').status_code, 404)
+                self.assertEqual(self.client.get('/api/statements/', {'month': month}).status_code, 404)
+
+    def test_the_proof_beside_each_invoice(self):
+        invoice = self.bill(self.on(self.last, 3), waiting_minutes=60, waiting_rate=100, waiting_fee=100)
+        found = self.client.get(self.url).data['proofs'][0]
+        self.assertEqual((found['delivered_at'], found['waited_minutes'], found['is_signed']), (None, None, False))
+        now = timezone.now()
+        for kind, hours in zip(TripStep.Kind.values, (20, 16, 15, 10, 9)):
+            arrives = 'arrived' in kind
+            TripStep.objects.create(
+                trip=invoice.trip, driver=self.me, kind=kind, happened_at=now - timedelta(hours=hours), planned_at=now - timedelta(hours=hours) if arrives else None,
+                free_minutes=120 if arrives else None, receiver_name='Peter' if kind == 'delivered' else '', signature=[[[1, 2], [3, 4]]] if kind == 'delivered' else [])
+        found = self.client.get(self.url).data['proofs'][0]
+        self.assertEqual((found['receiver_name'], found['is_signed'], found['waited_minutes'], found['charged_minutes']), ('Peter', True, 360, 60))
+
+    def test_the_owner_sees_delivered_trips_without_an_invoice(self):
+        when = datetime.combine(self.on(self.last, 4), clock_time(12), dt_timezone.utc)
+        make_trip(self.me, client=self.customer, status='completed', pickup_time=when - timedelta(hours=5), drop_off_time=when)
+        make_trip(self.me, client=self.customer, status='planned', pickup_time=when - timedelta(hours=5), drop_off_time=when)
+        self.assertEqual(len(self.client.get(self.url).data['not_billed']), 1)
+
+    def test_the_client_opens_it_without_an_account(self):
+        Driver.objects.update(firstname='Wafula', lastname='Otieno')
+        invoice = self.bill(self.on(self.last, 3))
+        Expense.objects.create(trip=invoice.trip, kind='toll', amount=77777, currency='KES')
+        link = self.client.post(self.url).data['link']
+        self.assertEqual(self.client.post(self.url).data['link']['code'], link['code'])
+        self.assertIsNone(link['opened_at'])
+
+        def as_client(code=link['code']):
+            return APIClient().post('/api/statement/', {'code': code}, format='json')
+        found = as_client()
+        self.assertEqual((found.status_code, found.data['client'], found.data['currencies'][0]['closing']), (200, 'Tea', 1000))
+        self.assertNotRegex(str(found.data), r'77777|Wafula|Otieno|254700|mary@|not_billed|-1\.29')
+        self.assertIsNotNone(self.client.get(self.url).data['link']['opened_at'])
+        for code in ('', 'x', None, 5, ['a'], InvoiceLink.objects.create(invoice=invoice).code):
+            with self.subTest(code):
+                self.assertEqual(as_client(code).status_code, 404)
+        self.assertEqual(as_client().data['proofs'][0]['code'], InvoiceLink.objects.get().code)
+        Invoice.objects.update(paid_on=self.today - timedelta(days=31))
+        proofs = as_client().data['proofs']
+        self.assertTrue(all(proof['code'] is None for proof in proofs))
+        self.assertIsNone(self.client.delete(self.url).data['link'])
+        self.assertEqual(as_client().status_code, 404)
+
+    def test_a_link_ends_after_three_months_and_can_be_made_again(self):
+        self.bill(self.on(self.last, 3))
+        code = self.client.post(self.url).data['link']['code']
+        StatementLink.objects.update(created_at=timezone.now() - timedelta(days=90))
+        self.assertEqual(APIClient().post('/api/statement/', {'code': code}).status_code, 404)
+        self.assertIsNone(self.client.get(self.url).data['link'])
+        self.assertNotEqual(self.client.post(self.url).data['link']['code'], code)
+
+    def test_only_owners_of_the_company_see_statements(self):
+        self.bill(self.on(self.last, 3))
+        rival = make_member('rival', company=Company.objects.create(name='Rival'))
+        for user, status in ((make_member('office', 'dispatcher'), 403), (self.me.user, 403), (rival, 404)):
+            self.log_in(user)
+            for method in ('get', 'post', 'delete'):
+                with self.subTest(user=user, method=method):
+                    self.assertEqual(getattr(self.client, method)(self.url).status_code, status)
+            every = self.client.get('/api/statements/')
+            self.assertEqual(every.status_code, 200 if user == rival else 403)
+            self.assertNotIn('Tea', str(every.data))
+        self.assertFalse(StatementLink.objects.exists())
+
+    def agent(self, day):
+        """The agent's statement suggestions, on a day of this month."""
+        noon = datetime.combine(self.on(self.this, day), clock_time(12), dt_timezone.utc)
+        self.enterContext(patch('django.utils.timezone.now', lambda: noon))
+        return [one for one in self.client.get('/api/agent/').data['suggestions'] if 'statement for' in one['title']]
+
+    def test_the_agent_prepares_the_message_and_approving_makes_the_link(self):
+        self.fill()
+        line, = self.agent(3)
+        for words in ('New invoices: KES 1,350.00', 'Payments: KES 500.00', 'Owed at the end of the month: KES 1,300.00', 'Still owed today: KES 1,100.00', 'the private link goes here'):
+            self.assertIn(words, line['message'])
+        self.assertFalse(StatementLink.objects.exists())
+        done = self.client.post(f"/api/agent/{line['id']}/", {'decision': 'approve', 'version': line['version'], 'message': line['message']}, format='json')
+        self.assertEqual(done.status_code, 200)
+        self.assertIn(f'/statement#{StatementLink.objects.get().code}', done.data['message'])
+        self.assertNotIn('goes here', done.data['message'])
+        self.assertEqual(self.agent(4), [])
+
+    def test_the_agent_is_quiet_later_in_the_month_and_when_nothing_happened(self):
+        self.assertEqual(self.agent(1), [])
+        self.bill(self.on(self.last, 3))
+        self.assertEqual((len(self.agent(15)), len(self.agent(16))), (1, 0))
+
+    def test_the_agent_does_not_ask_again_for_a_statement_already_shared_or_tell_dispatchers(self):
+        self.bill(self.on(self.last, 3))
+        self.log_in(make_member('office', 'dispatcher'))
+        self.assertEqual(self.agent(3), [])
+        self.log_in(self.boss)
+        self.client.post(self.url)
+        self.assertEqual(self.agent(3), [])
+
+    def test_the_list_stays_quick_with_many_invoices(self):
+        for day in range(1, 4):
+            self.bill(self.on(self.last, day))
+        with CaptureQueriesContext(connection) as few:
+            self.client.get(self.url)
+        for day in range(4, 12):
+            self.bill(self.on(self.last, day))
+        with CaptureQueriesContext(connection) as many:
+            self.client.get(self.url)
+        self.assertLessEqual(len(many), len(few) + 1)
+
+
+class WarehouseTests(LoggedInTestCase):
+    """A company's own places with their gates, and the world's warehouses from OpenStreetMap."""
+
+    def setUp(self):
+        cache.clear()
+        self.kenya = make_country()
+        self.me, self.boss = make_driver('me'), make_member('boss')
+        self.company = self.me.company
+        self.log_in(self.boss)
+        self.photo = 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff' + b'x' * 50 + b'\xff\xd9').decode()
+
+    def add(self, **details):
+        return self.client.post('/api/warehouses/', {'name': 'Tea Depot', 'lat': -1.3, 'lng': 36.9, **details}, format='json')
+
+    def place(self, **details):
+        response = self.add(**details)
+        self.assertEqual(response.status_code, 201, response.data)
+        return Warehouse.objects.get(id=response.data['id'])
+
+    def trip_details(self, **details):
+        start = timezone.now() + timedelta(days=2)
+        return {'pickup_time': start, 'drop_off_time': start + timedelta(hours=9), 'driver': self.me.id, **details}
+
+    def test_adding_changing_and_the_list(self):
+        found = self.add(phone='+254 700', hours='7 to 18', directions='Second gate', has_parking=True).data
+        self.assertEqual((found['lat'], found['lng'], found['has_parking'], found['has_toilet'], found['trips']), (-1.3, 36.9, True, None, 0))
+        self.assertEqual(self.add(name='tea depot').status_code, 400)
+        for bad in ({'lat': 91}, {'lat': 'nan'}, {'lng': None}, {'name': ''}, {'kind': 'castle'}):
+            with self.subTest(bad):
+                self.assertEqual(self.add(**{'name': 'Other', **bad}).status_code, 400)
+        url = f"/api/warehouses/{found['id']}/"
+        self.assertEqual(self.client.patch(url, {'hours': 'Always', 'name': 'Tea Depot'}, format='json').data['hours'], 'Always')
+        self.assertEqual(self.client.patch(url, {'lat': 5}, format='json').status_code, 400)
+        self.assertEqual([one['name'] for one in self.client.get('/api/warehouses/').data['places']], ['Tea Depot'])
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_a_trip_goes_to_the_gate(self):
+        depot, store = self.place(), self.place(name='Store', lat=-4.05, lng=39.6)
+        made = self.client.post('/api/office/trips/', self.trip_details(pickup_site=depot.id, drop_off_site=store.id), format='json')
+        self.assertEqual(made.status_code, 201, made.data)
+        trip = Trips.objects.get(id=made.data['id'])
+        self.assertEqual((trip.pickup_location.coords, trip.current_location.coords, trip.drop_off_location.coords), ((36.9, -1.3), (36.9, -1.3), (39.6, -4.05)))
+        self.assertEqual(self.client.get(f'/api/trips/{trip.id}/').data['pickup_site']['name'], 'Tea Depot')
+        self.assertEqual(self.client.delete(f'/api/warehouses/{depot.id}/').status_code, 400)
+        # The gate moves before the trip starts, and stays once it has
+        self.client.patch(f'/api/warehouses/{depot.id}/', {'lat': -1.31, 'lng': 36.91}, format='json')
+        trip.refresh_from_db()
+        self.assertEqual(trip.pickup_location.coords, (36.91, -1.31))
+        Trips.objects.update(status='in_progress')
+        self.client.patch(f'/api/warehouses/{depot.id}/', {'lat': -1.4, 'lng': 36.91}, format='json')
+        trip.refresh_from_db()
+        self.assertEqual(trip.pickup_location.coords, (36.91, -1.31))
+
+    def test_choosing_a_town_again_forgets_the_exact_place(self):
+        town, depot = make_town(self.kenya, 'Embu', -0.53, 37.45), self.place()
+        trip = self.client.post('/api/office/trips/', self.trip_details(pickup_site=depot.id, drop_off_town=town.id), format='json').data
+        url = f"/api/office/trips/{trip['id']}/"
+        self.assertEqual(self.client.patch(url, {'cargo': []}, format='json').data['pickup_site'], depot.id)
+        changed = self.client.patch(url, {'pickup_town': town.id}, format='json').data
+        self.assertEqual((changed['pickup_site'], changed['pickup_location']['lat']), (None, -0.53))
+        missing = self.client.post('/api/office/trips/', self.trip_details(pickup_site=depot.id), format='json')
+        self.assertEqual(list(missing.data), ['drop_off_town'])
+
+    def test_the_road_and_the_matcher_use_the_gate(self):
+        depot, store = self.place(), self.place(name='Store', lat=-4.05, lng=39.6)
+        road = self.client.get('/api/office/road/', {'start_site': depot.id, 'end_site': store.id})
+        self.assertEqual(road.status_code, 200, road.data)
+        self.assertEqual(list(self.client.get('/api/office/road/', {'start_site': depot.id}).data), ['end'])
+        load = {'pickup_site': depot.id, 'drop_off_site': store.id, 'start': (timezone.now() + timedelta(days=1)).isoformat()}
+        self.assertEqual(self.client.get('/api/office/match/', load).status_code, 200)
+        self.log_in(make_member('rival', company=Company.objects.create(name='Rival')))
+        self.assertEqual(self.client.get('/api/office/match/', load).status_code, 400)
+        self.assertEqual(self.client.get('/api/office/road/', {'start_site': depot.id, 'end_site': store.id}).status_code, 400)
+
+    def test_a_place_not_used_any_more_cannot_be_chosen(self):
+        depot = self.place(is_closed=True)
+        response = self.client.post('/api/office/trips/', self.trip_details(pickup_site=depot.id, drop_off_site=depot.id), format='json')
+        self.assertEqual(list(response.data), ['pickup_site'])
+
+    def test_how_far_from_the_gate_the_driver_was(self):
+        depot = self.place()
+        trip = make_trip(self.me, pickup_site=depot, pickup_location=depot.location)
+        self.log_in(self.me.user)
+        steps = self.client.post(f'/api/trips/{trip.id}/steps/', {'kind': 'arrived_pickup', 'lat': -1.301, 'lng': 36.9}).data['steps']
+        self.assertEqual((steps[0]['gate']['name'], 105 < steps[0]['gate']['metres'] < 116), ('Tea Depot', True))
+        self.assertIsNone(self.client.post(f'/api/trips/{trip.id}/steps/', {'kind': 'loaded'}).data['steps'][1]['gate'])
+
+    def test_photos_are_private(self):
+        depot = self.place()
+        for _ in range(4):
+            photos = self.client.post(f'/api/warehouses/{depot.id}/photos/', {'photo': self.photo}, format='json').data['photos']
+        self.assertEqual(self.client.post(f'/api/warehouses/{depot.id}/photos/', {'photo': self.photo}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(f'/api/warehouses/{depot.id}/photos/', {'photo': 'data:text/html;base64,xx'}, format='json').status_code, 400)
+        url = f'/api/warehouses/photos/{photos[0]}/'
+        self.assertEqual(self.client.get(url)['Content-Type'], 'image/jpeg')
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        make_trip(self.me, pickup_site=depot)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.log_in(make_member('rival', company=Company.objects.create(name='Rival')))
+        self.assertEqual((self.client.get(url).status_code, self.client.delete(url).status_code), (404, 404))
+        self.log_in(self.boss)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_places_never_cross_companies(self):
+        depot = self.place()
+        rival = Company.objects.create(name='Rival')
+        for user, status in ((self.me.user, 403), (make_member('rival', company=rival), 404)):
+            self.log_in(user)
+            for method in ('get', 'patch', 'delete'):
+                with self.subTest(user=user, method=method):
+                    self.assertEqual(getattr(self.client, method)(f'/api/warehouses/{depot.id}/', {'name': 'Mine'}, format='json').status_code, status)
+            self.assertEqual(self.client.post(f'/api/warehouses/{depot.id}/photos/', {'photo': self.photo}, format='json').status_code, status)
+            self.assertNotIn('Tea Depot', str(self.client.get('/api/warehouses/').data))
+        theirs = self.client.post('/api/office/trips/', {**self.trip_details(pickup_site=depot.id)}, format='json')
+        self.assertIn('pickup_site', theirs.data)
+        with self.assertRaises(ValidationError):
+            Trips(company=rival, pickup_site=depot).clean()
+
+    def test_clients_following_a_trip_do_not_see_the_place(self):
+        depot = self.place(phone='+254 711', directions='Secret gate')
+        trip = make_trip(self.me, pickup_site=depot, status='in_progress')
+        link = ClientLink.objects.create(company=trip.company, trip=trip)
+        found = APIClient().post('/api/follow/', {'code': link.code}).data
+        self.assertNotRegex(str(found), 'Tea Depot|711|Secret')
+
+    def test_the_worlds_warehouses(self):
+        view = {'west': 39.4, 'east': 39.8, 'south': -4.2, 'north': -3.9}  # Mombasa
+        found = self.client.get('/api/warehouses/world/', view).data
+        self.assertTrue(found)
+        self.assertTrue(all(39.4 <= one['lng'] <= 39.8 and one['kind'] in ('warehouse', 'logistics', 'port') for one in found))
+        self.assertEqual(self.client.get('/api/warehouses/world/', {**view, 'west': 0}).status_code, 400)
+        self.log_in(self.me.user)
+        self.assertEqual(self.client.get('/api/warehouses/world/', view).status_code, 200)
+        self.assertEqual(self.client.get('/api/warehouses/find/?q=dhl').status_code, 403)
+
+    def test_searching_the_world_by_name(self):
+        found = self.client.get('/api/warehouses/find/', {'q': 'container depot', 'lat': -1.3, 'lng': 36.9}).data
+        self.assertTrue(all('container' in one['name'].lower() and 'depot' in one['name'].lower() for one in found))
+        self.assertLess(abs(found[0]['lat'] + 1.3), 0.5)  # the one in Nairobi comes first
+        self.assertEqual(self.client.get('/api/warehouses/find/?q=x').status_code, 400)
+        self.assertEqual(self.client.get('/api/warehouses/find/?q=qqzzxxqq').data, [])
 
 
 class AskTests(LoggedInTestCase):

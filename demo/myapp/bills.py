@@ -104,16 +104,18 @@ def api_invoice_reply(request, invoice_id):
 
 # --- For the client ---
 
+def has_ended(invoice):
+    """Some time after it was paid or cancelled, its link stops working."""
+    done = timezone.localdate(invoice.cancelled_at) if invoice.cancelled_at else invoice.paid_on
+    return bool(done) and done < timezone.localdate() - WORKS_AFTER
+
+
 def find_bill(request):
     code = request.data.get('code')
     if not isinstance(code, str) or not code:
         return None
     link = InvoiceLink.objects.filter(code=code, ended_at=None).select_related('invoice__company', 'invoice__trip').first()
-    if not link:
-        return None
-    invoice, today = link.invoice, timezone.localdate()
-    done = timezone.localdate(invoice.cancelled_at) if invoice.cancelled_at else invoice.paid_on
-    return None if done and done < today - WORKS_AFTER else link
+    return link if link and not has_ended(link.invoice) else None
 
 
 def show_bill(invoice):

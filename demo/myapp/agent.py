@@ -6,6 +6,7 @@ agent. Each suggestion is saved in the Suggestion table, with who decided what a
 
 What happens on Approve depends on the action:
   message     the words are saved, and the person sends them from their own WhatsApp or email. The app sends nothing.
+              For a monthly statement, its private link is made too, and put in the words.
   reply       the answer shows on the client's private page of that invoice (see bills.py)
   close_trip  the trip is marked as completed
   swap_truck  the trip gets another truck
@@ -61,6 +62,7 @@ from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
 from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, repeated, skip, to_prepare
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
+from .statements import invoices_of, is_worth_sending, link_for, month_before, month_name, sums, working_links
 from .steps import minutes, stage, stops
 from .surcharge import fuel_surcharge, is_added
 from .truck_care import due_words, free_day, look_after, off_road, open_problems
@@ -75,6 +77,8 @@ FUEL_BACK, RECEIPT_WEEK, RECEIPT_WAITS = timedelta(days=14), timedelta(days=7), 
 LONG_EMPTY = 100_000  # metres. Shorter ones are only on the return loads page.
 DEARER = 0.05  # fuel, since a job was priced
 FORGOTTEN = timedelta(days=2)  # this late, the trip was probably never updated, so don't write to the client
+STATEMENT_DAYS = 15  # of a new month, to send the statements of the last one
+LINK_GOES_HERE = '[the private link goes here when you approve]'
 Action, Status = Suggestion.Action, Suggestion.Status
 
 
@@ -731,6 +735,41 @@ def late_payments(company):
         yield Problem(f'overdue:{invoice.id}', write, invoice.trip, owner_only=True)
 
 
+def statements(company):
+    """In the first days of a month, a message for each client with their statement of the last one."""
+    today = timezone.localdate()
+    if today.day > STATEMENT_DAYS:
+        return
+    start, groups = month_before(today.replace(day=1)), {}
+    has_link = set(working_links().filter(client__company=company, month=start).values_list('client', flat=True))
+    for invoice in invoices_of(company, start).exclude(client__in=has_link).select_related('client'):
+        groups.setdefault(invoice.client, []).append(invoice)
+    for client, invoices in sorted(groups.items(), key=lambda group: (group[0].company_name.lower(), group[0].id)):
+        found = sums(invoices, start)
+        if not is_worth_sending(found):
+            continue
+
+        def write(client=client, found=found):
+            def add_up(name):
+                return ' and '.join(cash(one[name], one['currency']) for one in found if one[name])
+            month, added, paid = f'{start:%B %Y}', add_up('invoiced'), add_up('paid')
+            owed, now, late = add_up('closing'), add_up('owed_today'), add_up('overdue')
+            facts = [f'New invoices: {added}.' if added else '', f'Payments: {paid}. Thank you.' if paid else '']
+            facts.append(f'Owed at the end of the month: {owed}.' if owed else 'Nothing was owed at the end of the month.')
+            if owed and now != owed:
+                facts.append(f'Still owed today: {now}.' if now else 'It has all been settled since then.')
+            contact = to_client(client)
+            text = letter(company, contact['name'], (
+                f'Here is your statement for {month}.\n' + '\n'.join(filter(None, facts))
+                + f'\n\nYou can see every invoice, with the proof of delivery, here:\n{LINK_GOES_HERE}\n\nIf something does not match your records, please tell us.'))
+            return suggest(
+                f'Send {client.company_name} their statement for {month}',
+                f"{f'They owed {owed} at the end of the month' if owed else 'They owed nothing at the end of the month'}{f', of which {late} was overdue' if late else ''}. "
+                'Approving makes a private link to the statement. You then send the message yourself.',
+                Action.MESSAGE, f'/statements/{client.id}/{month_name(start)}', text, contact=contact, statement={'client': client.id, 'month': month_name(start)})
+        yield Problem(f'statement:{client.id}:{month_name(start)}', write, owner_only=True)
+
+
 def asking_while_owing(company):
     """A client who asks for another truck while older invoices are not paid. Nothing is refused: the owner decides."""
     records = pay_records(company)
@@ -951,6 +990,7 @@ def find(company, is_owner):
         yield from questions(company)
         yield from asking_while_owing(company)
         yield from late_payments(company)
+        yield from statements(company)
         yield from finished_trips(company, now)
         yield from dearer_fuel(company, now)
         yield from old_prices(company, now)
@@ -1073,6 +1113,11 @@ def carry_out(suggestion, details, user):
         if not save_reply(int(suggestion.key.split(':')[1]), suggestion.message, user):
             return None, 'This question was already answered.'
         return "Your answer is on the client's private page of this invoice.", None
+    if suggestion.action == Action.MESSAGE and 'statement' in offer:
+        client = suggestion.company.clients.get(id=offer['statement']['client'])
+        link = link_for(client, parse_date(f"{offer['statement']['month']}-01"), user)
+        suggestion.message = suggestion.message.replace(LINK_GOES_HERE, f'{settings.FRONTEND_URL}/statement#{link.code}')
+        return 'The private link was made and the message was approved, to be sent by a person.', None
     if suggestion.action == Action.MESSAGE:
         return 'The message was approved, to be sent by a person.', None
     if suggestion.key.startswith('fuel_check:'):

@@ -120,16 +120,27 @@ class TripDetailsSerializer(TripSerializer):
     client = ClientSerializer()
     cargo = CargoSerializer(many=True)
     distance = serializers.SerializerMethodField()
+    # The exact places, with what a driver should know (see warehouses.py)
+    pickup_site = serializers.SerializerMethodField()
+    drop_off_site = serializers.SerializerMethodField()
 
     class Meta(TripSerializer.Meta):
         fields = TripSerializer.Meta.fields + [
             'current_location', 'distance', 'estimated_duration_hours',
-            'fuel_stops_required', 'driver', 'co_driver', 'client', 'cargo',
+            'fuel_stops_required', 'driver', 'co_driver', 'client', 'cargo', 'pickup_site', 'drop_off_site',
         ]
         read_only_fields = fields
 
     def get_distance(self, trip):
         return show_trip_distance(trip)
+
+    def get_pickup_site(self, trip):
+        from .warehouses import show_place  # warehouses.py needs this file first
+        return trip.pickup_site and show_place(trip.pickup_site)
+
+    def get_drop_off_site(self, trip):
+        from .warehouses import show_place
+        return trip.drop_off_site and show_place(trip.drop_off_site)
 
 class WithLocationSerializer(serializers.Serializer):
     """Turns an optional lat and lng from the driver's phone into a point for the database."""

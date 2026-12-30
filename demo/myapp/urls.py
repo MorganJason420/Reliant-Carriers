@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import ask, bills, borders, cargo, compare, contact, dashboard, documents, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
+from . import ask, bills, borders, cargo, compare, contact, dashboard, documents, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, statements, steps, team, trials, views, warehouses
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -66,6 +66,14 @@ urlpatterns = [
     path('api/agent/<int:suggestion_id>/', agent.api_agent_decision, name='api_agent_decision'),
     path('api/money/', money.api_money, name='api_money'),
     path('api/invoices/', money.api_invoices, name='api_invoices'),
+    path('api/warehouses/', warehouses.api_warehouses, name='api_warehouses'),
+    path('api/warehouses/world/', warehouses.api_world_warehouses, name='api_world_warehouses'),
+    path('api/warehouses/find/', warehouses.api_find_warehouses, name='api_find_warehouses'),
+    path('api/warehouses/photos/<int:photo_id>/', warehouses.api_warehouse_photo, name='api_warehouse_photo'),
+    path('api/warehouses/<int:place_id>/', warehouses.api_warehouse, name='api_warehouse'),
+    path('api/warehouses/<int:place_id>/photos/', warehouses.api_add_warehouse_photo, name='api_add_warehouse_photo'),
+    path('api/statements/', statements.api_statements, name='api_statements'),
+    path('api/statements/<int:client_id>/<str:month>/', statements.api_statement, name='api_statement'),
     path('api/invoices/<int:invoice_id>/', money.api_invoice, name='api_invoice'),
     path('api/invoices/<int:invoice_id>/link/', bills.api_invoice_link, name='api_invoice_link'),
     path('api/invoices/<int:invoice_id>/reply/', bills.api_invoice_reply, name='api_invoice_reply'),
@@ -120,6 +128,7 @@ urlpatterns = [
     path('api/office/requests/<int:request_id>/accept/', portal.api_accept_request, name='api_accept_request'),
     path('api/office/requests/<int:request_id>/decline/', portal.api_decline_request, name='api_decline_request'),
     path('api/follow/', portal.api_follow, name='api_follow'),
+    path('api/statement/', statements.api_open_statement, name='api_open_statement'),
     path('api/bill/', bills.api_bill, name='api_bill'),
     path('api/bill/answer/', bills.api_bill_answer, name='api_bill_answer'),
     path('api/ask/', portal.api_ask, name='api_ask'),

@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from .asking import bring_up_to_date
 from .compliance import RegisterUnavailable, can_check, look_up
 from .fuel import distance_unit, show_distance, to_miles
-from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck
+from .models import Cargo, Client, Driver, Membership, Trips, Vehicle, VehicleCheck, Warehouse
 from .payments import pay_records
 from .permissions import IsOffice, NotInDemo
 from .pump_prices import Official, describe
@@ -201,8 +201,11 @@ class OfficeTripLineSerializer(TripSerializer):
 
 class OfficeTripSerializer(serializers.ModelSerializer):
     """The trip form. Towns are chosen by search, and saved as points on the map."""
-    pickup_town = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), write_only=True)
-    drop_off_town = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), write_only=True)
+    pickup_town = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), required=False, write_only=True)
+    drop_off_town = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), required=False, write_only=True)
+    # The exact places, which count more than the towns (see warehouses.py)
+    pickup_site = OwnCompanyField(queryset=Warehouse.objects.all(), required=False, allow_null=True)
+    drop_off_site = OwnCompanyField(queryset=Warehouse.objects.all(), required=False, allow_null=True)
     pickup_location = MapPointField(read_only=True)
     drop_off_location = MapPointField(read_only=True)
     driver = OwnCompanyField(queryset=Driver.objects.select_related('user'))
@@ -219,7 +222,7 @@ class OfficeTripSerializer(serializers.ModelSerializer):
     class Meta:
         model = Trips
         fields = [
-            'id', 'status', 'pickup_town', 'drop_off_town', 'pickup_location', 'drop_off_location',
+            'id', 'status', 'pickup_town', 'drop_off_town', 'pickup_site', 'drop_off_site', 'pickup_location', 'drop_off_location',
             'pickup_time', 'drop_off_time', 'driver', 'co_driver', 'vehicle', 'client', 'cargo',
             'distance', 'ask_driver',
         ]
@@ -234,6 +237,12 @@ class OfficeTripSerializer(serializers.ModelSerializer):
         def value(name):
             return data[name] if name in data else getattr(self.instance, name, None)
 
+        for stop in ('pickup', 'drop_off'):
+            site = data.get(f'{stop}_site')
+            if not self.instance and not site and not data.get(f'{stop}_town'):
+                raise serializers.ValidationError({f'{stop}_town': 'Choose a town from the list.'})
+            if site and site.is_closed and site.id != getattr(self.instance, f'{stop}_site_id', None):
+                raise serializers.ValidationError({f'{stop}_site': f'{site.name} is marked as not used any more.'})
         if value('drop_off_time') <= value('pickup_time'):
             raise serializers.ValidationError({'drop_off_time': 'The drop-off must be after the pickup.'})
         if value('co_driver') == value('driver'):
@@ -254,6 +263,11 @@ class OfficeTripSerializer(serializers.ModelSerializer):
             current_cycle_used_hrs=0,
         )
         pickup, drop_off = data.pop('pickup_town', None), data.pop('drop_off_town', None)
+        # A new town without an exact place means the old exact place is not right any more
+        for stop, town in (('pickup', pickup), ('drop_off', drop_off)):
+            if town and f'{stop}_site' not in data:
+                data[f'{stop}_site'] = None
+        pickup, drop_off = data.get('pickup_site') or pickup, data.get('drop_off_site') or drop_off
         if pickup:
             # Until a trip starts, the load is still where it will be picked up
             if data.get('status', trip.status) == Trips.Status.PLANNED:

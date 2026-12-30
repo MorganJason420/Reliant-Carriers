@@ -43,13 +43,18 @@ def key_of(trip, stop):
 
 def past_trips(company, now):
     return company.trips.filter(pickup_time__gt=now - LOOK_BACK).exclude(client=None).exclude(steps=None).exclude(
-        status=Trips.Status.CANCELLED).select_related('client').prefetch_related('steps', 'stop_ratings').order_by('pickup_time', 'id')
+        status=Trips.Status.CANCELLED).select_related('client', 'pickup_site', 'drop_off_site').prefetch_related('steps', 'stop_ratings').order_by('pickup_time', 'id')
 
 
 def level_of(known, over):
     if known < ENOUGH:
         return 'new'
     return 'slow' if over * 2 > known else 'mixed' if over * 4 >= known else 'quick'
+
+
+def site_name(trip, stop):
+    site = trip.pickup_site if stop == 'pickup' else trip.drop_off_site
+    return site.name if site else ''
 
 
 def card(key, visits):
@@ -61,7 +66,7 @@ def card(key, visits):
         (rating for trip, _ in visits for rating in trip.stop_ratings.all() if rating.stop == stop), key=lambda one: one.rated_at, reverse=True)
     answers = {name: [getattr(rating, name) for rating in ratings if getattr(rating, name) is not None] for name in QUESTIONS}
     return {
-        'client': {'id': client.id, 'name': client.company_name}, 'stop': stop, 'point': point_of(visits[-1][0], stop),
+        'client': {'id': client.id, 'name': client.company_name}, 'stop': stop, 'point': point_of(visits[-1][0], stop), 'name': site_name(visits[-1][0], stop),
         'visits': len(visits), 'known': len(known), 'level': level_of(len(known), len(over)),
         'usual_minutes': round(median(one['waited_minutes'] for one in known)) if known else None,
         'worst_minutes': max((one['waited_minutes'] for one in known), default=None),

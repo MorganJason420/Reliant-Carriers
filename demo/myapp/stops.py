@@ -33,9 +33,12 @@ def cell_of(lng, lat):
     return floor((lat + 90) * CELL) * 360 * CELL + min(floor((lng + 180) * CELL), 360 * CELL - 1)
 
 
-class Stops:
+class Places:
+    """The places in a file made by save_places(). Also used by warehouses.py, for another file."""
+    FILE, KINDS, FACTS = FILE, KINDS, FACTS
+
     def __init__(self):
-        with gzip.open(FILE) as file:
+        with gzip.open(self.FILE) as file:
             about = json.loads(file.readline())
             for name, kind, length in about['parts']:
                 part = array(kind)
@@ -58,13 +61,33 @@ class Stops:
     def show(self, stop):
         name = self.names[self.name_starts[stop]:self.name_starts[stop + 1]].decode()
         return {
-            'id': stop, 'kind': KINDS[self.kinds[stop]], 'name': name, 'lat': self.lats[stop] / SCALE, 'lng': self.lngs[stop] / SCALE,
-            **{fact: bool(self.facts[stop] >> bit & 1) for bit, fact in enumerate(FACTS)},
+            'id': stop, 'kind': self.KINDS[self.kinds[stop]], 'name': name, 'lat': self.lats[stop] / SCALE, 'lng': self.lngs[stop] / SCALE,
+            **{fact: bool(self.facts[stop] >> bit & 1) for bit, fact in enumerate(self.FACTS)},
         }
 
     def worth(self, stop):
         """The best first: places known to take trucks, then places with more known about them."""
         return -(self.facts[stop] & 1), self.kinds[stop] == 0, -self.facts[stop].bit_count(), stop
+
+
+def save_places(file, rows):
+    """rows are (lng, lat, kind, facts, name), with lng and lat already times SCALE. Returns how many were saved."""
+    rows = sorted(rows, key=lambda row: (cell_of(row[0] / SCALE, row[1] / SCALE), row))
+    starts, names = array('i', [0]), bytearray()
+    for row in rows:
+        names += row[4].encode()
+        starts.append(len(names))
+    parts = {
+        'lngs': array('i', (row[0] for row in rows)), 'lats': array('i', (row[1] for row in rows)),
+        'kinds': array('B', (row[2] for row in rows)), 'facts': array('B', (row[3] for row in rows)), 'name_starts': starts,
+    }
+    about = {'source': '(c) OpenStreetMap contributors, ODbL 1.0', 'parts': [[name, part.typecode, len(part)] for name, part in parts.items()]}
+    with gzip.GzipFile(file, 'wb', mtime=0) as out:
+        out.write(json.dumps(about).encode() + b'\n')
+        for part in parts.values():
+            out.write(part.tobytes())
+        out.write(names)
+    return len(rows)
 
 
 _stops, _loading = None, Lock()
@@ -75,13 +98,13 @@ def all_stops():
     global _stops
     with _loading:
         if _stops is None:
-            _stops = Stops()
+            _stops = Places()
     return _stops
 
 
-def in_view(west, south, east, north):
+def in_view(west, south, east, north, stops=None):
     """The stops in a map view, spread out so a city does not hide the rest."""
-    stops = all_stops()
+    stops = stops or all_stops()
     wide, high = (east - west) / BOX_GRID or 1, (north - south) / BOX_GRID or 1
     best = {}
     for stop in stops.inside(west, south, east, north):

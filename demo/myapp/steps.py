@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from .models import FREE_WAITING_MINUTES, Trips, TripStep
 from .permissions import InCompany
+from .roads import metres
 from .serializers import MaybeLateSerializer
 from .views import CLOSED, my_trip, refuse
 
@@ -21,6 +22,7 @@ ORDER = list(Kind.values)
 # For each stop: the step that starts its clock, and the one that ends it
 STOPS = {'pickup': (Kind.ARRIVED_PICKUP, Kind.LEFT_PICKUP), 'drop_off': (Kind.ARRIVED_DROP_OFF, Kind.DELIVERED)}
 MAX_SIGNATURE_POINTS = 5000
+AT_PICKUP = (Kind.ARRIVED_PICKUP, Kind.LOADED, Kind.LEFT_PICKUP)
 
 
 def minutes(time):
@@ -59,6 +61,14 @@ def stage(trip, now):
     }
 
 
+def gate_of(trip, step):
+    """How far from the gate the phone was, when the office chose an exact place. It is only what the phone said."""
+    site = trip.pickup_site if step.kind in AT_PICKUP else trip.drop_off_site
+    if not site or not step.location:
+        return None
+    return {'name': site.name, 'metres': round(metres(step.location.x, step.location.y, site.location.x, site.location.y))}
+
+
 def show(trip, me):
     now, done = timezone.now(), list(trip.steps.select_related('driver'))
     last = ORDER.index(done[-1].kind) if done else -1
@@ -73,7 +83,7 @@ def show(trip, me):
                 'kind': step.kind, 'happened_at': step.happened_at, 'sent_at': step.sent_at, 'place': step.place,
                 'lat': step.location and step.location.y, 'lng': step.location and step.location.x,
                 'by': step.driver and f'{step.driver.firstname} {step.driver.lastname}',
-                'receiver_name': step.receiver_name, 'signature': step.signature,
+                'receiver_name': step.receiver_name, 'signature': step.signature, 'gate': gate_of(trip, step),
             }
             for step in done
         ],

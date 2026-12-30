@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, CargoCheck, CargoPhoto, Client, ClientLink, Document, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle,
+    Cargo, CargoCheck, CargoPhoto, Client, ClientLink, Document, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle, Warehouse,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -197,6 +197,14 @@ def fill(company, driver_user, sample):
     # The last of them has a truck without insurance
     hour = timedelta(hours=1)
     current = trip(me, trucks[0], 0, 1, now - 3 * hour, now + 6 * hour, Trips.Status.IN_PROGRESS, 0, seen=0.35)
+    # Exact places, so the driver of the first trip sees the gate and what to know there (see warehouses.py)
+    depot = Warehouse.objects.create(
+        company=company, name='Demo Tea Warehouse', client=clients[0], location=current.pickup_location,
+        hours='Monday to Saturday, 7:00 to 18:00', directions='Use the second gate, for trucks. Show the waybill at the guard house.', has_parking=True, has_toilet=True)
+    store = Warehouse.objects.create(
+        company=company, name='Demo Distribution Centre', kind=Warehouse.Kind.WAREHOUSE, location=current.drop_off_location,
+        hours='Every day, 6:00 to 22:00', directions='Wait in the parking on the left until the dock calls you.', has_parking=True)
+    Trips.objects.filter(id=current.id).update(pickup_site=depot, drop_off_site=store)
     late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 4 * hour, Trips.Status.IN_PROGRESS, 2, seen=1)
     asked = trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
     delivered = trip(third, trucks[2], 0, 4, now - 9 * hour, now - hour, Trips.Status.IN_PROGRESS, 1, seen=1)

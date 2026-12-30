@@ -23,8 +23,8 @@ from rest_framework.response import Response
 from .asking import terms_of
 from .hours import DutyChange, drive, periods_of, rules_for
 from .maps import in_unit, progress
-from .models import TripOffer, Trips, TripStep, Vehicle
-from .office import CLOSED, DOCUMENTS, company_of, person_name
+from .models import TripOffer, Trips, TripStep, Vehicle, Warehouse
+from .office import OwnCompanyField, CLOSED, DOCUMENTS, company_of, person_name
 from .permissions import IsOffice
 from .rest import speed_in, way_of
 from .roads import find_road, metres
@@ -368,6 +368,9 @@ def find_matches(company, load, skip_trip=None):
 class LoadSerializer(serializers.Serializer):
     pickup = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), required=False)
     drop_off = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), required=False)
+    # An exact place counts more than the town (see warehouses.py)
+    pickup_site = OwnCompanyField(queryset=Warehouse.objects.all(), required=False)
+    drop_off_site = OwnCompanyField(queryset=Warehouse.objects.all(), required=False)
     start = serializers.DateTimeField()
     end = serializers.DateTimeField(required=False)
     weight = serializers.FloatField(required=False, min_value=0, max_value=1_000_000)
@@ -383,6 +386,8 @@ class LoadSerializer(serializers.Serializer):
 
     def validate(self, data):
         for name in ('pickup', 'drop_off'):
+            if f'{name}_site' in data:
+                data[name] = data[f'{name}_site']
             if name not in data and 'trip' not in data:
                 raise serializers.ValidationError({name: 'Choose a town from the list.'})
         now = timezone.now()
@@ -396,7 +401,7 @@ class LoadSerializer(serializers.Serializer):
 @api_view(['GET'])
 @permission_classes([IsOffice])
 def api_match(request):
-    serializer = LoadSerializer(data=request.query_params)
+    serializer = LoadSerializer(data=request.query_params, context={'company': company_of(request)})
     serializer.is_valid(raise_exception=True)
     data, company = serializer.validated_data, company_of(request)
     trip = get_object_or_404(company.trips, id=data['trip']) if 'trip' in data else None

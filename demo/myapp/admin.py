@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     BorderCrossing, Cargo, CargoCheck, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, InvoiceAnswer, LoadRequest, Membership,
-    Repair, RestChoice, ServicePlan, SosAlert, StopRating, TripOffer, TruckProblem,
+    Repair, RestChoice, ServicePlan, SosAlert, StatementLink, StopRating, TripOffer, TruckProblem, Warehouse,
     Suggestion, TripPaper, Trips, TripStep, Vehicle,
 )
 from .trials import extend
@@ -81,6 +81,18 @@ class ClientLinkAdmin(LookOnlyAdmin):
     list_filter = ('company',)
     list_select_related = ('company', 'created_by')
 admin.site.register(ClientLink, ClientLinkAdmin)
+
+class WarehouseAdmin(LookOnlyAdmin):
+    list_display = ('name', 'company', 'kind', 'client', 'phone', 'is_closed')
+    list_filter = ('kind', 'company')
+    list_select_related = ('company', 'client')
+admin.site.register(Warehouse, WarehouseAdmin)
+
+class StatementLinkAdmin(LookOnlyAdmin):
+    list_display = ('__str__', 'created_by', 'created_at', 'opened_at', 'ended_at')
+    list_filter = ('client__company',)
+    list_select_related = ('client', 'created_by')
+admin.site.register(StatementLink, StatementLinkAdmin)
 
 class InvoiceAnswerAdmin(LookOnlyAdmin):
     list_display = ('invoice', 'kind', 'about', 'name', 'created_at', 'closed_at', 'replied_by')

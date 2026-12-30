@@ -14,13 +14,10 @@ The data is (c) OpenStreetMap contributors under the Open Database Licence: name
 world_stops.bin.gz under the same licence with anyone who asks for it.
 """
 import csv
-import gzip
-import json
-from array import array
 
 from django.core.management.base import BaseCommand
 
-from myapp.stops import FILE, SCALE, cell_of
+from myapp.stops import FILE, SCALE, save_places
 
 YES = {'yes', 'designated', 'only'}
 KIND_OF = {'rest_area': 1, 'services': 2}
@@ -50,19 +47,5 @@ class Command(BaseCommand):
                     key = kind, lng // 20, lat // 20  # about 20 m: the same place drawn twice
                     if key not in places or bool(label) > bool(places[key][4]):
                         places[key] = lng, lat, kind, facts, label
-        rows = sorted(places.values(), key=lambda row: (cell_of(row[0] / SCALE, row[1] / SCALE), row))
-        starts, names = array('i', [0]), bytearray()
-        for row in rows:
-            names += row[4].encode()
-            starts.append(len(names))
-        parts = {
-            'lngs': array('i', (row[0] for row in rows)), 'lats': array('i', (row[1] for row in rows)),
-            'kinds': array('B', (row[2] for row in rows)), 'facts': array('B', (row[3] for row in rows)), 'name_starts': starts,
-        }
-        about = {'source': '(c) OpenStreetMap contributors, ODbL 1.0', 'parts': [[name, part.typecode, len(part)] for name, part in parts.items()]}
-        with gzip.GzipFile(FILE, 'wb', mtime=0) as file:
-            file.write(json.dumps(about).encode() + b'\n')
-            for part in parts.values():
-                file.write(part.tobytes())
-            file.write(names)
-        self.stdout.write(f'Saved {len(rows):,} places, {FILE.stat().st_size / 1e6:.1f} MB')
+        count = save_places(FILE, places.values())
+        self.stdout.write(f'Saved {count:,} places, {FILE.stat().st_size / 1e6:.1f} MB')

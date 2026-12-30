@@ -258,6 +258,50 @@ class Client(models.Model):
         return self.company_name
 
 
+class Warehouse(models.Model):
+    """
+    A place this company loads or delivers at, with its exact gate. Added by the office, and never shared with other
+    companies. The open map of the world's warehouses is in a file instead (see warehouses.py).
+    """
+    class Kind(models.TextChoices):
+        WAREHOUSE = 'warehouse', 'Warehouse'
+        PORT = 'port', 'Port, container yard or depot'
+        FACTORY = 'factory', 'Factory or farm'
+        SHOP = 'shop', 'Shop or building site'
+        OTHER = 'other', 'Another place'
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='warehouses')
+    client = models.ForeignKey(Client, on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouses', help_text="Whose place it is, if it is a client's")
+    name = models.CharField(max_length=100)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.WAREHOUSE)
+    location = models.PointField(srid=4326, help_text="The gate for trucks")
+    address = models.CharField(max_length=200, blank=True)
+    phone = models.CharField("dock phone", max_length=20, blank=True)
+    hours = models.CharField("opening hours", max_length=200, blank=True)
+    directions = models.TextField("what drivers should know", max_length=1000, blank=True)
+    has_parking = models.BooleanField(null=True, blank=True, help_text="Room to wait with a truck. Empty means not known.")
+    has_toilet = models.BooleanField(null=True, blank=True)
+    is_closed = models.BooleanField(default=False, help_text="Not used any more, so it can't be chosen for new trips")
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class WarehousePhoto(models.Model):
+    """The gate or the way in, so a driver knows what to look for. Kept in the database until there is file storage."""
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='photos')
+    photo = models.BinaryField()
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+
 class Trips(models.Model):
     class Status(models.TextChoices):
         PLANNED = 'planned', 'Planned'
@@ -282,6 +326,9 @@ class Trips(models.Model):
     # PROTECT: a truck or client can't be deleted while trips still refer to it
     vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, null=True, blank=True, related_name='trips')
     client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, blank=True, related_name='trips')
+    # The exact places, when the office chose them. pickup_location and drop_off_location are then their gates.
+    pickup_site = models.ForeignKey(Warehouse, on_delete=models.PROTECT, null=True, blank=True, related_name='pickups')
+    drop_off_site = models.ForeignKey(Warehouse, on_delete=models.PROTECT, null=True, blank=True, related_name='drop_offs')
     # What the client pays, without tax. Only owners see it (see money.py).
     price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
     price_currency = models.CharField(max_length=3, blank=True, help_text="Like USD, EUR or KES")
@@ -299,7 +346,7 @@ class Trips(models.Model):
             raise ValidationError({'co_driver': 'The co-driver must be someone other than the driver.'})
         if (self.price is None) != (not self.price_currency):
             raise ValidationError('A price needs both an amount and a currency.')
-        for name in ('driver', 'co_driver', 'vehicle', 'client'):
+        for name in ('driver', 'co_driver', 'vehicle', 'client', 'pickup_site', 'drop_off_site'):
             if getattr(self, f'{name}_id') and getattr(self, name).company_id != self.company_id:
                 raise ValidationError({name: 'This belongs to a different company.'})
 
@@ -993,6 +1040,25 @@ class InvoiceAnswer(models.Model):
 
     def __str__(self):
         return f"{self.invoice}: {self.get_kind_display()}"
+
+
+class StatementLink(models.Model):
+    """A private link that shows a client their statement for one month, without an account (see statements.py)."""
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='statement_links')
+    month = models.DateField(help_text="The first day of the month")
+    code = models.CharField(max_length=64, unique=True, default=new_code, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    opened_at = models.DateTimeField(null=True, blank=True, help_text="The first time someone opened it")
+    ended_at = models.DateTimeField(null=True, blank=True, help_text="When it was switched off")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['client', 'month'], condition=models.Q(ended_at=None), name='one_active_link_per_statement'),
+        ]
+
+    def __str__(self):
+        return f"{self.client}, {self.month:%B %Y}"
 
 
 class Suggestion(models.Model):

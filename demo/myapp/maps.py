@@ -9,8 +9,8 @@ from rest_framework.response import Response
 from .borders import route_of
 from .dashboard import HOME_PAGE_LIMIT, last_seen
 from .fuel import KM_PER_MILE, distance_unit, show_miles
-from .models import Trips, TripStep
-from .office import company_of, find_towns
+from .models import Trips, TripStep, Warehouse
+from .office import OwnCompanyField, company_of, find_towns
 from .permissions import InCompany, IsOffice
 from .roads import find_road, metres
 from .stops import MOST_DEGREES, find_stops, in_view
@@ -124,15 +124,25 @@ def api_routes(request):
 
 
 class TownsSerializer(serializers.Serializer):
-    start = serializers.PrimaryKeyRelatedField(queryset=City.objects.all())
-    end = serializers.PrimaryKeyRelatedField(queryset=City.objects.all())
+    start = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), required=False)
+    end = serializers.PrimaryKeyRelatedField(queryset=City.objects.all(), required=False)
+    # An exact place counts more than the town (see warehouses.py)
+    start_site = OwnCompanyField(queryset=Warehouse.objects.all(), required=False)
+    end_site = OwnCompanyField(queryset=Warehouse.objects.all(), required=False)
+
+    def validate(self, data):
+        found = {name: data.get(f'{name}_site') or data.get(name) for name in ('start', 'end')}
+        for name, place in found.items():
+            if not place:
+                raise serializers.ValidationError({name: 'Choose a town from the list.'})
+        return found
 
 
 @api_view(['GET'])
 @permission_classes([IsOffice])
 def api_road(request):
-    """How far it is between two towns, for the trip form."""
-    serializer = TownsSerializer(data=request.query_params)
+    """How far it is between two towns or exact places, for the trip form."""
+    serializer = TownsSerializer(data=request.query_params, context={'company': company_of(request)})
     serializer.is_valid(raise_exception=True)
     road = find_road(*(serializer.validated_data[name].location for name in ('start', 'end')))
     return Response({'distance': in_unit(road['metres'], company_of(request)) if road else None, 'has_ferry': bool(road and road['has_ferry'])})
