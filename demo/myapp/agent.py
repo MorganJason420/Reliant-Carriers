@@ -44,6 +44,7 @@ from .dashboard import last_seen, papers_running_out
 from .asking import offer_to
 from .eta import expect, late_by
 from .fuel import METRIC, units_for
+from .goods import delivered_step, is_signed, open_differences
 from .maps import in_unit
 from .roads import find_road
 from .matcher import find_matches, load_of, straight
@@ -266,6 +267,33 @@ def breakdowns(company, trips, now):
                 title, f'{reason} {spare.registration_number} is free with valid papers{near}. Someone has to bring it and move the cargo, so agree on that before you approve.',
                 Action.SWAP_TRUCK, f'/trips/{trip.id}', truck={'id': spare.id, 'from': number, 'to': spare.registration_number})
         yield Problem(f'breakdown:{trip.id}:{trip.vehicle_id}', write, trip)
+
+
+def cargo_differences(company, now):
+    """What a driver counted does not match. The client hears it from the company first, with what was counted and nothing more."""
+    for trip, found in open_differences(company, now):
+        def write(trip=trip, found=found):
+            check, is_pickup, step = found.check, found.check.stop == 'pickup', delivered_step(trip)
+            title = f"{'Not loaded as planned' if is_pickup else 'Cargo does not match at the delivery'}: {route(trip)}"
+            reason = f"Counted {long(now - check.checked_at)} ago. {' '.join(found.texts)}"
+            reason += f' The driver wrote: "{check.note}"' if check.note else ''
+            if is_pickup and not any(one.kind == TripStep.Kind.LEFT_PICKUP for one in trip.steps.all()):
+                reason += ' The truck has not left the pickup yet, so it can still be put right.'
+            elif step and not is_pickup:
+                reason += (
+                    f' {step.receiver_name} signed after this count.' if is_signed(trip, check)
+                    else ' It was counted after the delivery was saved, so it proves less.' if check.checked_at > step.happened_at
+                    else ' The receiver did not sign.')
+            reason += ' Close it on the trip once you know what happened.'
+            if not trip.client:
+                return suggest(title, reason + ' This trip has no client to write to.', link=f'/trips/{trip.id}')
+            contact, lines = to_client(trip.client), '\n'.join(f'- {text}' for text in found.texts)
+            text = letter(company, contact['name'], (
+                f"Our driver counted the goods at the {'pickup' if is_pickup else 'delivery'} of trip {trip.id}, {route(trip)}, and this does not match:\n\n{lines}\n\n"
+                + ('Could you please tell us if this is right, or if something still has to be loaded?' if is_pickup else
+                   'We are checking what happened, and will come back to you. Please keep the goods and their packaging, and tell us if your own count is different.')))
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', text, contact=contact)
+        yield Problem(f'cargo:{found.check.id}', write, trip)
 
 
 def problems_with_trucks(company, now):
@@ -528,7 +556,7 @@ def papers(company):
             title = f"{line['name']}: {line['document']} {'has expired' if is_over else 'expires soon'}"
             reason = f"It {'expired' if is_over else 'expires'} on {day(date)}."
             if line['page'] != 'drivers':
-                return suggest(title, reason + ' Renew it, then save the new date.', link='/fleet')
+                return suggest(title, reason + (' Renew it, then add the new one.' if line['page'] == 'documents' else ' Renew it, then save the new date.'), link=f"/{line['page']}")
             contact = to_driver(drivers[line['id']])
             text = letter(company, contact['name'], (
                 f"Your driving licence {'expired' if is_over else 'expires'} on {day(date)}. "
@@ -899,6 +927,7 @@ def find(company, is_owner):
     delivered = {trip.id for trip in on_road if any(step.kind == TripStep.Kind.DELIVERED for step in trip.steps.all())}
     moving = [trip for trip in on_road if trip.id not in delivered]
     yield from breakdowns(company, moving, now)
+    yield from cargo_differences(company, now)
     yield from tired_drivers(moving, now)
     yield from drivers_to_rest(moving, now)
     # A truck held at a stop gets one message, not a second one for being late
@@ -974,7 +1003,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'truck_held', 'breakdown', 'truck_off', 'truck_check', 'border', 'overdue', 'owes', 'question')
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'truck_held', 'breakdown', 'cargo', 'truck_off', 'truck_check', 'border', 'overdue', 'owes', 'question')
         or suggestion.offer.get('regular', {}).get('is_soon', False),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),

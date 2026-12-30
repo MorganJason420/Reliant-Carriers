@@ -23,6 +23,7 @@ from .agent import cash, day, long, refresh, route, show
 from .dashboard import is_late, papers_running_out, yard
 from .eta import expect, late_by
 from .fuel import distance_unit, show_miles, units_for
+from .goods import LOOK_BACK, Stop, checked_trips, delivered_step, differences, latest
 from .matcher import is_delivered
 from .models import BorderCrossing, DutyChange, Expense, FillUp, Repair, Trips, TripStep
 from .office import DOCUMENTS, company_of, person_name
@@ -306,6 +307,23 @@ def without_proof(desk):
         ], 'Without proof, a client can refuse to pay for the delivery or the waiting time.')
 
 
+def cargo(desk):
+    """Differences nobody closed, and deliveries where the goods were counted at only one end."""
+    checked = checked_trips(desk.company, desk.now)
+    if not checked:
+        return Answer(0, f'No driver has counted any cargo in the last {LOOK_BACK.days} days.', note='Drivers count it on the page of the trip, at the pickup and at the delivery.')
+    found = [(trip, one) for trip, checks in checked for one in differences(checks) if not one.check.settled_at]
+    half = [trip for trip, checks in checked if delivered_step(trip) and latest(checks, Stop.PICKUP) and not latest(checks, Stop.DROP_OFF)]
+    text = (
+        f"{many(len(found), 'count does', 'counts do')} not match, and nobody has closed {'it' if len(found) == 1 else 'them'} yet." if found
+        else f"Nothing is open for the {many(len(checked), 'trip')} where cargo was counted in the last {LOOK_BACK.days} days.")
+    return Answer(len(found), text, [
+        *((lambda trip=trip, one=one: row(route(trip), ' '.join(one.texts), f'/trips/{trip.id}', 'expired', next((line for line in desk.lines if line.key == f'cargo:{one.check.id}'), None)))
+          for trip, one in found),
+        *((lambda trip=trip: row(route(trip), 'Counted at the pickup, but not at the delivery.', f'/trips/{trip.id}', 'expires_soon')) for trip in half),
+    ], 'It only compares what people counted. A count can be wrong, so ask before you blame anyone.')
+
+
 def costly_trucks(desk):
     """
     What each truck cost for each km or mile of its completed trips, beside trucks of the same type.
@@ -394,6 +412,7 @@ QUESTIONS = (
     ('papers', 'Which papers are running out?', papers, False),
     ('workshop', 'Which trucks need the workshop?', workshop, False),
     ('proof', 'Which deliveries have no proof?', without_proof, False),
+    ('cargo', 'Is any cargo missing or damaged?', cargo, False),
     ('costs', 'Which trucks cost too much?', costly_trucks, True),
 )
 

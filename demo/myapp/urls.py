@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import ask, bills, borders, compare, contact, dashboard, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
+from . import ask, bills, borders, cargo, compare, contact, dashboard, documents, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, sites, sos, steps, team, trials, views
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -84,6 +84,12 @@ urlpatterns = [
     path('api/office/units/', office.api_units, name='api_units'),
     path('api/office/vehicles/', office.api_vehicles, name='api_vehicles'),
     path('api/office/vehicles/<int:record_id>/', office.api_vehicle, name='api_vehicle'),
+    path('api/trips/<int:trip_id>/cargo/', cargo.api_trip_cargo, name='api_trip_cargo'),
+    path('api/cargo/photos/<int:photo_id>/', cargo.api_cargo_photo, name='api_cargo_photo'),
+    path('api/office/trips/<int:trip_id>/cargo/<int:check_id>/', cargo.api_settle_cargo, name='api_settle_cargo'),
+    path('api/documents/', documents.api_documents, name='api_documents'),
+    path('api/documents/<int:document_id>/', documents.api_document, name='api_document'),
+    path('api/documents/<int:document_id>/file/', documents.api_document_file, name='api_document_file'),
     path('api/truck/', maintenance.api_truck_problems, name='api_truck_problems'),
     path('api/office/maintenance/', maintenance.api_maintenance, name='api_maintenance'),
     path('api/office/maintenance/<int:truck_id>/', maintenance.api_truck, name='api_truck'),

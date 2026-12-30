@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from .bills import open_questions
 from .borders import not_ready
 from .dashboard import papers_running_out
+from .goods import open_differences
 from .models import Driver, Notification, TripOffer, Trips, TripStep, TruckProblem
 from .money import overdue
 from .permissions import InCompanyAnytime
@@ -93,6 +94,12 @@ def offers(user, now):
             yield f'accepted:{offer.id}', {'kind': 'accepted', **details}
 
 
+def cargo_to_check(company, now):
+    for trip, found in open_differences(company, now):
+        yield f'cargo:{found.check.id}', {
+            'kind': 'cargo', 'trip': trip, 'time': found.check.checked_at, 'text': found.texts[0], 'more': len(found.texts) - 1}
+
+
 def trucks_to_repair(company):
     """For the office: problems that need someone now, and services that are over."""
     for problem in open_problems(company):
@@ -144,7 +151,7 @@ def needs_attention(user):
     now = timezone.now()
     found = {**dict(resting(user, now)), **dict(offers(user, now)), **dict(late_trips(user, now)), **dict(border_papers(user, now))}
     if user.membership.is_office:
-        found = {**dict(calls_for_help(user)), **dict(held_or_delivered(user, now)), **found}
+        found = {**dict(calls_for_help(user)), **dict(cargo_to_check(user.membership.company, now)), **dict(held_or_delivered(user, now)), **found}
         found.update(
             (f'load_request:{one.id}', {
                 'kind': 'load_request', 'name': one.company_name, 'pickup': one.pickup_name, 'drop_off': one.drop_off_name,

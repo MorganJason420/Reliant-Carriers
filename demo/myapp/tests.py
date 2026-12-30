@@ -23,7 +23,7 @@ from django.contrib.gis.geos import Point
 from django.core import mail, signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connection
+from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -41,7 +41,7 @@ from .models import (
     RestChoice, SosAlert, StopRating, TripOffer,
     BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, Membership,
     Notification, RegularTrip, Suggestion, TripPaper,
-    Repair, ServicePlan, Trips, TripStep, TruckProblem, Vehicle,
+    CargoCheck, Document, Repair, ServicePlan, Trips, TripStep, TruckProblem, Vehicle,
 )
 from . import traffic
 from .pumps import Looker, mark_checked
@@ -5383,7 +5383,7 @@ class AskTests(LoggedInTestCase):
     def test_a_new_company_gets_an_honest_answer_to_everything(self):
         Driver.objects.all().delete()
         data = self.client.get(self.url).data
-        self.assertEqual([(answer['count'], answer['rows']) for answer in data['answers']], [(0, [])] * 10)
+        self.assertEqual([(answer['count'], answer['rows']) for answer in data['answers']], [(0, [])] * 11)
         self.assertEqual(data['briefing'], 'No truck is on the road and nothing leaves in the next 24 hours. Nothing is late.')
         self.assertIn('not added any trucks', self.ask('trucks')['text'])
         self.assertIn('not enough records', self.ask('costs')['text'])
@@ -5822,6 +5822,296 @@ class TruckCareTests(MatcherCase):
         self.assertEqual(questions(), few)
 
 
+def jpeg(words=b'a photo'):
+    return 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff\xe0' + words + b'\xff\xd9').decode()
+
+
+class CargoCheckTests(MatcherCase):
+    """Counting the goods (see goods.py and cargo.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.office = User.objects.get(username='office')
+        self.job = self.trip(self.asha, self.near, -5, 3, self.nairobi, self.voi, 'in_progress')
+        self.job.client = Client.objects.create(company=self.job.company, company_name='Tea Ltd', email='tea@example.com')
+        self.job.save()
+        Cargo.objects.create(trip=self.job, description='Tea', quantity=40)
+        self.url = f'/api/trips/{self.job.id}/cargo/'
+
+    def count(self, stop='pickup', counted=40, damaged=0, code=201, by=None, lines=None, **fields):
+        self.log_in((by or self.asha).user)
+        lines = [{'name': 'Tea', 'counted': counted, 'damaged': damaged}] if lines is None else lines
+        response = self.client.post(self.url, {'stop': stop, 'lines': lines, **fields}, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        self.log_in(self.office)
+        return response.data
+
+    def problems(self):
+        return [text for check in self.client.get(self.url).data['checks'] for text in check['problems']]
+
+    def settle(self, check, outcome='The rest came later.'):
+        return self.client.post(f'/api/office/trips/{self.job.id}/cargo/{check}/', {'outcome': outcome})
+
+    def suggestions(self):
+        self.client.get('/api/agent/')
+        return list(Suggestion.objects.filter(key__startswith='cargo:', status='open'))
+
+    def test_goods_that_match_say_nothing(self):
+        self.assertEqual(self.client.get(self.url).data['planned'], [{'name': 'Tea', 'count': 40}])
+        self.count(seal='AB-123 456')
+        self.count('drop_off', seal='ab123456')
+        self.assertEqual((self.problems(), self.suggestions()), ([], []))
+
+    def test_what_does_not_match_at_each_stop(self):
+        self.count(counted=38, damaged=1, seal='A1')
+        self.assertEqual(self.problems(), ['Tea: 40 planned, but 38 loaded.', 'Tea: 1 already damaged at the pickup.'])
+        self.count('drop_off', counted=35, damaged=3, seal='B2')
+        self.assertEqual(self.problems()[2:], [
+            'Tea: 3 missing. 38 were loaded, and 35 arrived.', 'Tea: 2 damaged since the pickup.', 'The seal is different: A1 before, and B2 at the delivery.'])
+
+    def test_a_missing_seal_more_goods_and_goods_nobody_counted(self):
+        self.count(lines=[{'name': 'Tea', 'counted': 40}, {'name': 'Cups', 'counted': 5}], seal='A1')
+        self.count('drop_off', counted=41)
+        self.assertEqual(self.problems(), [
+            'Tea: 41 arrived, but only 40 were counted at the pickup.', 'Cups: 5 were loaded, but it was not counted at the delivery.',
+            'No seal was written down at the delivery. It was A1 before.'])
+
+    def test_without_a_count_at_the_pickup_the_plan_is_used(self):
+        self.count('drop_off', counted=39, damaged=1, seal='B2')
+        self.assertEqual(self.problems(), ['Tea: 40 planned, and 39 arrived. Nobody counted at the pickup.', 'Tea: 1 damaged at the delivery.'])
+
+    def test_customs_can_change_the_seal(self):
+        self.count(seal='A1')
+        self.assertIn('note', self.count('on_way', seal='C3', code=400))
+        self.assertIn('seal', self.count('on_way', note='Customs', code=400))
+        self.count('on_way', seal='C3', note='Customs opened it at Malaba')
+        self.assertEqual(self.client.get(self.url).data['seal'], 'C3')
+        self.count('drop_off', seal='C3')
+        self.assertEqual(self.problems(), [])
+
+    def test_counting_again_keeps_the_first_count(self):
+        self.count(counted=4)
+        self.count(counted=40)
+        checks = self.client.get(self.url).data['checks']
+        self.assertEqual([(check['lines'][0]['counted'], check['is_old']) for check in checks], [(4, True), (40, False)])
+        self.assertEqual(self.problems(), [])
+
+    def test_changing_the_trip_later_changes_no_check(self):
+        self.count(counted=40)
+        self.job.cargo.update(quantity=50)
+        self.assertEqual(self.problems(), [])
+
+    def test_checks_that_are_refused(self):
+        for lines in ([], [{'name': 'Tea', 'counted': 1, 'damaged': 2}], [{'name': 'Tea', 'counted': -1}], [{'name': 'Tea', 'counted': 1}] * 2, [{'name': '', 'counted': 1}]):
+            self.assertIn('lines', self.count(lines=lines, code=400))
+        for photos in (['hello'], [jpeg()] * 5, ['data:image/jpeg;base64,PHNjcmlwdD4=']):
+            self.assertIn('photos', self.count(photos=photos, code=400))
+        self.assertFalse(self.job.cargo_checks.exists())
+        Trips.objects.filter(id=self.job.id).update(status='completed')
+        self.assertIn('closed', self.count(code=400)['detail'])
+
+    def test_only_the_drivers_of_the_trip_can_count(self):
+        self.assertEqual(self.client.post(self.url, {'stop': 'pickup'}, format='json').status_code, 403)
+        self.count(by=self.ben, code=404)
+
+    def test_a_check_sent_twice_or_late_is_saved_once_with_its_real_time(self):
+        for _ in range(2):
+            self.log_in(self.asha.user)
+            self.client.post(self.url, {'stop': 'pickup', 'lines': [{'name': 'Tea', 'counted': 40}], 'phone_key': 'k1', 'seconds_ago': 3600, 'photos': [jpeg()]}, format='json')
+        check = self.job.cargo_checks.get()
+        self.assertAlmostEqual((timezone.now() - check.checked_at).total_seconds(), 3600, delta=20)
+        self.assertEqual((check.sent_at is not None, check.photos.count()), (True, 1))
+
+    def test_photos_are_private(self):
+        data = self.count(photos=[jpeg(b'seal')])
+        photo = f"/api/cargo/photos/{data['checks'][0]['photos'][0]}/"
+        response = self.client.get(photo)
+        self.assertEqual((response.status_code, response['Content-Type'], b'seal' in response.content), (200, 'image/jpeg', True))
+        for user in (self.ben.user, make_member('stranger', 'owner', make_company('Other'))):
+            self.log_in(user)
+            self.assertEqual(self.client.get(photo).status_code, 404)
+        self.client.credentials()
+        self.assertEqual(self.client.get(photo).status_code, 401)
+
+    def test_the_office_closes_a_difference_once(self):
+        check = self.count(counted=38)['checks'][0]['id']
+        self.assertEqual(self.settle(check, '').status_code, 400)
+        data = self.settle(check).data['checks'][0]
+        self.assertEqual((data['outcome'], data['settled_by']), ('The rest came later.', 'office'))
+        self.assertEqual(self.settle(check).status_code, 400)
+        self.assertEqual(self.suggestions(), [])
+        again = self.count(counted=37)['checks'][1]['id']  # another count is a new difference
+        self.assertEqual([one.key for one in self.suggestions()], [f'cargo:{again}'])
+        self.assertEqual(self.settle(check).status_code, 400)  # replaced by the newer count
+        self.log_in(self.asha.user)
+        self.assertEqual(self.settle(again).status_code, 403)
+        self.log_in(make_member('stranger', 'owner', make_company('Other')))
+        self.assertEqual(self.settle(again).status_code, 404)
+
+    def test_the_agent_writes_to_the_client_and_a_person_sends_it(self):
+        self.count(counted=38, note='The shipper had no more.')
+        first = self.suggestions()[0]
+        self.assertEqual((first.action, first.offer['contact']['email']), ('message', 'tea@example.com'))
+        self.assertIn('- Tea: 40 planned, but 38 loaded.', first.message)
+        self.assertIn('has not left the pickup yet', first.reason)
+        self.assertIn('The shipper had no more.', first.reason)
+        self.assertNotIn('The shipper', first.message)  # what a driver wrote for the office stays there
+        self.settle(self.job.cargo_checks.get().id)
+        self.count('drop_off', counted=30)
+        TripStep.objects.create(trip=self.job, driver=self.asha, kind='delivered', receiver_name='Rita', signature=[[[1, 1], [2, 2]]])
+        self.assertIn('Rita signed after this count.', self.suggestions()[0].reason)
+        TripStep.objects.update(happened_at=self.now - timedelta(hours=1))
+        self.assertIn('so it proves less', self.suggestions()[0].reason)
+
+    def test_the_bell_and_the_daily_question(self):
+        def bell():
+            return [one for one in self.client.get('/api/notifications/').data['items'] if one['kind'] == 'cargo']
+
+        def question():
+            return next(one for one in self.client.get('/api/agent/today/').data['answers'] if one['key'] == 'cargo')
+        self.assertIn('No driver has counted', question()['text'])
+        check = self.count(counted=38, damaged=1)['checks'][0]['id']
+        self.assertEqual([(one['text'], one['more'], one['link']) for one in bell()], [('Tea: 40 planned, but 38 loaded.', 1, f'/trips/{self.job.id}')])
+        self.assertEqual((question()['count'], bool(question()['rows'][0]['fix'])), (1, True))
+        self.settle(check)
+        TripStep.objects.create(trip=self.job, driver=self.asha, kind='delivered', receiver_name='Rita')
+        self.assertEqual((bell(), question()['count']), ([], 0))
+        self.assertIn('not at the delivery', question()['rows'][0]['text'])
+
+    def test_a_cancelled_trip_and_another_company_say_nothing(self):
+        self.count(counted=38)
+        self.log_in(make_member('stranger', 'owner', make_company('Other')))
+        self.assertEqual((self.client.get(self.url).status_code, len(self.client.get('/api/agent/').data['suggestions'])), (404, 0))
+        self.log_in(self.office)
+        Trips.objects.filter(id=self.job.id).update(status='cancelled')
+        self.assertEqual(self.suggestions(), [])
+
+
+class DocumentTests(MatcherCase):
+    """Papers of trips, trucks and drivers (see documents.py)."""
+    pdf = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.7 words %%EOF\n').decode()
+
+    def setUp(self):
+        super().setUp()
+        self.office, self.today = User.objects.get(username='office'), timezone.localdate()
+        self.job = self.trip(self.asha, self.near, -5, 3, self.nairobi, self.voi, 'in_progress')
+
+    def add(self, owner='truck', record=None, code=201, by=None, **fields):
+        self.log_in(by or self.office)
+        record = record or {'truck': self.near, 'trip': self.job, 'driver': self.asha}[owner]
+        details = {'owner': owner, 'owner_id': record.id, 'kind': 'permit', 'file': jpeg(str(Document.objects.count()).encode()), **fields}
+        response = self.client.post('/api/documents/', details, format='json')
+        self.assertEqual(response.status_code, code, response.data)
+        self.log_in(self.office)
+        return Document.objects.order_by('-id').first() if code == 201 else response.data
+
+    def seen(self, user, query=''):
+        self.log_in(user)
+        found = [one['id'] for one in self.client.get(f'/api/documents/{query}').data['documents']]
+        for document in Document.objects.all():  # the list and the file always agree
+            if not query:
+                self.assertEqual(self.client.get(f'/api/documents/{document.id}/file/').status_code, 200 if document.id in found else 404)
+        self.log_in(self.office)
+        return set(found)
+
+    def test_who_can_open_what(self):
+        truck, trip, licence = self.add(), self.add('trip'), self.add('driver', kind='licence')
+        hidden, other = self.add('trip', kind='contract', office_only=True), self.add(record=self.far)
+        everything = {one.id for one in (truck, trip, licence, hidden, other)}
+        self.assertEqual(self.seen(self.office), everything)
+        self.assertEqual(self.seen(self.asha.user), {truck.id, trip.id, licence.id})
+        self.assertEqual(self.seen(self.ben.user), set())
+        self.assertEqual(self.seen(make_member('stranger', 'owner', make_company('Other'))), set())
+        self.job.co_driver = self.ben  # sees the trip and the truck, never someone else's licence
+        self.job.save()
+        self.assertEqual(self.seen(self.ben.user), {truck.id, trip.id})
+        Trips.objects.filter(id=self.job.id).update(status='completed', drop_off_time=self.now - timedelta(days=3))
+        self.assertEqual(self.seen(self.asha.user), {trip.id, licence.id})  # no longer drives this truck
+        self.client.credentials()
+        self.assertEqual(self.client.get(f'/api/documents/{trip.id}/file/').status_code, 401)
+
+    def test_drivers_add_to_their_own_trips_and_themselves_only(self):
+        mine = self.add('trip', by=self.asha.user, office_only=True)
+        self.assertFalse(mine.office_only)  # they could not see their own paper
+        self.add('driver', by=self.asha.user)
+        for owner, record in (('truck', self.near), ('driver', self.ben), ('trip', self.trip(self.ben, self.far, 1, 5, self.nairobi, self.voi))):
+            self.assertIn('owner_id', self.add(owner, record, 400, self.asha.user))
+        self.log_in(self.asha.user)
+        self.assertEqual(self.client.delete(f'/api/documents/{mine.id}/').status_code, 403)
+        self.assertEqual(self.client.get('/api/documents/').data['owners']['truck'], [])
+
+    def test_another_company_can_add_or_remove_nothing_here(self):
+        document, stranger = self.add(), make_member('stranger', 'owner', make_company('Other'))
+        for owner in ('truck', 'trip', 'driver'):
+            self.add(owner, code=400, by=stranger)
+        self.log_in(stranger)
+        self.assertEqual(self.client.delete(f'/api/documents/{document.id}/').status_code, 404)
+        self.log_in(self.office)
+        self.assertEqual(self.client.delete(f'/api/documents/{document.id}/').status_code, 204)
+        self.assertFalse(Document.objects.exists())
+
+    def test_only_real_photos_and_pdfs(self):
+        page = base64.b64encode(b'<script>alert(1)</script>').decode()
+        for bad in ('hello', f'data:text/html;base64,{page}', f'data:application/pdf;base64,{page}', 'data:application/pdf;base64,***', 'data:application/pdf;base64,' + 'A' * 6_700_000):
+            self.assertIn('file', self.add(code=400, file=bad))
+        response = self.client.get(f'/api/documents/{self.add(file=self.pdf).id}/file/')
+        self.assertEqual((response['Content-Type'], response['X-Content-Type-Options']), ('application/pdf', 'nosniff'))
+        self.assertTrue(response['Content-Disposition'].startswith('attachment'))
+        self.assertIn('sandbox', response['Content-Security-Policy'])
+
+    def test_other_details_that_are_refused(self):
+        self.assertIn('name', self.add(kind='other', code=400))
+        self.assertIn('expires_on', self.add(kind='insurance', expires_on=str(self.today), code=400))
+        self.assertIn('expires_on', self.add('driver', kind='licence', expires_on=str(self.today), code=400))
+        self.add('trip', kind='insurance', expires_on=str(self.today))  # cargo insurance has no other place
+        Trips.objects.filter(id=self.job.id).update(status='cancelled')
+        self.add('trip', code=400)
+
+    def test_the_same_file_is_kept_once(self):
+        for _ in range(2):
+            self.add(file=self.pdf, seconds_ago=60)
+        self.assertEqual(Document.objects.count(), 1)
+
+    def test_a_company_cannot_fill_the_database(self):
+        first = self.add()
+        Document.objects.filter(id=first.id).update(size=999_999_999)
+        self.assertIn('no space', self.add(code=400)['detail'])
+
+    def test_a_paper_that_runs_out_warns_until_it_is_renewed(self):
+        def lights():
+            return [(one['name'], one['document'], one['expiry']['status']) for one in self.client.get('/api/office/overview/').data['papers'] if one['page'] == 'documents']
+        old = self.add(name='Road permit', expires_on=str(self.today - timedelta(days=1)))
+        self.assertEqual(lights(), [('KAA 1', 'Road permit', 'expired')])
+        self.client.get('/api/agent/')
+        line = Suggestion.objects.get(key__startswith=f'paper:documents:{old.id}:')
+        self.assertEqual((line.title, line.link), ('KAA 1: Road permit has expired', '/documents'))
+        self.assertIn('/documents', [one['link'] for one in self.client.get('/api/notifications/').data['items']])
+        self.assertEqual(self.client.get('/api/documents/?show=soon').data['counts']['soon'], 1)
+        self.add(name='Road permit', expires_on=str(self.today + timedelta(days=300)))
+        self.assertEqual((lights(), self.client.get('/api/documents/?show=soon').data['documents']), ([], []))
+
+    def test_papers_of_a_closed_trip_do_not_warn(self):
+        self.add('trip', expires_on=str(self.today))
+        self.assertEqual(len(self.client.get('/api/office/overview/').data['papers']), 1)
+        Trips.objects.filter(id=self.job.id).update(status='completed')
+        self.assertEqual(self.client.get('/api/office/overview/').data['papers'], [])
+
+    def test_finding_a_paper(self):
+        truck, trip, licence = self.add(), self.add('trip', kind='customs'), self.add('driver', kind='licence')
+        for query, wanted in (
+            ('?q=kaa', truck), ('?q=customs', trip), (f'?q=trip {self.job.id}', trip), ('?q=asha', licence), ('?show=driver', licence),
+            (f'?truck={self.near.id}', truck), (f'?trip={self.job.id}', trip),
+        ):
+            self.assertEqual(self.seen(self.office, query), {wanted.id}, query)
+        for query in ('?q=nothing', '?truck=x', '?trip=99999999999999999999', '?page=2'):
+            self.assertEqual(self.seen(self.office, query), set(), query)
+
+    def test_a_paper_needs_exactly_one_owner(self):
+        for owners in ({}, {'vehicle': self.near, 'trip': self.job}):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                Document.objects.create(company=self.job.company, kind='permit', file=b'x', size=1, fingerprint='x', **owners)
+
+
 class DemoTests(LoggedInTestCase):
     def setUp(self):
         cache.clear()
@@ -5861,6 +6151,14 @@ class DemoTests(LoggedInTestCase):
         self.assertEqual({answer['key']: answer['count'] for answer in data['answers']}['costs'], 1)
         costly = next(answer['rows'][0]['text'] for answer in data['answers'] if answer['key'] == 'costs')
         self.assertIn('The biggest difference is repair', costly)
+
+    def test_the_demo_has_counted_cargo_and_papers(self):
+        self.start()
+        answers = {one['key']: one for one in self.client.get('/api/agent/today/').data['answers']}
+        self.assertEqual((answers['cargo']['count'], len(answers['cargo']['rows'])), (1, 1))
+        self.assertEqual({name: count for name, count in self.client.get('/api/documents/').data['counts'].items()}, {'all': 6, 'soon': 1, 'trip': 2, 'truck': 3, 'driver': 1})
+        self.start('driver')
+        self.assertEqual(self.client.get('/api/documents/').data['counts']['all'], 4)
 
     def test_the_demo_has_trucks_for_the_workshop(self):
         self.start()

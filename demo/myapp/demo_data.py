@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, Client, ClientLink, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle,
+    Cargo, CargoCheck, CargoPhoto, Client, ClientLink, Document, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -242,8 +242,28 @@ def fill(company, driver_user, sample):
             vehicle=truck, reported_by=who, part=part, safety=safety, note=note, reported_at=now - hours_ago * hour, location=Point(place[2], place[1]), place=place[0],
             trip=current if truck == trucks[0] else None)
 
+    # Counted cargo (see goods.py): one delivery is short, with another seal than at the pickup, and one is still on the way
+    def count(on_trip, stop, hours_ago, missing=0, damaged=0, seal='', note=''):
+        item, at = on_trip.cargo.get(), on_trip.pickup_location if stop == 'pickup' else on_trip.drop_off_location
+        return CargoCheck.objects.create(
+            trip=on_trip, driver=on_trip.driver, stop=stop, seal=seal, note=note, checked_at=now - hours_ago * hour, location=at,
+            place=next(town[0] for town in towns if town[2] == at.x),
+            lines=[{'name': item.description, 'planned': item.quantity, 'counted': item.quantity - missing, 'damaged': damaged}])
+    count(current, 'pickup', 2.9, seal='DEMO-7731')
+    count(delivered, 'pickup', 8.4, seal='DEMO-5520')
+    short = count(delivered, 'drop_off', 1.6, missing=3, damaged=2, seal='DEMO-5591', note='The doors were closed, but the seal was not ours.')
+
     # Receipts for the last three fill-ups. Two have the same photo, so there is something to check (see pumps.py)
     paper = Path(__file__).with_name('demo_receipt.jpg').read_bytes()
+    CargoPhoto.objects.create(check_made=short, photo=paper)
+    # Papers to open (see documents.py). They all show the same made-up page, and one permit runs out soon.
+    for number, (owner, kind, name, expires) in enumerate((
+        ({'vehicle': trucks[0]}, 'insurance', '', None), ({'vehicle': trucks[1]}, 'permit', 'Road permit', days(12)),
+        ({'vehicle': trucks[0]}, 'permit', 'Road permit', days(200)), ({'driver': me}, 'licence', '', None), ({'trip': delivered}, 'delivery_note', '', None),
+        ({'trip': current}, 'waybill', '', None),
+    )):
+        file = paper + b'\n' * (number + 1)
+        Document.objects.create(company=company, kind=kind, name=name, expires_on=expires, file=file, size=len(file), fingerprint=sha256(file).hexdigest(), added_by=me.user, **owner)
     recent = FillUp.objects.filter(vehicle__company=company).order_by('-filled_at')[:3]
     for number, one in enumerate(recent):
         photo = paper if number < 2 else paper + b'\n'

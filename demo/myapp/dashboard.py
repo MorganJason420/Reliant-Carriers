@@ -8,6 +8,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
+from .documents import owner_of, running_out
 from .fuel import METRIC, UNITS, show_miles
 from .hours import hours_left
 from .models import Driver, FillUp, Membership, Trips, TripStep
@@ -46,7 +47,7 @@ def is_late(trip, now):
 
 
 def papers_running_out(company):
-    """Truck papers and licences that have expired or soon will, the most urgent first."""
+    """Truck papers, licences and saved documents that have expired or soon will, the most urgent first."""
     last_day = timezone.localdate() + timedelta(days=EXPIRES_SOON_DAYS)
     papers = []
     for name, label in DOCUMENTS.items():
@@ -54,6 +55,7 @@ def papers_running_out(company):
         papers += [(getattr(truck, name), truck.registration_number, label, 'fleet', truck.id) for truck in trucks]
     drivers = company.drivers.filter(licence_expiry__lte=last_day).exclude(user__is_active=False)
     papers += [(driver.licence_expiry, person_name(driver), 'licence', 'drivers', driver.id) for driver in drivers]
+    papers += [(one.expires_on, owner_of(one)[2], one.name or one.get_kind_display().lower(), 'documents', one.id) for one in running_out(company, last_day)]
     return [
         {'id': record_id, 'name': name, 'document': label, 'page': page, 'expiry': ExpiryField().to_representation(expiry)}
         for expiry, name, label, page, record_id in sorted(papers)

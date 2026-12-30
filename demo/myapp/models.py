@@ -403,6 +403,97 @@ class TripStep(PlacedRecord):
         return f"Trip {self.trip_id}: {self.get_kind_display()}"
 
 
+class CargoCheck(PlacedRecord):
+    """
+    The goods as a driver counted them at one stop, or a new seal on the way. Never changed afterwards: counting again adds
+    a new check, and the latest one counts. What does not match is worked out in goods.py, not saved.
+    """
+    class Stop(models.TextChoices):
+        PICKUP = 'pickup', 'Pickup'
+        ON_WAY = 'on_way', 'On the way'
+        DROP_OFF = 'drop_off', 'Delivery'
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='cargo_checks')
+    driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    stop = models.CharField(max_length=20, choices=Stop.choices)
+    # [{name, planned, counted, damaged}]. planned is copied from the trip, so changing the trip later can't change a check.
+    lines = models.JSONField(default=list, blank=True)
+    seal = models.CharField(max_length=60, blank=True, help_text="Empty when there was none")
+    note = models.CharField(max_length=300, blank=True)
+    checked_at = models.DateTimeField(default=now)
+    sent_at = models.DateTimeField(null=True, blank=True, help_text="Only if the phone had no signal, and sent it later")
+    phone_key = models.CharField(max_length=40, blank=True, editable=False)
+    # Only when something did not match, and the office wrote how it ended
+    settled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    settled_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ['checked_at', 'id']
+
+    def __str__(self):
+        return f"Trip {self.trip_id}: cargo check, {self.get_stop_display().lower()}"
+
+
+class CargoPhoto(models.Model):
+    """Kept in the database like a FuelReceipt: private, in every backup, and never replaced. Read it with defer('photo')."""
+    check_made = models.ForeignKey(CargoCheck, on_delete=models.CASCADE, related_name='photos')
+    photo = models.BinaryField()
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return f"Cargo photo {self.id}"
+
+
+class Document(models.Model):
+    """A paper kept with one trip, truck or driver: a photo or a PDF. See documents.py for who can open it."""
+    class Kind(models.TextChoices):
+        DELIVERY_NOTE = 'delivery_note', 'Delivery note'
+        WAYBILL = 'waybill', 'Waybill, CMR or bill of lading'
+        CUSTOMS = 'customs', 'Customs paper'
+        PERMIT = 'permit', 'Permit'
+        INSURANCE = 'insurance', 'Insurance'
+        REGISTRATION = 'registration', 'Registration'
+        INSPECTION = 'inspection', 'Inspection'
+        LICENCE = 'licence', 'Driving licence'
+        PASSPORT = 'passport', 'Passport, visa or ID'
+        CONTRACT = 'contract', 'Contract'
+        OTHER = 'other', 'Something else'
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='documents')
+    # Exactly one of these three
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, null=True, blank=True, related_name='documents')
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, null=True, blank=True, related_name='documents')
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, null=True, blank=True, related_name='documents')
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    name = models.CharField(max_length=100, blank=True)
+    expires_on = models.DateField(null=True, blank=True)
+    office_only = models.BooleanField(default=False, help_text="Drivers can't see it")
+    file = models.BinaryField()  # read with defer('file') where only the rest is needed
+    is_pdf = models.BooleanField(default=False)
+    size = models.PositiveIntegerField(help_text="In bytes")
+    fingerprint = models.CharField(max_length=64, help_text="The same for the same file")
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-added_at', '-id']
+        constraints = [
+            models.CheckConstraint(name='document_has_one_owner', condition=(
+                models.Q(trip__isnull=False, vehicle=None, driver=None) | models.Q(trip=None, vehicle__isnull=False, driver=None)
+                | models.Q(trip=None, vehicle=None, driver__isnull=False))),
+        ]
+
+    @property
+    def label(self):
+        return self.name or self.get_kind_display()
+
+    def __str__(self):
+        return f"{self.label} {self.id}"
+
+
 class StopRating(models.Model):
     """What a driver found at one stop of a trip. Yes, no, or empty for a question they skipped. See sites.py."""
     trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='stop_ratings')
