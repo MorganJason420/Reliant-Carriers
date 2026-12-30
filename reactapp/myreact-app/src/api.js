@@ -125,6 +125,7 @@ export const checkAskLink = (code) => axios.post(`${API_URL}/api/ask/`, { code }
 export const askForTruck = (request) => axios.post(`${API_URL}/api/ask/`, request);
 export const findAskTowns = (code, q) => axios.post(`${API_URL}/api/ask/towns/`, { code, q });
 export const getAgent = () => axios.get(`${API_URL}/api/agent/`, withToken());
+export const getAgentToday = () => axios.get(`${API_URL}/api/agent/today/`, withToken()); // with the answers of ask.py
 export const getAgentHistory = (page) => axios.get(`${API_URL}/api/agent/?show=history&page=${page}`, withToken());
 export const decideSuggestion = (id, decision) => axios.post(`${API_URL}/api/agent/${encodeURIComponent(id)}/`, decision, withToken());
 export const getMoney = (days) => axios.get(`${API_URL}/api/money/?days=${days}`, withToken());

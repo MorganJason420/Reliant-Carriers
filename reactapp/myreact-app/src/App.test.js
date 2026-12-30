@@ -2535,6 +2535,29 @@ describe('operations agent', () => {
     expect(axios.get.mock.calls.some(([url]) => url === `${URL}?show=history&page=1`)).toBe(true);
   });
 
+  test('questions are answered from the records, with the way to the fix', async () => {
+    const others = axios.get.getMockImplementation();
+    const row = { name: 'Juja to Embu', text: 'The drop-off was planned 4h 0m ago.', link: '/trips/3', status: 'expired', fix: 5 };
+    const answers = [
+      { key: 'problems', question: "What are today's biggest problems?", count: 1, text: '1 thing is waiting.', note: '', rows: [], more: 0 },
+      { key: 'late', question: 'Which trips are late?', count: 2, text: '2 trips are late now.', note: 'By the plan.', rows: [row, { ...row, name: 'Embu to Juja', link: '/trips/4', fix: 99 }], more: 3 },
+    ];
+    axios.get.mockImplementation((url) => (url === `${URL}today/`
+      ? Promise.resolve({ data: { suggestions: [late], total: 1, briefing: '2 trucks are on the road.', checked_at: '2026-02-05T08:00:00Z', answers } }) : others(url)));
+    openAs('owner', '/agent');
+    expect(await screen.findByText('2 trucks are on the road.')).toBeInTheDocument();
+    expect(screen.getByText('1 thing is waiting.')).toBeInTheDocument();
+    const question = screen.getByRole('button', { name: '2 Which trips are late?' });
+    fireEvent.click(question);
+    expect(question).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('2 trips are late now.')).toBeInTheDocument();
+    expect(screen.getByText('And 3 more.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Embu to Juja' })).toHaveAttribute('href', '/trips/4');
+    expect(screen.queryByRole('button', { name: 'See the fix for Embu to Juja' })).toBeNull(); // already decided
+    fireEvent.click(screen.getByRole('button', { name: 'See the fix for Juja to Embu' }));
+    expect((await screen.findByRole('heading', { name: /Past its drop-off time/ })).closest('li')).toHaveFocus();
+  });
+
   test('the control room shows the most urgent ones', async () => {
     answer([late, swap]);
     openAs('dispatcher', ADMIN_HOME);

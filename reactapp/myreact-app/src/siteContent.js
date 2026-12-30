@@ -11,12 +11,12 @@ export const features = [
     points: [
       ['Messages, already written', 'For a late trip, a held truck or an unpaid invoice. Change the words if you like.'],
       ['When a driver says no', 'It finds the next best one. If the reason is safety, it asks you to fix the problem before anyone else goes.'],
-      ['Rest before it is too late', 'It warns about drivers near their limit, and trips planned too tight to rest.'],
+      ['Ask about your day', 'Tap a question, like which trucks are free or which trips are late. The answer comes from your own records.'],
       ['Another truck', 'If papers run out before a trip ends, it looks for a free truck with valid ones.'],
       ['Invoices nobody made', 'It prepares the invoice for a completed trip, with the waiting fee.'],
       ['Nothing without you', 'Each fix waits until a person approves or dismisses it.'],
     ],
-    steps: ['The agent checks your records.', 'It explains the problem and prepares a fix.', 'You approve, change or dismiss it.', 'The decision is saved.'],
+    steps: ['The agent checks your records.', 'It answers your questions, explains problems and prepares a fix.', 'You approve, change or dismiss it.', 'The decision is saved.'],
     note: 'The agent follows fixed rules, not AI. It does not send messages itself: they open in your own WhatsApp or email.',
   },
   {
@@ -298,7 +298,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to nine everyday questions']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

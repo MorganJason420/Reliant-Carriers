@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '../components.css';
-import { decideSuggestion, getAgent, getAgentHistory } from '../api';
+import { decideSuggestion, getAgent, getAgentHistory, getAgentToday } from '../api';
 import { formatDate, formatMoney, formatTime } from '../tripText';
 import { useLive } from '../useLive';
+import AskAgent from './AskAgent';
 import { SendButtons } from './SendButtons';
 import { Lamp } from './TruckParts';
 
@@ -67,7 +68,7 @@ function Suggestion({ suggestion, onDecided, onOutdated, onLogout }) {
     };
 
     return (
-        <li className="trip-section suggestion">
+        <li className="trip-section suggestion" id={`suggestion-${suggestion.id}`} tabIndex={-1}>
             <h2><Lamp status={suggestion.urgent ? 'expired' : 'expires_soon'} /><span>{suggestion.title}{suggestion.urgent && <span className="screen-reader"> (urgent)</span>}</span></h2>
             <p>{suggestion.reason}</p>
             {offer.regular && <p className="trip-note">{[`Pickup ${offer.regular.pickup_time.slice(11, 16)}, drop-off ${formatDate(offer.regular.drop_off_time.slice(0, 10))} ${offer.regular.drop_off_time.slice(11, 16)}, local times`, offer.regular.client, offer.regular.cargo].filter(Boolean).join(' | ')}</p>}
@@ -106,10 +107,10 @@ function Decided({ suggestion }) {
     );
 }
 
-function ToDecide({ onLogout }) {
-    const { data, message, reload } = useLive(getAgent, onLogout, 'We could not load the suggestions. Please check your connection.');
+function Today({ onLogout }) {
+    const { data, message, reload } = useLive(getAgentToday, onLogout, 'We could not load the agent. Please check your connection.');
     const [decided, setDecided] = useState(null);
-    const suggestions = data?.suggestions;
+    const suggestions = data?.suggestions.filter(({ id }) => id !== decided?.id);
     const handleDecided = (suggestion) => {
         setDecided(suggestion);
         window.scrollTo(0, 0); // where the result is
@@ -119,15 +120,16 @@ function ToDecide({ onLogout }) {
         <>
             <p role="status">{message}</p>
             {decided && <Decided key={decided.id} suggestion={decided} />}
-            {suggestions?.length === 0 && <section className="trip-section"><p>Nothing to decide. Trips, papers and deliveries all look fine.</p></section>}
+            {data?.answers && <AskAgent data={data} openFixes={suggestions.map(({ id }) => id)} />}
+            {data?.suggestions.length === 0 && <section className="trip-section"><p>Nothing to decide. Trips, papers and deliveries all look fine.</p></section>}
             {suggestions?.length > 0 && (
                 <ul className="suggestions">
-                    {suggestions.filter(({ id }) => id !== decided?.id).map((suggestion) => (
+                    {suggestions.map((suggestion) => (
                         <Suggestion key={suggestion.id} suggestion={suggestion} onDecided={handleDecided} onOutdated={reload} onLogout={onLogout} />
                     ))}
                 </ul>
             )}
-            {data?.total > suggestions?.length && <p className="trip-note">Showing the first {suggestions.length} of {data.total}. The rest appear as you decide.</p>}
+            {data?.total > data?.suggestions.length && <p className="trip-note">Showing the first {data.suggestions.length} of {data.total}. The rest appear as you decide.</p>}
         </>
     );
 }
@@ -192,15 +194,15 @@ function AgentPage({ onLogout }) {
             <header className="page-head">
                 <div>
                     <h1 className="info-title">OPERATIONS AGENT</h1>
-                    <p>It finds problems and prepares the fix. Nothing happens until you approve it.</p>
+                    <p>Ask it about your day. It also finds problems and prepares the fix, and nothing happens until you approve it.</p>
                 </div>
             </header>
-            <div className="list-choice" role="group" aria-label="Which suggestions to show">
-                {[['open', 'To decide'], ['history', 'History']].map(([value, label]) => (
+            <div className="list-choice" role="group" aria-label="What to show">
+                {[['open', 'Today'], ['history', 'History']].map(([value, label]) => (
                     <button key={value} type="button" className="plain-button" aria-pressed={show === value} onClick={() => setShow(value)}>{label}</button>
                 ))}
             </div>
-            {show === 'open' ? <ToDecide onLogout={onLogout} /> : <History onLogout={onLogout} />}
+            {show === 'open' ? <Today onLogout={onLogout} /> : <History onLogout={onLogout} />}
             <p className="trip-note">The agent follows fixed rules and your own records. It checks each time this page or the control room is open.</p>
         </div>
     );
