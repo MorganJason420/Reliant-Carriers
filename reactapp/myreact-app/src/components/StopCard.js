@@ -16,4 +16,20 @@ function StopCard({ stop, onClose }) {
     );
 }
 
+const warehouseKinds = { warehouse: 'Warehouse', logistics: 'Logistics site', port: 'Port or container yard' };
+
+// One of the world's warehouses, or one of the company's own
+export function WarehouseCard({ place, onClose, onAdd }) {
+    const name = place.name || 'Warehouse without a name';
+    return (
+        <section className="stop-card" aria-label={name}>
+            <button type="button" className="stop-close" aria-label="Close" onClick={onClose}>&times;</button>
+            <strong>{name}</strong>
+            <span>{place.isMine ? [place.kind_name, place.hours, place.phone].filter(Boolean).join(', ') : `${warehouseKinds[place.kind]}, from OpenStreetMap`}</span>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`} target="_blank" rel="noopener noreferrer">Directions in Google Maps</a>
+            {onAdd && <button type="button" className="plain-button" onClick={onAdd}>Add to our places</button>}
+        </section>
+    );
+}
+
 export default StopCard;

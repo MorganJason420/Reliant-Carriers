@@ -4,7 +4,7 @@ import '../components.css';
 import { getCargo, getSteps, getTrip } from '../api';
 import { checkNames, countText } from '../cargoText';
 import { formatMinutes } from '../dutyTime';
-import { stepNames, stopNames, waitingText } from '../stepText';
+import { gateText, stepNames, stopNames, waitingText } from '../stepText';
 import { formatTime, placeName, tripTitle } from '../tripText';
 import { Signature } from './SignaturePad';
 
@@ -60,7 +60,7 @@ function Report({ trip, data, cargo }) {
                             <tr key={step.kind}>
                                 <th scope="row">{stepNames[step.kind]}</th>
                                 <td>{formatTime(step.happened_at)}{step.sent_at && ` (sent later, ${formatTime(step.sent_at)})`}</td>
-                                <td>{step.lat == null ? 'Location not shared' : `${step.place ? `Near ${step.place} ` : ''}(${step.lat.toFixed(4)}, ${step.lng.toFixed(4)})`}</td>
+                                <td>{step.lat == null ? 'Location not shared' : `${step.place ? `Near ${step.place} ` : ''}(${step.lat.toFixed(4)}, ${step.lng.toFixed(4)})`}{gateText(step) && `, ${gateText(step)}`}</td>
                                 <td>{step.by || 'Not known'}</td>
                             </tr>
                         ))}

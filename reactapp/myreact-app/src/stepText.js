@@ -1,6 +1,9 @@
 import { formatMinutes } from './dutyTime';
 
 // Wording for the steps in steps.py
+// How far the driver's phone was from the gate of an exact place, or nothing when nobody knows
+export const gateText = (step) => (step?.gate ? `${step.gate.metres < 1000 ? `${step.gate.metres} m` : `${(step.gate.metres / 1000).toFixed(1)} km`} from the gate of ${step.gate.name}` : '');
+
 export const stepNames = {
     arrived_pickup: 'Arrived at pickup',
     loaded: 'Loaded',

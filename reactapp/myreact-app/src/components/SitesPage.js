@@ -25,7 +25,7 @@ function Site({ site }) {
                 <h2>{site.client.name}</h2>
                 <span className={`chip ${colour}`}>{words}</span>
             </div>
-            <p className="trip-note">{stopNames[site.stop]} in {site.place || 'an unnamed place'}</p>
+            <p className="trip-note">{stopNames[site.stop]}{site.name && `: ${site.name},`} in {site.place || 'an unnamed place'}</p>
             <p className="site-usual">{usualWait(site)}. <small>Free time agreed: {formatMinutes(site.free_minutes)}</small></p>
             <dl className="trip-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
             {site.worth && <p><strong>That time is worth {formatMoney(site.worth.amount, site.worth.currency)}</strong> at the waiting fee you agreed. Check that it was on your invoices.</p>}

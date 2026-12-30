@@ -4,7 +4,7 @@ import '../components.css';
 import { getSteps, saveRecord } from '../api';
 import { formatMinutes } from '../dutyTime';
 import { keepAndSend, useWaiting } from '../outbox';
-import { stepNames, stopNames, waitingText } from '../stepText';
+import { gateText, stepNames, stopNames, waitingText } from '../stepText';
 import { formatTime } from '../tripText';
 import { useLive } from '../useLive';
 import { useWhenSent } from '../useSaved';
@@ -145,6 +145,7 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
                             <span>
                                 {saved[kind] ? formatTime(saved[kind].happened_at) : kept[kind] ? `${formatTime(new Date(kept[kind].at).toISOString())}, kept on this phone` : 'Not recorded'}
                                 {saved[kind]?.place && `, near ${saved[kind].place}`}
+                                {gateText(saved[kind]) && `, ${gateText(saved[kind])}`}
                                 {saved[kind]?.receiver_name && `. Received by ${saved[kind].receiver_name}`}
                                 {saved[kind]?.sent_at && `. The phone had no signal and sent it ${formatTime(saved[kind].sent_at)}`}
                             </span>

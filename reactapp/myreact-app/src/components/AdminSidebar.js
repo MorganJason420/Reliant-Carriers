@@ -9,6 +9,7 @@ function AdminSidebar({ user, unread, onLogout }) {
                 <MenuLink to="/agent" icon="agent">Agent</MenuLink>
                 <MenuLink to="/sos" icon="sos">SOS alerts</MenuLink>
                 <MenuLink to="/map" icon="map">Map</MenuLink>
+                <MenuLink to="/warehouses" icon="warehouse">Warehouses</MenuLink>
                 <MenuLink to="/trips" icon="trips">Trips</MenuLink>
                 <MenuLink to="/regular" icon="repeat">Regular trips</MenuLink>
                 <MenuLink to="/requests" icon="inbox">Requests</MenuLink>

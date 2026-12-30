@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../components.css';
-import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getRegularDay, planRegularDay, getUnits, saveRecord } from '../api';
+import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getRegularDay, planRegularDay, getUnits, getWarehouses, saveRecord } from '../api';
 import { statuses } from '../tripText';
 import FormBox from './FormBox';
 import LoadMatcher from './LoadMatcher';
@@ -23,6 +23,7 @@ const emptyCargo = { description: '', quantity: 1, weight_kg: '', notes: '' };
 let nextKey = 0;
 const withKey = (item) => ({ ...item, weight_kg: item.weight_kg ?? '', key: nextKey++ }); // tells React which row is which
 
+const stops = ['pickup', 'drop_off'];
 const people = ['driver', 'co_driver', 'vehicle', 'client'];
 
 function CargoRows({ cargo, errors, onChange }) {
@@ -58,17 +59,17 @@ const NEW_CLIENT = 'new';
 const atHour = (day, hour) => (day ? `${day}T${hour}` : '');
 
 // How far it is by road between the two towns chosen, to copy into the distance box
-function RoadHint({ start, end, onUse }) {
+function RoadHint({ ends, onUse }) {
     const [road, setRoad] = useState(null);
     useEffect(() => {
         setRoad(null);
-        if (!start || !end) return undefined;
+        if (!ends) return undefined;
         let isCurrent = true;
-        getRoadBetween(start, end).then(({ data }) => { if (isCurrent) setRoad(data); }).catch(() => {}); // only a help
+        getRoadBetween(JSON.parse(ends)).then(({ data }) => { if (isCurrent) setRoad(data); }).catch(() => {}); // only a help
         return () => { isCurrent = false; };
-    }, [start, end]);
+    }, [ends]);
     if (!road) return null;
-    if (!road.distance) return <p className="trip-note" role="status">We found no road between these towns.</p>;
+    if (!road.distance) return <p className="trip-note" role="status">We found no road between these places.</p>;
     const { value, unit } = road.distance;
     return (
         <p className="trip-note road-hint" role="status">
@@ -88,6 +89,8 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
         pickup_time: request ? atHour(request.pickup_date, '08:00') : toBox((trip || day)?.pickup_time),
         drop_off_time: request ? atHour(request.drop_off_date, '17:00') : toBox((trip || day)?.drop_off_time),
         distance: trip?.distance ?? '',
+        pickup_site: trip?.pickup_site ?? '',
+        drop_off_site: trip?.drop_off_site ?? '',
         ask_driver: trip || day ? Boolean((trip || day).ask_driver) : true,
         ...Object.fromEntries(people.map((name) => [name, (trip || day)?.[name] ?? ''])),
         ...(request && { client: request.client ?? NEW_CLIENT }),
@@ -105,7 +108,8 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
     const handleSubmit = async (e) => {
         e.preventDefault();
         const missing = {};
-        for (const [name, saved] of [['pickup_town', trip?.pickup_location], ['drop_off_town', trip?.drop_off_location]]) {
+        for (const [name, saved, site] of [['pickup_town', trip?.pickup_location, form.pickup_site], ['drop_off_town', trip?.drop_off_location, form.drop_off_site]]) {
+            if (site) continue; // the exact place says it all
             // null means something was typed but no town was chosen
             if (towns[name] === null || (!towns[name] && !saved)) missing[name] = 'Choose a town from the list.';
         }
@@ -119,6 +123,8 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
             distance: form.distance === '' ? null : form.distance,
             ...Object.fromEntries(people.map((name) => [name, form[name] === '' ? null : Number(form[name])])),
             ...Object.fromEntries(Object.entries(towns).map(([name, town]) => [name, town?.id])),
+            // Only when there is something to say, or something to forget
+            ...Object.fromEntries(stops.map((stop) => `${stop}_site`).filter((name) => form[name] || trip?.[name]).map((name) => [name, form[name] ? Number(form[name]) : null])),
             cargo: cargo.map(({ key, ...item }) => ({ ...item, weight_kg: item.weight_kg === '' ? null : item.weight_kg })),
         };
         if (form.client === NEW_CLIENT) Object.assign(details, { client: null, new_client: true });
@@ -148,12 +154,18 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
     });
     // What the matcher needs to know. null until there is enough to go on.
     const weight = cargo.reduce((total, item) => total + (Number(item.weight_kg) || 0), 0);
-    const hasPlaces = ['pickup_town', 'drop_off_town'].every((name) => towns[name] || (trip && towns[name] === undefined));
+    const isSaved = (stop) => trip && towns[`${stop}_town`] === undefined && String(form[`${stop}_site`]) === String(trip[`${stop}_site`] ?? '');
+    const hasPlaces = stops.every((stop) => form[`${stop}_site`] || towns[`${stop}_town`] || isSaved(stop));
     const load = hasPlaces && form.pickup_time ? {
-        ...(towns.pickup_town && { pickup: towns.pickup_town.id }), ...(towns.drop_off_town && { drop_off: towns.drop_off_town.id }),
+        ...Object.fromEntries(stops.flatMap((stop) => (form[`${stop}_site`] ? [[`${stop}_site`, form[`${stop}_site`]]] : towns[`${stop}_town`] ? [[stop, towns[`${stop}_town`].id]] : []))),
         start: toUtc(form.pickup_time), ...(form.drop_off_time && { end: toUtc(form.drop_off_time) }),
         ...(weight > 0 && { weight }), ...(form.client && form.client !== NEW_CLIENT && { client: form.client }), ...(trip && { trip: trip.id }),
     } : null;
+    const endOf = (stop, name) => (form[`${stop}_site`] ? { [`${name}_site`]: form[`${stop}_site`] } : towns[`${stop}_town`] ? { [name]: towns[`${stop}_town`].id } : null);
+    const ends = [endOf('pickup', 'start'), endOf('drop_off', 'end')];
+    const places = choices.places
+        .filter((place) => !place.is_closed || [trip?.pickup_site, trip?.drop_off_site].includes(place.id))
+        .map((place) => [place.id, place.town ? `${place.name} (${place.town})` : place.name]);
     // Someone whose access was removed stays on the trips they already have
     const drivers = (name) => choices.drivers
         .filter((driver) => driver.can_drive || driver.id === trip?.[name])
@@ -164,15 +176,19 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
             <section className="trip-section">
                 <h2>JOURNEY</h2>
                 <div className="profile-form fuel-form">
-                    <TownPicker label="Pickup town" current={trip && (trip.pickup_location.place || 'a place with no town nearby')} {...town('pickup_town')} />
-                    <TownPicker label="Drop-off town" current={trip && (trip.drop_off_location.place || 'a place with no town nearby')} {...town('drop_off_town')} />
+                    {[['pickup', 'Pickup'], ['drop_off', 'Drop-off']].map(([stop, name]) => (
+                        <div key={stop} className="stop-choice">
+                            {!form[`${stop}_site`] && <TownPicker label={`${name} town`} current={trip && (trip[`${stop}_location`].place || 'a place with no town nearby')} {...town(`${stop}_town`)} />}
+                            {places.length > 0 && <FormBox label={`${name} at one of your places`} type="select" options={places} optionalLabel="Only the town" {...box(`${stop}_site`)} />}
+                        </div>
+                    ))}
                     <FormBox label="Pickup time" type="datetime-local" required {...box('pickup_time')} />
                     <FormBox label="Drop-off time" type="datetime-local" required {...box('drop_off_time')} />
                     <FormBox label={`Distance (${units.distance})`} type="number" min="0.1" step="0.1" {...box('distance')} />
                     {trip && <FormBox label="Status" type="select" options={Object.entries(statuses)} required {...box('status')} />}
                 </div>
-                <RoadHint start={towns.pickup_town?.id} end={towns.drop_off_town?.id} onUse={(distance) => setForm({ ...form, distance })} />
-                <p className="trip-note">Times are in your own time zone.</p>
+                <RoadHint ends={ends.every(Boolean) ? JSON.stringify(Object.assign({}, ...ends)) : ''} onUse={(distance) => setForm({ ...form, distance })} />
+                <p className="trip-note">Times are in your own time zone. {places.length ? 'With one of your places, the driver goes to its gate and sees what to know there.' : <>For an exact gate, add it under <Link className="back-link" to="/warehouses">Warehouses</Link> first.</>}</p>
             </section>
 
             <section className="trip-section">
@@ -222,8 +238,8 @@ function TripFormPage({ onLogout }) {
 
     useEffect(() => {
         const kinds = ['vehicles', 'clients', 'drivers'];
-        Promise.all([tripId ? getOfficeTrip(tripId) : null, !tripId && requestId ? getLoadRequest(requestId) : null, !tripId && regularId && regularDay ? getRegularDay(regularId, regularDay) : null, getUnits(), ...kinds.map(getRecords)])
-            .then(([trip, request, day, units, vehicles, clients, drivers]) => {
+        Promise.all([tripId ? getOfficeTrip(tripId) : null, !tripId && requestId ? getLoadRequest(requestId) : null, !tripId && regularId && regularDay ? getRegularDay(regularId, regularDay) : null, getUnits(), getWarehouses().catch(() => null), ...kinds.map(getRecords)])
+            .then(([trip, request, day, units, places, vehicles, clients, drivers]) => {
                 if (request && request.data.status !== 'open') {
                     setMessage('Someone has already answered this request.');
                     return;
@@ -233,7 +249,7 @@ function TripFormPage({ onLogout }) {
                     request: request && request.data,
                     day: day && { ...day.data, regular: regularId },
                     units: units.data,
-                    choices: { vehicles: vehicles.data, clients: clients.data, drivers: drivers.data.drivers },
+                    choices: { vehicles: vehicles.data, clients: clients.data, drivers: drivers.data.drivers, places: places?.data?.places || [] },
                 });
                 setMessage('');
             })

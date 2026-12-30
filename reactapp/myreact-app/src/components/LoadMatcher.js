@@ -87,7 +87,7 @@ function LoadMatcher({ load, chosen = {}, startNow, label = chooseLabel, onChoos
                 </label>
                 <button type="button" className="orange-button" disabled={!load || isLooking} onClick={look}>Find the best truck and driver</button>
             </div>
-            {!load && <p className="trip-note">Choose both towns and a pickup time first. Cargo weight and a drop-off time make the answer better.</p>}
+            {!load && <p className="trip-note">Choose both places and a pickup time first. Cargo weight and a drop-off time make the answer better.</p>}
             <p role="status">{message || (isOld ? 'You changed the trip, so look again.' : '')}</p>
             {found && !isOld && (
                 <>

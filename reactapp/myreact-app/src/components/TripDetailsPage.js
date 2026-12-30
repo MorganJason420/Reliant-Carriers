@@ -10,6 +10,7 @@ import { DocumentSection } from './Documents';
 import DutyLog from './DutyLog';
 import ExpenseLog from './ExpenseLog';
 import Expiry from './Expiry';
+import GateCards from './GateCards';
 import FuelLog from './FuelLog';
 import ShareTrip from './ShareTrip';
 import TripMap from './TripMap';
@@ -71,6 +72,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
 
             <TripMap trip={trip} isDriver={!isOffice} onLogout={onLogout} />
 
+            <GateCards key={`gates-${trip.id}`} trip={trip} />
             <TripSteps
                 key={`steps-${trip.id}`} tripId={trip.id} isOffice={isOffice} isClosed={['completed', 'cancelled'].includes(trip.status)}
                 isOnTripPage onChanged={onChanged} onLogout={onLogout}

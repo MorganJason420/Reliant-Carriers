@@ -27,6 +27,11 @@ const sources = {
     roads: ({ roads }) => collection(roads.filter(({ points }) => points.length > 1).flatMap(linesOf)),
     ends: ({ ends }) => collection(ends.map((end, index) => point(end, { name: index ? 'Drop-off' : 'Pickup' }))),
     stops: ({ stops }) => collection(stops.map((stop) => point(stop, { ...stop, number: stop.id, sign: picture(stop.kind) }))),
+    // The world's warehouses, and the company's own in orange
+    warehouses: ({ warehouses }) => collection(warehouses.map((one) => point(one, {
+        key: one.key, name: one.name, isMine: Boolean(one.isMine), sign: picture(one.isMine ? 'warehouse-mine' : one.kind === 'port' ? 'port' : 'warehouse'),
+    }))),
+    pin: ({ pin }) => collection(pin ? [point(pin, {})] : []),
     trucks: ({ trucks }) => collection(trucks.map((truck) => point(truck, { id: truck.id, name: truck.name, sign: picture(truck.is_late ? 'truck-late' : 'truck') }))),
     me: ({ me }) => collection(me ? [point(me, {})] : []),
 };
@@ -52,6 +57,15 @@ const layers = (isNight) => [
         },
         paint: labelPaint(isNight),
     },
+    {
+        id: 'warehouses', source: 'warehouses', type: 'symbol', paint: labelPaint(isNight),
+        layout: {
+            ...label, 'icon-image': ['get', 'sign'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.32, 14, 0.62], 'icon-padding': 1,
+            'text-field': ['step', ['zoom'], ['case', ['get', 'isMine'], ['get', 'name'], ''], 10, ['get', 'name']],
+            'symbol-sort-key': ['case', ['get', 'isMine'], 0, ['==', ['get', 'name'], ''], 2, 1],
+        },
+    },
+    { id: 'pin', source: 'pin', type: 'circle', paint: { 'circle-radius': 9, 'circle-color': colours.ahead, 'circle-stroke-width': 4, 'circle-stroke-color': '#1a1a1a' } },
     { id: 'ends', source: 'ends', type: 'circle', paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-width': 4, 'circle-stroke-color': '#1a1a1a' } },
     {
         id: 'trucks', source: 'trucks', type: 'symbol', paint: labelPaint(isNight),

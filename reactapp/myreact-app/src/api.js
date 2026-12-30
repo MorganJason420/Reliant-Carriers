@@ -60,7 +60,8 @@ export const findMapTowns = (typed) => axios.get(`${API_URL}/api/map/towns/?q=${
 export const trafficUrl = `${API_URL}/api/map/traffic/{z}/{x}/{y}.png`;
 export const trafficHeaders = () => withToken().headers;
 export const getRoutes = () => axios.get(`${API_URL}/api/office/routes/`, withToken());
-export const getRoadBetween = (start, end) => axios.get(`${API_URL}/api/office/road/?${new URLSearchParams({ start, end })}`, withToken());
+// ends is { start, end }, with start_site or end_site instead for an exact place
+export const getRoadBetween = (ends) => axios.get(`${API_URL}/api/office/road/?${new URLSearchParams(ends)}`, withToken());
 export const getExpenses = (id) => axios.get(trip(id, 'expenses/'), withToken());
 export const addExpense = (id, expense) => axios.post(trip(id, 'expenses/'), expense, notForever());
 export const removeExpense = (id, expenseId) => axios.delete(trip(id, `expenses/${expenseId}/`), withToken());
@@ -120,6 +121,7 @@ export const declineRequest = (id) => axios.post(requests(`${encodeURIComponent(
 // For clients without an account, so without a token. The code from the link goes in the body.
 export const followTrip = (code) => axios.post(`${API_URL}/api/follow/`, { code });
 export const openBill = (code) => axios.post(`${API_URL}/api/bill/`, { code });
+export const openStatement = (code) => axios.post(`${API_URL}/api/statement/`, { code });
 export const answerBill = (answer) => axios.post(`${API_URL}/api/bill/answer/`, answer);
 export const checkAskLink = (code) => axios.post(`${API_URL}/api/ask/`, { code });
 export const askForTruck = (request) => axios.post(`${API_URL}/api/ask/`, request);
@@ -135,6 +137,19 @@ export const changeInvoice = (id, action, details) => axios.patch(`${API_URL}/ap
 const invoice = (id, path) => `${API_URL}/api/invoices/${encodeURIComponent(id)}/${path}/`;
 export const getInvoiceLink = (id) => axios.get(invoice(id, 'link'), withToken());
 export const switchInvoiceLink = (id, isOn) => (isOn ? axios.post(invoice(id, 'link'), {}, withToken()) : axios.delete(invoice(id, 'link'), withToken()));
+export const getWorldWarehouses = (view) => axios.get(`${API_URL}/api/warehouses/world/?${new URLSearchParams(view)}`, withToken());
+// near is { lat, lng } to get the nearest first, or nothing
+export const findWarehouses = (q, near) => axios.get(`${API_URL}/api/warehouses/find/?${new URLSearchParams({ q, ...(near && { lat: near.lat, lng: near.lng }) })}`, withToken());
+export const getWarehouses = () => axios.get(`${API_URL}/api/warehouses/`, withToken());
+export const saveWarehouse = (id, details) => (id ? axios.patch(`${API_URL}/api/warehouses/${id}/`, details, withToken()) : axios.post(`${API_URL}/api/warehouses/`, details, withToken()));
+export const removeWarehouse = (id) => axios.delete(`${API_URL}/api/warehouses/${id}/`, withToken());
+export const addWarehousePhoto = (id, photo) => axios.post(`${API_URL}/api/warehouses/${id}/photos/`, { photo }, withToken());
+export const getWarehousePhoto = (id) => axios.get(`${API_URL}/api/warehouses/photos/${id}/`, { ...withToken(), responseType: 'blob' });
+export const removeWarehousePhoto = (id) => axios.delete(`${API_URL}/api/warehouses/photos/${id}/`, withToken());
+export const getStatements = (month) => axios.get(`${API_URL}/api/statements/${month ? `?month=${encodeURIComponent(month)}` : ''}`, withToken());
+const statement = (client, month) => `${API_URL}/api/statements/${encodeURIComponent(client)}/${encodeURIComponent(month)}/`;
+export const getStatement = (client, month) => axios.get(statement(client, month), withToken());
+export const switchStatementLink = (client, month, isOn) => (isOn ? axios.post(statement(client, month), {}, withToken()) : axios.delete(statement(client, month), withToken()));
 export const replyToClient = (id, answer, reply) => axios.post(invoice(id, 'reply'), { answer, reply }, withToken());
 export const inviteToTeam = (invite) => axios.post(`${API_URL}/api/team/invites/`, invite, withToken());
 export const cancelInvite = (id) => axios.delete(`${API_URL}/api/team/invites/${id}/`, withToken());

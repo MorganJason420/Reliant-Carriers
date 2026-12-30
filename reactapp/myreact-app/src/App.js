@@ -33,6 +33,10 @@ import TripsPage from './components/TripsPage';
 import TripDetailsPage from './components/TripDetailsPage';
 import AskPage from './components/AskPage';
 import BillPage from './components/BillPage';
+import ClientStatementPage from './components/ClientStatementPage';
+import WarehousesPage from './components/WarehousesPage';
+import StatementPage from './components/StatementPage';
+import StatementsPage from './components/StatementsPage';
 import FollowPage from './components/FollowPage';
 import BordersPage from './components/BordersPage';
 import ReturnsPage from './components/ReturnsPage';
@@ -185,6 +189,7 @@ function App() {
               <Route path="/request" element={<AskPage />} />
               <Route path="/follow" element={<FollowPage />} />
               <Route path="/bill" element={<BillPage />} />
+              <Route path="/statement" element={<ClientStatementPage />} />
               <Route path="/forgot-password" element={user ? goHome : <ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage onConfirmed={loadEmail} />} />
               <Route path="/reset-password" element={<ResetPasswordPage onLogout={handleLogout} />} />
@@ -210,10 +215,13 @@ function App() {
               <Route path="/sites" element={isOffice(user) ? <SitesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/requests" element={isOffice(user) ? <RequestsPage isOwner={user.role === 'owner'} onLogout={handleLogout} /> : goHome} />
               <Route path="/money" element={user?.role === 'owner' ? <MoneyPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/statements" element={user?.role === 'owner' ? <StatementsPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/statements/:clientId/:month" element={user?.role === 'owner' ? <StatementPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices" element={user?.role === 'owner' ? <InvoicesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />
 
               <Route path="/fleet" element={isOffice(user) ? <FleetPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/warehouses" element={isOffice(user) ? <WarehousesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/documents" element={user ? <DocumentsPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
               <Route path="/maintenance" element={!user ? goHome : isOffice(user) ? <MaintenancePage onLogout={handleLogout} /> : <MyTruckPage onLogout={handleLogout} />} />
               <Route path="/maintenance/:truckId" element={isOffice(user) ? <TruckCarePage onLogout={handleLogout} /> : goHome} />

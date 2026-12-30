@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { getMapSettings, getStopsInView, trafficHeaders, trafficUrl } from '../api';
+import { getMapSettings, getStopsInView, getWorldWarehouses, trafficHeaders, trafficUrl } from '../api';
 import { dress, STYLES, update } from './mapLayers';
-import StopCard from './StopCard';
+import StopCard, { WarehouseCard } from './StopCard';
 
 const WORLD_STOPS_FROM = 8.5; // the zoom from which stops away from the route show too
 const TRAFFIC_EVERY = 2 * 60 * 1000;
@@ -13,7 +13,7 @@ const Chip = ({ isOn, children, ...rest }) => <button type="button" className="m
 
 // The map of every page. roads come from Django, and each of the others is a list of { lat, lng, ... }.
 // It shows bounds whenever boundsKey changes, and goes to target whenever that changes.
-function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = null, boundsKey, bounds = none, target, isFull = false, onTruck, children }) {
+function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = null, boundsKey, bounds = none, target, isFull = false, onTruck, warehouses = none, isAboutWarehouses = false, pin = null, onPoint, onAddWarehouse, children }) {
     const box = useRef(null);
     const map = useRef(null);
     const [library, setLibrary] = useState(null);
@@ -23,14 +23,21 @@ function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = 
     const [hasTrafficKey, setHasTrafficKey] = useState(null); // null until Django has answered
     const [nearby, setNearby] = useState(none);
     const [chosen, setChosen] = useState(null);
+    const [world, setWorld] = useState(none); // warehouses from OpenStreetMap
+    const [building, setBuilding] = useState(null); // the warehouse whose card is open
+    const hasWarehouses = isAboutWarehouses || Boolean(view.hasWarehouses);
+    const shownWarehouses = useMemo(() => [
+        ...(hasWarehouses ? world.map((one) => ({ ...one, key: `world-${one.id}` })) : none), ...warehouses.map((one) => ({ ...one, key: `mine-${one.id}`, isMine: true })),
+    ], [hasWarehouses, world, warehouses]);
 
     const shownStops = useMemo(() => {
         const known = new Set(stops.map(({ id }) => id));
         return view.hasStops ? [...stops, ...nearby.filter(({ id }) => !known.has(id))] : none;
     }, [stops, nearby, view.hasStops]);
-    const data = useMemo(() => ({ roads, ends, trucks, me, stops: shownStops }), [roads, ends, trucks, me, shownStops]);
+    const data = useMemo(() => ({ roads, ends, trucks, me, stops: shownStops, warehouses: shownWarehouses, pin }), [roads, ends, trucks, me, shownStops, shownWarehouses, pin]);
     const now = useRef({});
-    now.current = { data, view, onTruck, shownStops };
+    now.current = { data, view, onTruck, shownStops, shownWarehouses, onPoint, hasWarehouses };
+    const lookAgain = useRef(() => {});
 
     const change = (changes) => {
         const next = { ...view, ...changes };
@@ -73,9 +80,16 @@ function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = 
             dress(made, { isNight: now.current.view.isNight, data: now.current.data, trafficUrl: hasTrafficKey ? trafficUrl : null });
             setReady((count) => count + 1);
         });
-        made.on('click', 'stops', ({ features }) => setChosen(now.current.shownStops.find(({ id }) => id === features[0].properties.number) || null));
+        made.on('click', 'stops', ({ features }) => { if (!now.current.onPoint) setChosen(now.current.shownStops.find(({ id }) => id === features[0].properties.number) || null); });
         made.on('click', 'trucks', ({ features }) => now.current.onTruck?.(features[0].properties.id));
-        ['stops', 'trucks'].forEach((layer) => {
+        made.on('click', 'warehouses', ({ features }) => {
+            if (!now.current.onPoint) setBuilding(now.current.shownWarehouses.find(({ key }) => key === features[0].properties.key) || null);
+        });
+        made.on('click', ({ lngLat }) => {
+            const { lat, lng } = lngLat.wrap(); // the globe can be turned more than once
+            now.current.onPoint?.({ lat, lng });
+        });
+        ['stops', 'trucks', 'warehouses'].forEach((layer) => {
             made.on('mouseenter', layer, () => { made.getCanvas().style.cursor = 'pointer'; });
             made.on('mouseleave', layer, () => { made.getCanvas().style.cursor = ''; });
         });
@@ -86,14 +100,17 @@ function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = 
             const mine = asked;
             const seen = made.getBounds();
             const [west, south, east, north] = [seen.getWest(), seen.getSouth(), seen.getEast(), seen.getNorth()];
-            if (made.getZoom() < WORLD_STOPS_FROM || west < -180 || east > 180) { setNearby(none); return; }
+            if (made.getZoom() < WORLD_STOPS_FROM || west < -180 || east > 180) { setNearby(none); setWorld(none); return; }
             getStopsInView({ west, south, east, north }).then((answer) => { if (mine === asked) setNearby(answer.data); }).catch(() => {});
+            if (now.current.hasWarehouses) getWorldWarehouses({ west, south, east, north }).then((answer) => { if (mine === asked) setWorld(answer.data); }).catch(() => {});
         };
+        lookAgain.current = lookAround;
         made.on('moveend', lookAround);
         return () => { asked = -1; map.current = null; made.remove(); };
     }, [library, hasTrafficKey, isFull]);
 
     useEffect(() => { if (ready) update(map.current, data); }, [ready, data]);
+    useEffect(() => { if (ready && hasWarehouses) lookAgain.current(); }, [ready > 0, hasWarehouses]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const latestBounds = useRef(bounds);
     latestBounds.current = bounds;
@@ -108,7 +125,8 @@ function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = 
     useEffect(() => {
         if (!ready || !target) return;
         map.current.flyTo({ center: [target.lng, target.lat], zoom: target.zoom || 13 });
-        if (target.kind) setChosen(target);
+        if (target.isWarehouse) setBuilding(target);
+        else if (target.kind) setChosen(target);
     }, [ready > 0, target]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const isFirstStyle = useRef(true);
@@ -139,11 +157,13 @@ function RoadMap({ roads = none, ends = none, trucks = none, stops = none, me = 
                 <Chip isOn={view.isNight} onClick={() => change({ isNight: !view.isNight })}>Night</Chip>
                 <Chip isOn={view.isTilted} onClick={() => change({ isTilted: !view.isTilted })}>3D</Chip>
                 <Chip isOn={view.hasStops} onClick={() => change({ hasStops: !view.hasStops })}>Stops</Chip>
+                {!isAboutWarehouses && <Chip isOn={hasWarehouses} onClick={() => change({ hasWarehouses: !hasWarehouses })}>Warehouses</Chip>}
                 {hasTrafficKey && <Chip isOn={view.hasTraffic} onClick={() => change({ hasTraffic: !view.hasTraffic })}>Traffic</Chip>}
             </div>
             {showsTraffic && <p className="traffic-key"><i className="free" />Moving <i className="slow" />Slow <i className="stuck" />Queue</p>}
             {problem && <p className="map-problem" role="status">{problem}</p>}
             {chosen && <StopCard stop={chosen} onClose={() => setChosen(null)} />}
+            {building && <WarehouseCard place={building} onClose={() => setBuilding(null)} onAdd={!building.isMine && onAddWarehouse ? () => { setBuilding(null); onAddWarehouse(building); } : undefined} />}
             {children}
         </div>
     );

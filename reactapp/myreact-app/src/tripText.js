@@ -21,6 +21,10 @@ export const formatTime = (time) =>
 export const formatDate = (date) =>
     new Date(date).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
+// A month like 2026-11
+export const formatMonth = (month) =>
+    new Date(`${month}-01`).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 export const formatMoney = (cost, currency) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(cost);
 

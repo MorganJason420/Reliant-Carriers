@@ -117,8 +117,8 @@ describe('everyone lands on the right page', () => {
     [null, '/trips', '/login'],
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
-    ...['/request', '/follow', '/bill'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
-    ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/maintenance/5', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/request', '/follow', '/bill', '/statement'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
+    ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/warehouses', '/maintenance/5', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -131,7 +131,7 @@ describe('everyone lands on the right page', () => {
     ['dispatcher', DRIVER_HOME, ADMIN_HOME],
     ['dispatcher', '/team', ADMIN_HOME],
     ['driver', '/team', DRIVER_HOME],
-    ...['/money', '/invoices', '/invoices/4'].flatMap((page) => [
+    ...['/money', '/invoices', '/invoices/4', '/statements', '/statements/7/2026-01'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, ADMIN_HOME], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/team', '/login'],
@@ -2083,7 +2083,7 @@ describe('client requests and shared trips', () => {
     expect(body).toMatchObject({ code: 'secret-code', pickup_town: 11, drop_off_town: 12, pickup_date: '2030-01-05', drop_off_date: null, weight_kg: null });
   });
 
-  test.each([['/request#old', 'ASK FOR A TRUCK'], ['/follow#old', 'FOLLOW A DELIVERY'], ['/bill#old', 'YOUR INVOICE']])('%s says when the link is off', async (path, title) => {
+  test.each([['/request#old', 'ASK FOR A TRUCK'], ['/follow#old', 'FOLLOW A DELIVERY'], ['/bill#old', 'YOUR INVOICE'], ['/statement#old', 'YOUR STATEMENT']])('%s says when the link is off', async (path, title) => {
     axios.post.mockRejectedValue({ response: { status: 404, data: { detail: 'This link does not work any more.' } } });
     openAs(null, path);
     expect(await screen.findByText('This link does not work any more.')).toBeInTheDocument();
@@ -2819,6 +2819,174 @@ describe('money', () => {
     expect(screen.getByRole('link', { name: 'Juja to Embu' }).closest('li')).toHaveTextContent('Loss');
     expect(screen.getByText(/1 trip has no price/)).toBeInTheDocument();
     expect(screen.getByText(/Overdue: KES\s400\.00/)).toBeInTheDocument();
+  });
+});
+
+describe('warehouses', () => {
+  const API = 'http://localhost:8000/api/warehouses/';
+  const depot = {
+    id: 5, name: 'Tea Depot', kind: 'warehouse', kind_name: 'Warehouse', address: 'Lunga Lunga Road', phone: '+254 700 111', hours: '7:00 to 18:00', directions: 'Second gate',
+    has_parking: true, has_toilet: null, lat: -1.3, lng: 36.9, photos: [], is_closed: false, client: null, client_name: '', town: 'Nairobi', trips: 2,
+  };
+  const inWorld = { id: 9, lat: -1.31, lng: 36.85, kind: 'logistics', name: 'Container Depot' };
+  beforeEach(() => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      if (url.startsWith(`${API}world/`)) return Promise.resolve({ data: [inWorld] });
+      if (url.startsWith(`${API}find/`)) return Promise.resolve({ data: [{ ...inWorld, place: 'Nairobi' }] });
+      if (url === API) return Promise.resolve({ data: { kinds: [['warehouse', 'Warehouse'], ['port', 'Port']], places: [depot] } });
+      if (url.endsWith('/office/clients/')) return Promise.resolve({ data: [{ id: 7, company_name: 'Tea Exports' }] });
+      if (url.endsWith('/office/drivers/')) return Promise.resolve({ data: { drivers: [{ id: 1, name: 'Asha Test', can_drive: true }], without_profile: [] } });
+      if (url.endsWith('/office/vehicles/')) return Promise.resolve({ data: [] });
+      return others(url);
+    });
+  });
+  const pressMap = (point) => act(() => { theMap().handlers.click({ lngLat: { wrap: () => point } }); });
+
+  test('the office adds a place by pressing its gate on the map', async () => {
+    axios.post.mockResolvedValue({ data: { ...depot, id: 6, name: 'Port Store' } });
+    openAs('dispatcher', '/warehouses');
+    expect(await screen.findByRole('button', { name: /Tea Depot.*Nairobi.*2 trips/ })).toBeInTheDocument();
+    await waitFor(() => expect(onMap('warehouses').map(({ properties }) => [properties.name, properties.isMine])).toEqual([['Tea Depot', true]]));
+    clickButton('Add a place');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Port Store' } });
+    clickButton('Save');
+    expect(await screen.findByText(/Press the gate on the map, or type/)).toBeInTheDocument();
+    expect(axios.post).not.toHaveBeenCalled();
+    pressMap({ lat: -4.05, lng: 39.65 });
+    expect(screen.getByLabelText('Where the trucks go in')).toHaveValue('-4.050000, 39.650000');
+    expect(onMap('pin')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Truck parking'), { target: { value: 'false' } });
+    clickButton('Save');
+    expect(await screen.findByText('Port Store is saved.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([API, expect.objectContaining({ name: 'Port Store', lat: -4.05, lng: 39.65, has_parking: false, has_toilet: null, client: null })]);
+  });
+
+  test("a warehouse of the world can be found and added to the company's places", async () => {
+    openAs('owner', '/warehouses');
+    fireEvent.change(await screen.findByLabelText('Find a warehouse by name'), { target: { value: 'container' } });
+    clickButton('Search');
+    fireEvent.click(await screen.findByRole('button', { name: /Container Depot/ }));
+    expect(axios.get.mock.calls.some(([url]) => url === `${API}find/?q=container&lat=-1.3&lng=36.9`)).toBe(true); // near their own place
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to our places' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Container Depot');
+    expect(screen.getByLabelText('Where the trucks go in')).toHaveValue('-1.310000, 36.850000');
+  });
+
+  test('changing a place, with the reason when Django refuses it', async () => {
+    openAs('owner', '/warehouses');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change Tea Depot' }));
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument(); // trips have used it
+    axios.patch.mockRejectedValueOnce({ response: { status: 400, data: { name: ['You already have a place with this name.'] } } });
+    clickButton('Save');
+    expect(await screen.findByText('You already have a place with this name.')).toBeInTheDocument();
+    axios.patch.mockResolvedValueOnce({ data: { ...depot, is_closed: true } });
+    fireEvent.click(screen.getByLabelText('Not used any more'));
+    clickButton('Save');
+    expect(await screen.findByText('Tea Depot is saved.')).toBeInTheDocument();
+    expect(axios.patch.mock.calls[1].slice(0, 2)).toEqual([`${API}5/`, expect.objectContaining({ is_closed: true, lat: -1.3, lng: 36.9 })]);
+  });
+
+  test('a trip is planned from gate to gate, without choosing towns', async () => {
+    openAs('dispatcher', '/trips/new');
+    fireEvent.change(await screen.findByLabelText('Pickup at one of your places'), { target: { value: '5' } });
+    expect(screen.queryByLabelText('Pickup town')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Drop-off at one of your places'), { target: { value: '5' } });
+    await waitFor(() => expect(axios.get.mock.calls.some(([url]) => url.includes('/office/road/?start_site=5&end_site=5'))).toBe(true));
+  });
+
+  test('a driver sees the gate, and photos only load when asked for', async () => {
+    giveTrip({ ...bareTrip, pickup_site: { ...depot, photos: [1, 2] }, drop_off_site: null });
+    openAs('driver', '/trips/3');
+    const gate = (await screen.findByRole('heading', { name: 'AT THE GATE' })).closest('section');
+    expect(gate).toHaveTextContent('Pickup: Tea Depot');
+    expect(gate).toHaveTextContent('Second gate');
+    expect(within(gate).getByRole('link', { name: 'Call +254 700 111' })).toHaveAttribute('href', 'tel:+254700111');
+    expect(axios.get.mock.calls.some(([url]) => url.includes('/photos/'))).toBe(false);
+    fireEvent.click(within(gate).getByRole('button', { name: 'See 2 photos' }));
+    expect(axios.get.mock.calls.filter(([url]) => url.includes('/warehouses/photos/'))).toHaveLength(2);
+  });
+});
+
+describe('client statements', () => {
+  const API = 'http://localhost:8000/api/statements/';
+  const kes = {
+    currency: 'KES', opening: '500.00', invoiced: '1350.00', paid: '500.00', cancelled: '50.00', closing: '1300.00', overdue: '1100.00', owed_today: '1100.00',
+    lines: [{ id: 1, date: '2026-01-05', kind: 'payment', invoice: 'INV-0001', amount: '-500.00', balance: '0.00' }, { id: 2, date: '2026-01-06', kind: 'invoice', invoice: 'INV-0002', amount: '1100.00', balance: '1100.00' }],
+    open: [
+      { id: 2, invoice: 'INV-0002', due_on: '2026-01-20', amount: '1100.00', days_late: 11, paid_since: null, cancelled_since: null },
+      { id: 3, invoice: 'INV-0003', due_on: '2026-02-20', amount: '200.00', days_late: 0, paid_since: '2026-02-02', cancelled_since: null },
+    ],
+  };
+  const statement = {
+    company: 'Asha Haulage', client: 'Tea Exports', contact_person: 'Mary', month: '2026-01', made_on: '2026-02-05', is_so_far: false, currencies: [kes],
+    proofs: [{
+      id: 2, invoice: 'INV-0002', total: '1100.00', currency: 'KES', is_cancelled: false, pickup: 'Juja', drop_off: 'Embu', truck: 'KDA 123A', cargo: [{ description: 'Tea', quantity: 40 }],
+      delivered_at: '2026-01-06T09:00:00Z', receiver_name: 'Peter', is_signed: true, waited_minutes: 210, charged_minutes: 90, waiting_fee: '100.00', code: 'bill-code',
+    }],
+  };
+  const mine = { ...statement, not_billed: [], link: null, contact: { email: 'mary@example.com', phone: '+254 700' } };
+  const answer = (path, data) => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.startsWith(`${API}${path}`) ? Promise.resolve({ data }) : others(url)));
+  };
+
+  test('an owner sees every client of a month, and chooses another month', async () => {
+    const list = { month: '2026-01', months: ['2026-02', '2026-01'], is_so_far: false, without_client: 1, clients: [{ id: 7, client: 'Tea Exports', currencies: [kes], link: { opened_at: null } }] };
+    answer('', list);
+    openAs('owner', '/statements?month=2026-01');
+    const row = await screen.findByRole('link', { name: /Tea Exports/ });
+    expect(row).toHaveAttribute('href', '/statements/7/2026-01');
+    expect(row).toHaveTextContent(/KES\s1,300\.00.*KES\s1,100\.00 overdue/);
+    expect(row).toHaveTextContent('Link made, not opened yet');
+    expect(screen.getByText(/1 invoice is for a client you removed/)).toBeInTheDocument();
+    answer('', { ...list, month: '2026-02', clients: [], without_client: 0 });
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-02' } });
+    expect(await screen.findByText(/nobody owed you anything/)).toBeInTheDocument();
+    expect(axios.get.mock.calls.some(([url]) => url === `${API}?month=2026-02`)).toBe(true);
+  });
+
+  test('an owner reads a statement, shares it and switches it off', async () => {
+    answer('7/', { ...mine, not_billed: [{ id: 9, pickup: 'Voi', drop_off: 'Embu', drop_off_time: '2026-01-20T09:00:00Z' }] });
+    openAs('owner', '/statements/7/2026-01');
+    expect(await screen.findByRole('heading', { name: 'Statement for Tea Exports', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Owed at the end of the month').nextSibling).toHaveTextContent(/KES\s1,300\.00/);
+    expect(screen.getByText('11 days late')).toBeInTheDocument();
+    expect(screen.getByText('Paid on Feb 2, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Truck waited 3h 30m')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'INV-0002' })).toHaveAttribute('href', '/invoices/2');
+    expect(screen.getByRole('heading', { name: '1 DELIVERED TRIP HAS NO INVOICE' })).toBeInTheDocument();
+    axios.post.mockResolvedValue({ data: { ...mine, link: { code: 'abc', opened_at: null, works_until: '2026-05-05T09:00:00Z' } } });
+    clickButton('Create a private link');
+    expect(await screen.findByLabelText(/Private link/)).toHaveValue('http://localhost/statement#abc');
+    expect(screen.getByRole('link', { name: 'Open in WhatsApp' }).getAttribute('href')).toContain(encodeURIComponent('/statement#abc'));
+    expect(axios.post.mock.calls[0][0]).toBe(`${API}7/2026-01/`);
+    window.confirm = jest.fn(() => true);
+    axios.delete.mockResolvedValue({ data: mine });
+    clickButton('Switch the link off');
+    expect(await screen.findByText(/The old one no longer works/)).toBeInTheDocument();
+  });
+
+  test('a client opens a statement without an account', async () => {
+    axios.post.mockResolvedValue({ data: statement });
+    openAs(null, '/statement#abc');
+    expect(await screen.findByRole('heading', { name: 'Statement for Tea Exports' })).toBeInTheDocument();
+    expect(axios.post).toHaveBeenCalledWith('http://localhost:8000/api/statement/', { code: 'abc' });
+    expect(screen.getByRole('link', { name: 'INV-0002' })).toHaveAttribute('href', '/bill#bill-code');
+    expect(screen.getByText(/You can't pay on this page/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create a private link' })).toBeNull();
+  });
+
+  test('a month with nothing in it, and the month that is not over', async () => {
+    answer('7/', { ...mine, currencies: [], proofs: [] });
+    openAs('owner', '/statements/7/2026-01');
+    expect(await screen.findByText(/nothing was owed/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create a private link' })).toBeDisabled();
+    cleanup();
+    axios.post.mockResolvedValue({ data: { ...statement, is_so_far: true } });
+    openAs(null, '/statement#abc');
+    expect(await screen.findByText('January 2026, so far')).toBeInTheDocument();
+    expect(screen.getByText('Owed now')).toBeInTheDocument();
   });
 });
 

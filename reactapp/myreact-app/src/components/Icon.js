@@ -17,6 +17,7 @@ const shapes = {
     inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5',
     wrench: 'M15 4a5 5 0 0 0-5 7l-6 6 3 3 6-6a5 5 0 0 0 7-5l-3 2-3-3z',
     paper: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    warehouse: 'M3 20V9l9-5 9 5v11M7 20v-8h10v8M7 16h10',
     box: 'M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10',
     money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 9v.5M17.5 14.5v.5',
     bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
