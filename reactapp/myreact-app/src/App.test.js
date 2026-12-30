@@ -219,10 +219,12 @@ describe('sidebar', () => {
 
   afterEach(() => setScreenWidth(1024));
 
-  test.each([['driver', DRIVER_HOME, 'DRIVER PORTAL'], ['owner', ADMIN_HOME, 'ADMIN PORTAL']])(
+  test.each([['driver', DRIVER_HOME, 'Driver portal'], ['owner', ADMIN_HOME, 'Admin portal']])(
     '%s has a menu with working links on every page', async (role, home, badge) => {
       openAs(role, home);
       expect(screen.getByText(badge)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'About' })).toBeNull(); // its group is closed
+      clickButton('Account and help');
       clickLink('About');
       await expectPath('/about');
       expect(screen.getByText(badge)).toBeInTheDocument();
@@ -238,8 +240,42 @@ describe('sidebar', () => {
     expect(menuButton('Open menu')).toBeNull();
   });
 
-  test('drivers do not see the admin items', () => {
+  test('the group with the open page is open, and dispatchers get no money pages', async () => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.endsWith('/office/drivers/') ? Promise.resolve({ data: { drivers: [], without_profile: [] } }) : others?.(url) ?? Promise.resolve({ data: [] })));
+    openAs('dispatcher', '/fleet');
+    expect(screen.getByRole('link', { name: 'Fleet' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Drivers' })).toBeNull();
+    clickButton('People and places');
+    expect(screen.queryByRole('link', { name: 'Team' })).toBeNull();
+    clickLink('Drivers');
+    await expectPath('/drivers');
+    expect(screen.queryByRole('link', { name: 'Fleet' })).toBeNull(); // closed again
+    expect(screen.queryByRole('button', { name: 'Money' })).toBeNull();
+  });
+
+  test('the search box finds pages and records, and Enter opens the first', async () => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => (url.includes('/office/search/')
+      ? Promise.resolve({ data: [{ kind: 'Truck', name: 'KDA 123A', text: 'Scania R450', link: '/maintenance/5' }] }) : others?.(url) ?? Promise.resolve({ data: [] })));
+    openAs('dispatcher', '/fleet');
+    const box = screen.getByRole('searchbox', { name: /Search trips/ });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'maint' } });
+    expect(within(box.closest('form')).getByRole('link', { name: /Maintenance/ })).toHaveAttribute('href', '/maintenance');
+    fireEvent.change(box, { target: { value: 'invoices' } });
+    expect(within(box.closest('form')).queryByRole('link', { name: /Invoices/ })).toBeNull(); // only for owners
+    fireEvent.change(box, { target: { value: 'kda 1' } });
+    expect(await screen.findByRole('link', { name: /KDA 123A.*Scania R450.*Truck/ })).toHaveAttribute('href', '/maintenance/5');
+    expect(axios.get.mock.calls.filter(([url]) => url.includes('/office/search/')).map(([url]) => url)).toEqual(['http://localhost:8000/api/office/search/?q=kda+1']);
+    fireEvent.submit(box.form);
+    await expectPath('/maintenance/5');
+    expect(box).toHaveValue('');
+  });
+
+  test('drivers have no search box, and do not see the admin items', () => {
     openAs('driver', '/about');
+    expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Fleet' })).toBeNull();
   });
 
@@ -366,7 +402,7 @@ describe('my trips', () => {
     client: { company_name: 'Tea Exports', contact_person: '', phone: '0711', email: 'tea@example.com' },
     cargo: [{ id: 1, description: 'Tea chests', quantity: 40, weight_kg: 2000, notes: 'Keep dry' }],
   };
-  // The value shown under a label in one section, e.g. fact('TRUCK', 'Insurance')
+  // The value shown under a label in one section, e.g. fact('Truck', 'Insurance')
   const fact = (section, label) =>
     within(within(screen.getByRole('heading', { name: section }).closest('section')).getByText(label).closest('div'))
       .getByRole('definition').textContent;
@@ -383,7 +419,7 @@ describe('my trips', () => {
     openAs('driver', '/trips');
     const card = await screen.findByRole('link', { name: /Juja to Embu/ });
     expect(card).toHaveTextContent('In progress');
-    expect(card).toHaveTextContent('Truck: KDA 123A');
+    expect(card).toHaveTextContent('Truck KDA 123A');
     expect(screen.getByRole('link', { name: /Trip 2/ })).toHaveTextContent('Status not set');
 
     giveTrip(full);
@@ -407,21 +443,21 @@ describe('my trips', () => {
     giveTrip(full);
     openAs('driver', '/trips/3');
     await screen.findByRole('heading', { name: 'Juja to Embu' });
-    expect(fact('JOURNEY', 'From')).toBe('Juja');
-    expect(fact('JOURNEY', 'To')).toBe('Embu');
-    expect(fact('JOURNEY', 'Current location')).toBe('Not set');
-    expect(fact('JOURNEY', 'Distance')).toBe('772.5 km');
-    expect(fact('JOURNEY', 'Estimated time')).toBe('Not set');
-    expect(fact('JOURNEY', 'Fuel stops')).toBe('0'); // no stops needed, not "Not set"
-    expect(fact('TRUCK', 'Registration number')).toBe('KDA 123A');
-    expect(fact('TRUCK', 'Registration')).toBe('Expired Jan 10, 2026');
-    expect(fact('TRUCK', 'Insurance')).toBe('Expires soon Feb 20, 2026');
-    expect(fact('TRUCK', 'Inspection')).toBe('Not set');
-    expect(fact('DRIVER', 'Name')).toBe('Asha Test');
-    expect(fact('DRIVER', 'Licence')).toBe('Valid Jun 1, 2027');
-    expect(fact('CO-DRIVER', 'Name')).toBe('Brian Mate');
-    expect(fact('CLIENT', 'Company')).toBe('Tea Exports');
-    expect(fact('CLIENT', 'Contact person')).toBe('Not set');
+    expect(fact('Journey', 'From')).toBe('Juja');
+    expect(fact('Journey', 'To')).toBe('Embu');
+    expect(fact('Journey', 'Current location')).toBe('Not set');
+    expect(fact('Journey', 'Distance')).toBe('772.5 km');
+    expect(fact('Journey', 'Estimated time')).toBe('Not set');
+    expect(fact('Journey', 'Fuel stops')).toBe('0'); // no stops needed, not "Not set"
+    expect(fact('Truck', 'Registration number')).toBe('KDA 123A');
+    expect(fact('Truck', 'Registration')).toBe('Expired Jan 10, 2026');
+    expect(fact('Truck', 'Insurance')).toBe('Expires soon Feb 20, 2026');
+    expect(fact('Truck', 'Inspection')).toBe('Not set');
+    expect(fact('Driver', 'Name')).toBe('Asha Test');
+    expect(fact('Driver', 'Licence')).toBe('Valid Jun 1, 2027');
+    expect(fact('Co-driver', 'Name')).toBe('Brian Mate');
+    expect(fact('Client', 'Company')).toBe('Tea Exports');
+    expect(fact('Client', 'Contact person')).toBe('Not set');
     expect(screen.getByText('40 x Tea chests')).toBeInTheDocument();
     expect(screen.getByText('Weight: 2,000 kg')).toBeInTheDocument();
     expect(screen.getByText('Keep dry')).toBeInTheDocument();
@@ -579,7 +615,7 @@ describe('fuel', () => {
     giveTrip(bareTrip, noLog, { ...fuel, ...changes });
     openAs('driver', '/trips/3');
     await waitFor(() => expect(screen.queryByText('Loading fuel...')).toBeNull());
-    await screen.findByRole('heading', { name: 'FUEL' });
+    await screen.findByRole('heading', { name: 'Fuel' });
     await waitFor(() => expect(screen.queryByText('Loading the log...')).toBeNull());
   };
   const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -991,7 +1027,7 @@ describe('team page', () => {
   const openTeam = async () => {
     axios.get.mockResolvedValue({ data: team });
     openAs('owner', '/team');
-    await screen.findByText('PEOPLE');
+    await screen.findByText('People');
   };
 
   test('is in the menu for owners only', async () => {
@@ -1084,7 +1120,7 @@ describe('office pages', () => {
     axios.get.mockResolvedValue({ data: quietDay });
     openAs('dispatcher', ADMIN_HOME);
     expect(await screen.findByText('No trips are in progress.')).toBeInTheDocument();
-    expect(screen.getByText('PRE-TRIP CHECK (1 OF 4 DONE)')).toBeInTheDocument();
+    expect(screen.getByText('Pre-trip check (1 of 4 done)')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add your first truck' })).toHaveAttribute('href', '/fleet');
     expect(screen.getByRole('link', { name: 'Create a trip' })).toHaveAttribute('href', '/trips/new');
   });
@@ -1118,7 +1154,7 @@ describe('office pages', () => {
     expect(screen.getByRole('link', { name: /KDC 1.*Ready/ })).toBeInTheDocument();
     expect(screen.getByText('1,610 km')).toBeInTheDocument();
     expect(screen.getByText(/30 days before: KES\s70/)).toBeInTheDocument();
-    expect(screen.queryByText(/PRE-TRIP CHECK/)).toBeNull(); // nothing left to set up
+    expect(screen.queryByText(/Pre-trip check/)).toBeNull(); // nothing left to set up
     expect(screen.getByRole('link', { name: /Not started yet/ })).toHaveAttribute('href', '/trips/4');
     expect(screen.getByText('Showing the first 1 of 60.')).toBeInTheDocument();
   });
@@ -1210,7 +1246,7 @@ describe('office pages', () => {
 
   test('trips can be paged and filtered', async () => {
     openAs('dispatcher', '/trips');
-    expect(await screen.findByRole('link', { name: /Juja to Embu/ })).toHaveTextContent('Driver: Asha Test');
+    expect(await screen.findByRole('link', { name: /Juja to Embu/ })).toHaveTextContent('Driver Asha Test');
     clickButton('Next page');
     expect(await screen.findByText('There are no trips here yet.')).toBeInTheDocument();
     clickButton('Completed and cancelled');
@@ -1422,7 +1458,8 @@ describe('SOS', () => {
 
   test('the alarm is on every office page', async () => {
     open('owner', desk);
-    fireEvent.click(await screen.findByRole('link', { name: 'Fleet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Trucks' }));
+    clickLink('Fleet');
     await expectPath('/fleet');
     expect(screen.getByRole('link', { name: 'Answer now' })).toHaveAttribute('href', '/sos');
   });
@@ -1537,14 +1574,14 @@ describe('trip offers', () => {
 
   test('a driver sees the trip and whether it fits before saying yes', async () => {
     openCab(offer);
-    expect(await screen.findByRole('heading', { name: 'CAN YOU TAKE THIS TRIP?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Can you take this trip?' })).toBeInTheDocument();
     expect(screen.getByText('Embu to Voi')).toBeInTheDocument();
     expect(screen.getByText('40 x Tea, 9,000 kg')).toBeInTheDocument();
     expect(screen.getByText('This fits your hours.')).toBeInTheDocument();
     axios.post.mockResolvedValue({ data: {} });
     axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/cab/') ? quietCab : { offers: [], reasons } }));
     clickButton('Accept the trip');
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'CAN YOU TAKE THIS TRIP?' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Can you take this trip?' })).toBeNull());
     expect(axios.post.mock.calls[0].slice(0, 2)).toEqual(['http://localhost:8000/api/trips/3/offer/', expect.objectContaining({ offer: 5, answer: 'accept' })]);
   });
 
@@ -1727,7 +1764,7 @@ describe('the road on the map', () => {
       const before = axios.get.getMockImplementation();
       axios.get.mockImplementation((url) => (url.endsWith('/3/rest/') ? Promise.resolve({ data: { ...plan, now: new Date().toISOString(), ...changes, choice } }) : before(url)));
     };
-    const planner = async () => (await screen.findByRole('heading', { name: 'REST PLANNER' })).parentElement;
+    const planner = async () => (await screen.findByRole('heading', { name: 'Rest planner' })).parentElement;
 
     test('names the last good place within the hours, and places to stop sooner', async () => {
       openPlan();
@@ -1999,7 +2036,7 @@ describe('without a signal', () => {
     cleanup();
     axios.get.mockRejectedValue(offline);
     openAs('driver', '/trips/3');
-    expect(await screen.findByRole('heading', { name: 'FUEL' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Fuel' })).toBeInTheDocument();
     expect(screen.getByText('We could not load this trip. Please check your connection.')).toBeInTheDocument();
   });
 
@@ -2083,7 +2120,7 @@ describe('client requests and shared trips', () => {
     expect(body).toMatchObject({ code: 'secret-code', pickup_town: 11, drop_off_town: 12, pickup_date: '2030-01-05', drop_off_date: null, weight_kg: null });
   });
 
-  test.each([['/request#old', 'ASK FOR A TRUCK'], ['/follow#old', 'FOLLOW A DELIVERY'], ['/bill#old', 'YOUR INVOICE'], ['/statement#old', 'YOUR STATEMENT']])('%s says when the link is off', async (path, title) => {
+  test.each([['/request#old', 'Ask for a truck'], ['/follow#old', 'Follow a delivery'], ['/bill#old', 'Your invoice'], ['/statement#old', 'Your statement']])('%s says when the link is off', async (path, title) => {
     axios.post.mockRejectedValue({ response: { status: 404, data: { detail: 'This link does not work any more.' } } });
     openAs(null, path);
     expect(await screen.findByText('This link does not work any more.')).toBeInTheDocument();
@@ -2233,8 +2270,8 @@ describe('client requests and shared trips', () => {
     expect(axios.delete.mock.calls[0][0]).toBe(`${API}/office/trips/3/share/`);
     cleanup();
     openAs('driver', '/trips/3');
-    await screen.findByRole('heading', { name: 'FUEL' });
-    expect(screen.queryByText('SHARE WITH THE CLIENT')).toBeNull();
+    await screen.findByRole('heading', { name: 'Fuel' });
+    expect(screen.queryByText('Share with the client')).toBeNull();
   });
 
   const soon = { state: 'on_way', at: '2026-02-05T16:00:00Z', from: '2026-02-05T15:00:00Z', to: '2026-02-05T17:00:00Z', late_minutes: 120, counts_rests: true, unknown_borders: 1 };
@@ -2340,8 +2377,8 @@ describe('border papers', () => {
   test('a trip inside one country shows no border papers', async () => {
     give({ countries: [], now: pack.now });
     openAs('owner', '/trips/3');
-    await screen.findByRole('heading', { name: 'FUEL' });
-    expect(screen.queryByText(/BORDER PAPERS/)).toBeNull();
+    await screen.findByRole('heading', { name: 'Fuel' });
+    expect(screen.queryByText(/Border papers/)).toBeNull();
   });
 
   test('any two countries can be looked up', async () => {
@@ -2564,8 +2601,8 @@ describe('operations agent', () => {
   test('the control room shows the most urgent ones', async () => {
     answer([late, swap]);
     openAs('dispatcher', ADMIN_HOME);
-    expect(await screen.findByText('OPERATIONS AGENT (7 TO DECIDE)')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'See what it prepared' }));
+    expect(await screen.findByText('Needs you today (7)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'See all, with the fix ready' }));
     await expectPath('/agent');
   });
 });
@@ -2815,7 +2852,7 @@ describe('money', () => {
       owed: [{ currency: 'KES', unpaid: '900', overdue: '400' }],
     } });
     openAs('owner', '/money');
-    expect(await screen.findByText('TRIPS, LOSSES FIRST (1 LOST MONEY)')).toBeInTheDocument();
+    expect(await screen.findByText('Trips, losses first (1 lost money)')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Juja to Embu' }).closest('li')).toHaveTextContent('Loss');
     expect(screen.getByText(/1 trip has no price/)).toBeInTheDocument();
     expect(screen.getByText(/Overdue: KES\s400\.00/)).toBeInTheDocument();
@@ -2898,7 +2935,7 @@ describe('warehouses', () => {
   test('a driver sees the gate, and photos only load when asked for', async () => {
     giveTrip({ ...bareTrip, pickup_site: { ...depot, photos: [1, 2] }, drop_off_site: null });
     openAs('driver', '/trips/3');
-    const gate = (await screen.findByRole('heading', { name: 'AT THE GATE' })).closest('section');
+    const gate = (await screen.findByRole('heading', { name: 'At the gate' })).closest('section');
     expect(gate).toHaveTextContent('Pickup: Tea Depot');
     expect(gate).toHaveTextContent('Second gate');
     expect(within(gate).getByRole('link', { name: 'Call +254 700 111' })).toHaveAttribute('href', 'tel:+254700111');
@@ -2955,7 +2992,7 @@ describe('client statements', () => {
     expect(screen.getByText('Paid on Feb 2, 2026')).toBeInTheDocument();
     expect(screen.getByText('Truck waited 3h 30m')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'INV-0002' })).toHaveAttribute('href', '/invoices/2');
-    expect(screen.getByRole('heading', { name: '1 DELIVERED TRIP HAS NO INVOICE' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 delivered trip has no invoice' })).toBeInTheDocument();
     axios.post.mockResolvedValue({ data: { ...mine, link: { code: 'abc', opened_at: null, works_until: '2026-05-05T09:00:00Z' } } });
     clickButton('Create a private link');
     expect(await screen.findByLabelText(/Private link/)).toHaveValue('http://localhost/statement#abc');
@@ -3060,12 +3097,12 @@ describe('demo and free trial', () => {
 describe('public pages', () => {
   test.each([[null], ['driver'], ['owner']])('%s can open About', async (role) => {
     openAs(role, '/about');
-    expect(await screen.findByRole('heading', { name: 'ABOUT RELIANT CARRIERS' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'About Reliant Carriers' })).toBeInTheDocument();
   });
 
   test.each([[null], ['driver'], ['owner']])('%s can open Contact', async (role) => {
     openAs(role, '/contact');
-    expect(await screen.findByRole('heading', { name: 'CONTACT' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Contact' })).toBeInTheDocument();
   });
 
   test('a visitor can send a message, and is told if it fails', async () => {

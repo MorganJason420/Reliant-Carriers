@@ -47,7 +47,7 @@ function SitesPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">STOP SCORECARDS</h1>
+                    <h1 className="info-title">Stop scorecards</h1>
                     <p>How long each pickup and drop-off really holds your trucks, from the times your drivers recorded in the last year.</p>
                 </div>
             </header>
@@ -56,7 +56,7 @@ function SitesPage({ onLogout }) {
             {data?.sites?.length > 0 && (
                 <>
                     <section className="trip-section">
-                        <h2>TIME LOST PAST THE FREE TIME</h2>
+                        <h2>Time lost past the free time</h2>
                         <p className="big-number">{formatMinutes(data.lost_minutes)}</p>
                         <p className="trip-note">Over {data.visits.toLocaleString()} visits to {data.total.toLocaleString()} {data.total === 1 ? 'site' : 'sites'}. Only your own company sees this.</p>
                     </section>

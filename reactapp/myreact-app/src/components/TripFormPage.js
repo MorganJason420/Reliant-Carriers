@@ -174,7 +174,7 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
     return (
         <form className="trip-form" onSubmit={handleSubmit}>
             <section className="trip-section">
-                <h2>JOURNEY</h2>
+                <h2>Journey</h2>
                 <div className="profile-form fuel-form">
                     {[['pickup', 'Pickup'], ['drop_off', 'Drop-off']].map(([stop, name]) => (
                         <div key={stop} className="stop-choice">
@@ -192,7 +192,7 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
             </section>
 
             <section className="trip-section">
-                <h2>TRUCK AND PEOPLE</h2>
+                <h2>Truck and people</h2>
                 <LoadMatcher
                     load={load} startNow={Boolean(request || day) && !fill.driver} chosen={{ driver: Number(form.driver), vehicle: Number(form.vehicle) }} onLogout={onLogout}
                     onChoose={({ driver, truck, arrival }) => setForm((old) => ({
@@ -216,7 +216,7 @@ function TripForm({ trip, request, day, fill, choices, units, onLogout }) {
             )}
 
             <section className="trip-section">
-                <h2>CARGO</h2>
+                <h2>Cargo</h2>
                 <CargoRows cargo={cargo} errors={errors.cargo} onChange={setCargo} />
             </section>
 
@@ -264,7 +264,7 @@ function TripFormPage({ onLogout }) {
     return (
         <div className="trips-page">
             <Link className="back-link" to={tripId ? `/trips/${tripId}` : '/trips'}>{tripId ? 'Back to this trip' : 'Back to trips'}</Link>
-            <h1 className="info-title">{tripId ? `EDIT TRIP ${tripId}` : 'CREATE A TRIP'}</h1>
+            <h1 className="info-title">{tripId ? `Edit trip ${tripId}` : 'Create a trip'}</h1>
             <p role="status">{message}</p>
             {loaded?.request && <p>From the request of {loaded.request.company_name}. Choose a driver and check the times. Saving it accepts the request.</p>}
             {loaded?.day && <p>One day of a regular trip. What you change here counts for this day only.</p>}

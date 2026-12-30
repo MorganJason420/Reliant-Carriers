@@ -74,7 +74,7 @@ function PlaceForm({ place, kinds, clients, gate, onGate, onSaved, onClose, onLo
 
     return (
         <form className="profile-form place-form" onSubmit={save}>
-            <h2 ref={heading} tabIndex={-1}>{place.id ? `CHANGE ${place.name.toUpperCase()}` : 'ADD A PLACE'}</h2>
+            <h2 ref={heading} tabIndex={-1}>{place.id ? `Change ${place.name}` : 'Add a place'}</h2>
             <FormBox label="Name" required maxLength={120} {...box('name')} />
             <FormBox id="place-gate" label="Where the trucks go in" required placeholder="Press the gate on the map" value={gate} error={errors.gate || errors.lat || errors.lng} onChange={onGate} />
             <FormBox label="Type" type="select" required options={kinds} {...box('kind')} />
@@ -169,7 +169,7 @@ function WarehousesPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">WAREHOUSES</h1>
+                    <h1 className="info-title">Warehouses</h1>
                     <p>Save the places you load and deliver at, with the exact gate, so drivers know where to go.</p>
                 </div>
                 {data && !open && <button className="profile-save" type="button" onClick={() => edit({})}>Add a place</button>}
@@ -184,7 +184,7 @@ function WarehousesPage({ onLogout }) {
                         />
                     ) : (
                         <>
-                            <h2>YOUR PLACES ({inUse.length})</h2>
+                            <h2>Your places ({inUse.length})</h2>
                             {data && places.length === 0 && <p>None yet. Press "Add a place", or press a warehouse on the map and add it.</p>}
                             <ul>
                                 {places.map((place) => (
@@ -198,7 +198,7 @@ function WarehousesPage({ onLogout }) {
                                     </li>
                                 ))}
                             </ul>
-                            <h2>THE WORLD'S WAREHOUSES</h2>
+                            <h2>The world's warehouses</h2>
                             <TownPicker id="warehouse-town" label="Go to a town" search={findMapTowns} onChoose={(town) => town?.lat !== undefined && setTarget({ lat: town.lat, lng: town.lng, zoom: 12 })} />
                             <WorldSearch near={target || inUse[0]} onShow={show} onLogout={onLogout} />
                         </>

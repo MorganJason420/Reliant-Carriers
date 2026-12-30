@@ -72,14 +72,14 @@ function TeamPage({ onLogout }) {
 
     return (
         <div className="trips-page">
-            <h1 className="info-title">TEAM</h1>
+            <h1 className="info-title">Team</h1>
             {team && <p>{team.company}</p>}
             <p role="status">{message}</p>
 
             {team && (
                 <>
                     <section className="trip-section">
-                        <h2>INVITE SOMEONE</h2>
+                        <h2>Invite someone</h2>
                         <p>Drivers see their own trips. Dispatchers work in the office. Owners can also manage this page.</p>
                         <form className="profile-form fuel-form" onSubmit={handleInvite}>
                             <div>
@@ -104,7 +104,7 @@ function TeamPage({ onLogout }) {
 
                     {team.invites.length > 0 && (
                         <section className="trip-section">
-                            <h2>WAITING TO JOIN</h2>
+                            <h2>Waiting to join</h2>
                             <ul className="team-list">
                                 {team.invites.map((invite) => (
                                     <li key={invite.id}>
@@ -120,7 +120,7 @@ function TeamPage({ onLogout }) {
                     )}
 
                     <section className="trip-section">
-                        <h2>PEOPLE</h2>
+                        <h2>People</h2>
                         <ul className="team-list">
                             {team.members.map((member) => (
                                 <li key={member.id}>

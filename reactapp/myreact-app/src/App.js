@@ -34,6 +34,7 @@ import TripDetailsPage from './components/TripDetailsPage';
 import AskPage from './components/AskPage';
 import BillPage from './components/BillPage';
 import ClientStatementPage from './components/ClientStatementPage';
+import SearchBox from './components/SearchBox';
 import WarehousesPage from './components/WarehousesPage';
 import StatementPage from './components/StatementPage';
 import StatementsPage from './components/StatementsPage';
@@ -150,6 +151,7 @@ function App() {
           <div className="content" key={seat}>
             {user && (
               <div className="top-row">
+                {isOffice(user) && <SearchBox role={user.role} onLogout={handleLogout} />}
                 <div className="banners">
                   {isOffice(user) && <SosAlarm sos={officeSos} />}
                   <OutboxBanner onLogout={handleLogout} />

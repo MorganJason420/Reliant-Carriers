@@ -17,7 +17,7 @@ function ContactPage() {
     const [sent, setSent] = useState('');
     return (
         <div className="landing">
-            <PageHero eyebrow="Talk to us" title="CONTACT">
+            <PageHero eyebrow="Talk to us" title="Contact">
                 <p>Ask us how Reliant Carriers can help your trucking company, or tell us what you need from trucking software. We answer from Nairobi, Kenya.</p>
             </PageHero>
             <div className="contact-grid">
@@ -42,7 +42,7 @@ function ContactPage() {
                     </div>
                 </dl>
                 <section>
-                    <h2>SEND US A MESSAGE</h2>
+                    <h2>Send us a message</h2>
                     {sent ? <p role="status">{sent}</p> : (
                         <AccountForm fields={fields} buttonText="Send message" send={sendMessage} onDone={({ message }) => setSent(message)} />
                     )}

@@ -54,7 +54,7 @@ function DutyLog({ tripId, onLogout }) {
 
     return (
         <section className="trip-section">
-            <h2>DUTY LOG</h2>
+            <h2>Duty log</h2>
             {log?.can_change && (
                 <>
                     <HoursLeft hours={log.hours} country={log.country} />

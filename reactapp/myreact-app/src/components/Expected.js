@@ -12,12 +12,12 @@ function Expected({ expected, now, planned, title: Title = 'h2' }) {
     if (!expected) return null;
     const { state, at, from, to, late_minutes: late, is_wide: isWide, counts_rests: countsRests, unknown_borders: borders } = expected;
     if (state === 'arrived') {
-        return <div className="expected"><Title>ARRIVED</Title><p className="big-number">{formatTime(at)}</p><p>The truck is at the drop-off.</p></div>;
+        return <div className="expected"><Title>Arrived</Title><p className="big-number">{formatTime(at)}</p><p>The truck is at the drop-off.</p></div>;
     }
     if (state === 'unknown') {
         return (
             <div className="expected">
-                <Title>EXPECTED ARRIVAL</Title>
+                <Title>Expected arrival</Title>
                 <p><strong>We cannot say right now.</strong> The last record from the truck is too old, or does not fit the road. A time shows here again after the next one.</p>
             </div>
         );
@@ -26,7 +26,7 @@ function Expected({ expected, now, planned, title: Title = 'h2' }) {
     const early = new Date(planned) - new Date(at) > LATE * 60000;
     return (
         <div className="expected">
-            <Title>EXPECTED ARRIVAL</Title>
+            <Title>Expected arrival</Title>
             <p className="big-number">{isWide ? `From ${formatTime(from)}` : left <= 5 ? 'Any moment now' : `Around ${formatTime(at)}`}</p>
             {isWide && <p>It could be as late as <strong>{formatTime(to)}</strong>, because the truck may need a long stop on the way. The time gets clearer as it comes closer.</p>}
             {!isWide && left > 5 && <p>In about {formatMinutes(left)}. Most likely between {onDayOf(from, at)} and {onDayOf(to, at)}.</p>}

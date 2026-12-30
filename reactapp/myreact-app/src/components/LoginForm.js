@@ -61,7 +61,7 @@ function Login({ onLoginSuccess }) {
     };
 
     return (
-        <AuthLayout title="LOGIN TO YOUR ACCOUNT">
+        <AuthLayout title="Login to your account">
             <form onSubmit={handleLogin}>
                 <label>Username
                     <input

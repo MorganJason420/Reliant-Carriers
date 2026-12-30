@@ -31,7 +31,7 @@ const note = ({ without_profile: names }) => (
 function DriversPage({ onLogout }) {
     return (
         <RecordsPage
-            title="DRIVERS" kind="drivers" fields={fields} nameOf={(driver) => driver.name}
+            title="Drivers" kind="drivers" fields={fields} nameOf={(driver) => driver.name}
             renderFacts={facts} renderNote={note} onLogout={onLogout} emptyText="You have no drivers yet."
         />
     );

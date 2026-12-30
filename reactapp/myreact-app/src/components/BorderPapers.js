@@ -85,7 +85,7 @@ function BorderPapers({ tripId, isShort = false, onChanged, onLogout }) {
     return (
         <section className="trip-section border-pack">
             <div className="record-title">
-                <h2>BORDER PAPERS <span className={`chip ${ready === counted ? 'completed' : 'late'}`}>{ready} of {counted} ready</span></h2>
+                <h2>Border papers <span className={`chip ${ready === counted ? 'completed' : 'late'}`}>{ready} of {counted} ready</span></h2>
                 {isShort && <Link className="plain-button button-link" to={`/trips/${tripId}`}>See the papers</Link>}
                 {canChangeRoute && !isRouting && <button className="plain-button" type="button" onClick={() => setIsRouting(true)}>Change the route</button>}
             </div>

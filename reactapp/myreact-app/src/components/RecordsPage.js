@@ -110,16 +110,16 @@ function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, empty
 
     return (
         <div className="trips-page">
-            <h1 className="info-title">{title}</h1>
+            <header className="page-head">
+                <h1 className="info-title">{title}</h1>
+                {records && addLabel && editing !== 'new' && <button className="profile-save" type="button" onClick={() => open('new')}>{addLabel}</button>}
+            </header>
             <p role="status">{message}</p>
             {data && renderNote?.(data)}
 
-            {records && addLabel && editing !== 'new' && (
-                <button className="profile-save" type="button" onClick={() => open('new')}>{addLabel}</button>
-            )}
             {editing === 'new' && (
                 <section className="trip-section">
-                    <h2>{addLabel.toUpperCase()}</h2>
+                    <h2>{addLabel}</h2>
                     {form(null)}
                 </section>
             )}
@@ -134,7 +134,7 @@ function RecordsPage({ title, kind, fields, nameOf, renderFacts, addLabel, empty
             {shown?.length === 0 && records.length > 0 && <p>Nothing matches your search.</p>}
 
             {shown?.map((record) => (
-                <section className="trip-section" key={record.id}>
+                <section className="trip-section record" key={record.id}>
                     <div className="record-title">
                         <h2>{nameOf(record)}</h2>
                         {editing !== record.id && (

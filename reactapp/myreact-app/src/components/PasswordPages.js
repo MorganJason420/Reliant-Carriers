@@ -14,7 +14,7 @@ export function ForgotPasswordPage() {
     const [sent, setSent] = useState('');
     return (
         <div className="profile-page">
-            <h1 className="info-title">FORGOT PASSWORD</h1>
+            <h1 className="info-title">Forgot password</h1>
             {sent ? <p className="profile-message" role="status">{sent}</p> : (
                 <AccountForm
                     fields={[{ name: 'account', label: 'Your username or email', autoComplete: 'username', autoCapitalize: 'none', maxLength: 254 }]}
@@ -32,7 +32,7 @@ export function ResetPasswordPage({ onLogout }) {
     const link = Object.fromEntries(new URLSearchParams(useLocation().hash.slice(1)));
     return (
         <div className="profile-page">
-            <h1 className="info-title">NEW PASSWORD</h1>
+            <h1 className="info-title">New password</h1>
             {done ? <p className="profile-message" role="status">{done}</p> : (
                 <AccountForm
                     fields={newPasswordFields} buttonText="Save new password"
@@ -59,7 +59,7 @@ export function ChangePasswordPage({ onNewToken, onLogout }) {
     });
     return (
         <div className="profile-page">
-            <h1 className="info-title">CHANGE PASSWORD</h1>
+            <h1 className="info-title">Change password</h1>
             {done ? <p className="profile-message" role="status">Your password has been changed. Your other devices have been logged out.</p> : (
                 <AccountForm
                     fields={[

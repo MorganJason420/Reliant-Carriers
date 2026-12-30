@@ -29,10 +29,21 @@ async function openPage(event) {
     return response || (await caches.match('/')) || fresh;
 }
 
+async function openFont(request) {
+    const cache = await caches.open(CACHE);
+    const kept = await cache.match(request);
+    if (kept) return kept;
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+}
+
 self.addEventListener('fetch', (event) => {
     const { request } = event;
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.origin !== self.location.origin) return;
     if (request.mode === 'navigate') event.respondWith(openPage(event));
+    // The browser asks for a font only when a page needs its letters, so each one is kept the first time
+    else if (/^\/static\/media\/barlow-[^/]+\.woff2$/.test(url.pathname)) event.respondWith(openFont(request));
     else if (/^\/static\/(js|css)\//.test(url.pathname)) event.respondWith(caches.match(request).then((kept) => kept || fetch(request)));
 });

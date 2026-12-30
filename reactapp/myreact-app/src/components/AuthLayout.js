@@ -1,7 +1,7 @@
 import '../components.css';
 import { Lamp, Road } from './TruckParts';
 
-// Login and signup: the form, beside a dark panel that only shows on wide screens
+// Login and signup: the form, beside a panel that only shows on wide screens
 function AuthLayout({ title, children }) {
     return (
         <div className="auth">

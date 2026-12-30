@@ -53,7 +53,7 @@ function InvoiceShare({ invoice, onLogout }) {
     const isOpen = invoice.status === 'unpaid' || invoice.status === 'overdue';
     return (
         <section className="trip-section no-print">
-            <h2>SEND IT TO THE CLIENT</h2>
+            <h2>Send it to the client</h2>
             <p>With a private link, your client sees this invoice, who signed for the goods and how long the truck waited. They can say it is right, or what is wrong, without an account.</p>
             {!data.has_signature && <p className="trip-note">{data.has_delivery ? 'This delivery has no signature, and the client will see that.' : 'No delivery was recorded for this trip, so the client will see no proof of it.'}</p>}
             {code && (

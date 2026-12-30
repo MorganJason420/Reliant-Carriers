@@ -151,7 +151,7 @@ export function DocumentList({ documents, withOwner = false, canOpenOwner = fals
     };
     return (
         <>
-            {documents.length > 0 && <ul className="lamp-list care-list">{documents.map((one) => <DocumentLine key={one.id} one={one} withOwner={withOwner} canOpenOwner={canOpenOwner} onRemove={remove} />)}</ul>}
+            {documents.length > 0 && <ul className="lamp-list care-list wide-rows">{documents.map((one) => <DocumentLine key={one.id} one={one} withOwner={withOwner} canOpenOwner={canOpenOwner} onRemove={remove} />)}</ul>}
             <p role="status">{message}</p>
         </>
     );
@@ -170,7 +170,7 @@ export function DocumentSection({ owner, id, onLogout }) {
     return (
         <section className="trip-section">
             <div className="record-title">
-                <h2>DOCUMENTS</h2>
+                <h2>Documents</h2>
                 {!isAdding && <button className="plain-button" type="button" onClick={() => { setIsAdding(true); setMessage(''); }}>Add a document</button>}
             </div>
             {isAdding && <DocumentForm data={data} owner={{ type: owner, id }} onCancel={() => setIsAdding(false)} onLogout={onLogout} onSaved={(words, isSent) => { setIsAdding(false); setMessage(words); if (isSent) reload(); }} />}

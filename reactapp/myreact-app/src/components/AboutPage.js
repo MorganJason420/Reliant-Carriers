@@ -14,7 +14,7 @@ const beliefs = [
 function AboutPage() {
     return (
         <div className="landing">
-            <PageHero eyebrow="Built in Nairobi, Kenya" title="ABOUT RELIANT CARRIERS">
+            <PageHero eyebrow="Built in Nairobi, Kenya" title="About Reliant Carriers">
                 <p>We make management software for trucking companies. It is designed and built in Nairobi, for roads all over the world.</p>
             </PageHero>
             <section className="split">

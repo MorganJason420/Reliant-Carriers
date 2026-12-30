@@ -26,7 +26,7 @@ function PreTripCheck({ setup, isOwner }) {
     if (done === steps.length) return null;
     return (
         <section className="trip-section pre-trip">
-            <h2>PRE-TRIP CHECK ({done} OF {steps.length} DONE)</h2>
+            <h2>Pre-trip check ({done} of {steps.length} done)</h2>
             <ul>
                 {steps.map(([name, label, page]) => (
                     <li key={name}>
@@ -58,7 +58,7 @@ function Stage({ stage }) {
 function DispatchBoard({ trips, total }) {
     return (
         <section className="board">
-            <h2>DISPATCH BOARD</h2>
+            <h2>Dispatch board</h2>
             {trips.length === 0 ? <p>No trips are in progress.</p> : (
                 <ul>
                     {trips.map((trip) => (
@@ -89,7 +89,7 @@ function Yard({ bays, total }) {
     };
     return (
         <section className="trip-section">
-            <h2>THE YARD ({total})</h2>
+            <h2>The yard ({total})</h2>
             {bays.length === 0 ? <p>Your yard is empty. <Link className="back-link" to="/fleet">Park your first truck</Link></p> : (
                 <ul className="yard">
                     {bays.map((bay) => {
@@ -119,12 +119,12 @@ function Business({ business }) {
     return (
         <div className="dash-pair">
             <section className="trip-section">
-                <h2>COMPLETED TRIPS BY WEEK</h2>
+                <h2>Completed trips by week</h2>
                 <Columns items={weeks.map(({ start, trips }) => ({ label: label(start), value: trips, text: String(trips) }))} />
                 <p className="trip-note">Weeks start on the Monday shown, and use each trip's planned drop-off.</p>
             </section>
             <section className="trip-section">
-                <h2>LAST 30 DAYS</h2>
+                <h2>Last 30 days</h2>
                 <dl className="trip-facts big-facts">
                     <div><dt>Distance on completed trips</dt><dd>{distance.value.toLocaleString()} {distance.unit}</dd></div>
                     <div><dt>Fuel added</dt><dd>{fuel.value.toLocaleString()} {fuel.unit}</dd></div>
@@ -145,7 +145,7 @@ function Overview({ overview, isOwner, onLogout }) {
     const { on_road: onRoad, starting_soon: startingSoon, papers, yard, counts, setup, business } = overview;
     return (
         <>
-            <section className="cluster counters" aria-label="Your company right now">
+            <section className="counters" aria-label="Your company right now">
                 <Odometer value={counts.on_road} label="On the road" />
                 <Odometer value={counts.late} label="Running late" isAlert={counts.late > 0} />
                 <Odometer value={counts.starting_soon} label="Leaving in 7 days" />
@@ -159,13 +159,13 @@ function Overview({ overview, isOwner, onLogout }) {
             <div className={onRoad.length > 0 ? 'dash-pair wide-left' : ''}>
                 {onRoad.length > 0 && (
                     <section className="trip-section">
-                        <h2>MAP</h2>
+                        <h2>Map</h2>
                         <MapDashboard trips={onRoad} />
                         <p className="trip-note">Each line is the shortest way along main roads. Dots show where a driver last recorded their duty or a step, or the pickup before that. This is not live tracking.</p>
                     </section>
                 )}
                 <section className="trip-section">
-                    <h2>WARNING LIGHTS ({counts.papers})</h2>
+                    <h2>Papers to renew ({counts.papers})</h2>
                     {papers.length === 0 ? <p>All clear. Nothing has expired or expires in the next 30 days.</p> : (
                         <ul className="lamp-list">
                             {papers.map((paper) => (
@@ -184,7 +184,7 @@ function Overview({ overview, isOwner, onLogout }) {
             <Yard bays={yard} total={counts.trucks} />
 
             <section className="dash-group">
-                <h2>NEXT DEPARTURES ({counts.starting_soon})</h2>
+                <h2>Leaving soon ({counts.starting_soon})</h2>
                 {startingSoon.length === 0 ? <p>No planned trips start in the next 7 days.</p> : <TripCards trips={startingSoon} lateText="Not started yet" />}
                 <CutShort shown={startingSoon.length} total={counts.starting_soon} />
             </section>
@@ -201,8 +201,8 @@ function AdminHomePage({ user, onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">CONTROL ROOM</h1>
-                    <p>{greeting()}, {user.username}. Here is {user.company} right now.</p>
+                    <h1 className="info-title">{greeting()}, {user.username}</h1>
+                    <p>{user.company} control room</p>
                 </div>
                 <Link className="profile-save button-link" to="/trips/new">Create a trip</Link>
             </header>

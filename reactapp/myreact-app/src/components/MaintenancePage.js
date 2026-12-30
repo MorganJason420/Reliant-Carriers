@@ -22,7 +22,7 @@ function MaintenancePage({ onLogout }) {
     const found = (show === 'needs' ? needs : data?.trucks || []).filter(({ name }) => name.toLowerCase().includes(search.trim().toLowerCase()));
     return (
         <div className="trips-page">
-            <header className="page-head"><div><h1 className="info-title">MAINTENANCE</h1><p>What drivers reported, which services are coming, and what was repaired.</p></div></header>
+            <header className="page-head"><div><h1 className="info-title">Maintenance</h1><p>What drivers reported, which services are coming, and what was repaired.</p></div></header>
             <p role="status">{message}</p>
             {data && (
                 <>

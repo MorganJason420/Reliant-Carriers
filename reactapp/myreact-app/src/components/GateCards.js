@@ -30,7 +30,7 @@ function GateCards({ trip }) {
     if (gates.length === 0) return null;
     return (
         <section className="trip-section">
-            <h2>AT THE GATE</h2>
+            <h2>At the gate</h2>
             <div className="site-pair">{gates.map(([title, place]) => <Gate key={title} title={title} place={place} />)}</div>
         </section>
     );

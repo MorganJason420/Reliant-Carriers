@@ -37,7 +37,7 @@ function InvoicesPage({ onLogout }) {
     return (
         <div className="trips-page">
             <header className="page-head">
-                <h1 className="info-title">INVOICES</h1>
+                <h1 className="info-title">Invoices</h1>
                 <div className="list-choice">
                     <Link className="plain-button button-link" to="/statements">Client statements</Link>
                     <Link className="plain-button button-link" to="/money">See profit</Link>

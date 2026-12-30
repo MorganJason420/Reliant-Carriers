@@ -42,7 +42,7 @@ function BordersPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">BORDER PAPERS</h1>
+                    <h1 className="info-title">Border papers</h1>
                     <p>Which papers a truck needs between any two countries. Trips abroad get their own list to tick off.</p>
                 </div>
             </header>

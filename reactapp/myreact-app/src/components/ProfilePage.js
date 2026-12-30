@@ -56,7 +56,7 @@ function ProfilePage({ user, onLogout }) {
 
     return (
         <div className="profile-page">
-            <h1 className="info-title">MY PROFILE</h1>
+            <h1 className="info-title">My profile</h1>
             <p className="profile-username">Username: {user.username}</p>
             <p className="profile-username"><Link className="back-link" to="/email">Change my email</Link></p>
 

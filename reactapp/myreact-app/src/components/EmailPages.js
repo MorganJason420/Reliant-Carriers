@@ -43,7 +43,7 @@ export function EmailPage({ account, onChange, onLogout }) {
 
     return (
         <div className="profile-page">
-            <h1 className="info-title">MY EMAIL</h1>
+            <h1 className="info-title">My email</h1>
             {!account ? <p className="profile-message">Loading your email...</p> : (
                 <>
                     <p className="profile-message">
@@ -85,7 +85,7 @@ export function ConfirmEmailPage({ onConfirmed }) {
     const token = new URLSearchParams(useLocation().hash.slice(1)).get('token');
     return (
         <div className="profile-page">
-            <h1 className="info-title">CONFIRM EMAIL</h1>
+            <h1 className="info-title">Confirm email</h1>
             {done ? <p className="profile-message" role="status">{done}</p> : (
                 <AccountForm
                     fields={[]} buttonText="Yes, this is my email" send={() => confirmEmail(token)}

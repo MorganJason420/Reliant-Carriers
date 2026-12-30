@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import '../components.css';
+import appImage from '../images/control-room.webp';
 import sunsetImage from '../images/truck-driver-using-smartphone-for-navigation-at-sunset-in-a-transport-yard-free-photo.jpg';
 import { faqs, roles, setupSteps, TRIAL_DAYS } from '../siteContent';
-import Icon from './Icon';
 import { Example, FeatureCards, Questions, Section, Steps, TrialBand } from './SiteParts';
 
 const facts = [
@@ -26,17 +26,19 @@ function LandingPage() {
     return (
         <div className="landing">
             <section className="hero">
-                <div className="hero-text">
-                    <p className="eyebrow">For trucking companies worldwide</p>
-                    <h1>Trucking management software for the long haul</h1>
+                <h1>Trucking management software for the long haul</h1>
+                <div>
                     <p>Trips, driving hours, fuel, trucks and papers in one place, so the office and the road always work from the same record.</p>
                     <div className="hero-links">
                         <Link className="orange-button" to="/signup">Start your free trial</Link>
-                        <Link className="ghost-button" to="/demo">Try the live demo</Link>
+                        <Link className="plain-button" to="/demo">Try the live demo</Link>
                     </div>
                     <p className="hero-small">{TRIAL_DAYS} days free. No bank card. No devices to buy. The demo needs no account.</p>
                 </div>
-                <Example of="driving-hours" />
+                <figure className="hero-app">
+                    <div><img src={appImage} width="1280" height="800" alt="The control room, with what needs a decision today, the counts of the day and the trucks on the road" /></div>
+                    <figcaption>The control room of a made-up company. <Link className="back-link" to="/demo">Open it yourself</Link></figcaption>
+                </figure>
             </section>
             <ul className="fact-strip">{facts.map(([name, text]) => <li key={name}><strong>{name}</strong><span>{text}</span></li>)}</ul>
 
@@ -51,7 +53,7 @@ function LandingPage() {
                 </div>
             </Section>
 
-            <Section eyebrow="What it does" title="Eleven tools that work as one">
+            <Section eyebrow="What it does" title="Tools that work as one">
                 <FeatureCards />
             </Section>
 
@@ -67,8 +69,8 @@ function LandingPage() {
 
             <Section eyebrow="Who it is for" title="One app, three ways to use it">
                 <div className="reasons">
-                    {roles.map(({ name, icon, title, text }) => (
-                        <div key={name}><span className="icon-badge"><Icon name={icon} /></span><h3>{name}: {title.toLowerCase()}</h3><p>{text}</p></div>
+                    {roles.map(({ name, title, text }) => (
+                        <div key={name}><h3>{name}: {title.toLowerCase()}</h3><p>{text}</p></div>
                     ))}
                 </div>
                 <p className="more-link"><Link className="back-link" to="/who-its-for">See a day with each of them</Link></p>

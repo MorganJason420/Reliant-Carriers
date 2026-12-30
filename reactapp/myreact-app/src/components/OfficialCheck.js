@@ -33,7 +33,7 @@ function OfficialCheck({ truck, onChanged, onLogout }) {
         <div className="official-check">
             {check && (
                 <>
-                    <h3>OFFICIAL RECORD</h3>
+                    <h3>Official record</h3>
                     <p className="trip-note">{check.register}, checked {formatTime(check.checked_at)}</p>
                     {!check.found ? <p>This registration number is not in the register. Please check it for mistakes.</p> : (
                         <dl className="trip-facts">

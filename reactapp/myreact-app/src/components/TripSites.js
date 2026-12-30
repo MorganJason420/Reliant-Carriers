@@ -74,7 +74,7 @@ function TripSites({ tripId, isShort = false, onLogout }) {
 
     return (
         <section className="trip-section">
-            <h2>{isShort ? 'YOUR STOPS' : 'WHAT TO EXPECT AT THE STOPS'}</h2>
+            <h2>{isShort ? 'Your stops' : 'What to expect at the stops'}</h2>
             {!data.has_client && !isShort && <p>This trip has no client, so we cannot compare it with earlier visits.</p>}
             <div className="site-pair">
                 {shown.map((one) => {

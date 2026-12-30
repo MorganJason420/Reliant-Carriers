@@ -151,7 +151,7 @@ function CargoChecks({ tripId, isOffice, onLogout }) {
     const ordered = [data.next, ...Object.keys(buttons).filter((one) => one !== data.next)];
     return (
         <section className="trip-section">
-            <h2>CARGO CHECK</h2>
+            <h2>Cargo check</h2>
             {data.checks.length === 0 && waiting.length === 0 && <p>{data.can_add ? 'Count the goods at the pickup and at the delivery. It protects you if something is missing later.' : 'Nobody has counted the cargo of this trip.'}</p>}
             {data.seal && !data.checks.some((check) => check.stop === 'drop_off') && <p className="trip-note">Seal on the truck: <strong>{data.seal}</strong></p>}
             <ul className="lamp-list care-list">

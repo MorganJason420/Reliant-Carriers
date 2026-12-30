@@ -110,7 +110,7 @@ function TripSteps({ tripId, isOffice = false, isClosed = false, isOnTripPage = 
     return (
         <section className="trip-section trip-steps">
             <div className="record-title">
-                <h2>TRIP STEPS</h2>
+                <h2>Trip steps</h2>
                 {isOffice && steps.length > 0 && <Link className="plain-button button-link" to={`/trips/${tripId}/report`}>Waiting-time report</Link>}
             </div>
             {running && <WaitingClock stop={running} />}

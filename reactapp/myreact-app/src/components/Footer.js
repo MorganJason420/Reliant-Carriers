@@ -14,7 +14,7 @@ function Footer() {
         <footer className="footer">
             <div className="footer-top">
                 <div>
-                    <strong>RELIANT CARRIERS</strong>
+                    <strong>Reliant Carriers</strong>
                     <p>Management software for trucking companies worldwide.</p>
                     <p><a href={phoneLink}>{contactInfo.phone}</a><br /><a href={emailLink}>{contactInfo.email}</a></p>
                 </div>

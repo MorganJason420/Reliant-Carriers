@@ -4,7 +4,7 @@ import { features, TRIAL_DAYS } from '../siteContent';
 import Icon from './Icon';
 import { Columns, Gauge, Lamp, Meter, Odometer, Road, TruckIcon } from './TruckParts';
 
-// The dark band at the top of every public page
+// The top of every public page
 export const PageHero = ({ eyebrow, title, children, picture }) => (
     <header className={`page-hero ${picture ? 'with-picture' : ''}`}>
         <div>
@@ -13,14 +13,15 @@ export const PageHero = ({ eyebrow, title, children, picture }) => (
             <div className="hero-words">{children}</div>
         </div>
         {picture}
-        <div className="hero-road" aria-hidden="true"><TruckIcon /></div>
     </header>
 );
 
 export const Section = ({ eyebrow, title, id, children }) => (
     <section id={id}>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2>{title}</h2>
+        <div className="section-head">
+            <p className="eyebrow">{eyebrow}</p>
+            <h2>{title}</h2>
+        </div>
         {children}
     </section>
 );
@@ -44,10 +45,9 @@ export const FeatureCards = ({ without }) => (
         {features.filter(({ slug }) => slug !== without).map(({ slug, icon, name, summary }) => (
             <li key={slug}>
                 <Link to={`/features/${slug}`}>
-                    <span className="icon-badge"><Icon name={icon} /></span>
+                    <Icon name={icon} />
                     <h3>{name}</h3>
                     <p>{summary}</p>
-                    <span className="card-more" aria-hidden="true">Read more</span>
                 </Link>
             </li>
         ))}

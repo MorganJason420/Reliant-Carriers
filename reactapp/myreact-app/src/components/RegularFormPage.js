@@ -61,7 +61,7 @@ function RegularForm({ saved, choices, isOwner, onLogout }) {
     return (
         <form className="trip-form" onSubmit={handleSubmit}>
             <section className="trip-section">
-                <h2>JOURNEY</h2>
+                <h2>Journey</h2>
                 <div className="profile-form fuel-form">
                     <TownPicker label="Pickup town" {...town('pickup_town')} />
                     <TownPicker label="Drop-off town" {...town('drop_off_town')} />
@@ -73,7 +73,7 @@ function RegularForm({ saved, choices, isOwner, onLogout }) {
             </section>
 
             <section className="trip-section">
-                <h2>WHICH DAYS</h2>
+                <h2>Which days</h2>
                 <fieldset className="day-choice" aria-describedby={errors.weekdays ? 'regular-weekdays-error' : undefined}>
                     <legend>Days of the pickup</legend>
                     {weekdays.map((name, day) => (
@@ -90,7 +90,7 @@ function RegularForm({ saved, choices, isOwner, onLogout }) {
             </section>
 
             <section className="trip-section">
-                <h2>TRUCK, PEOPLE AND CARGO</h2>
+                <h2>Truck, people and cargo</h2>
                 <p>The agent asks the usual driver and truck first. When they are not free, it finds someone else and tells you why.</p>
                 <div className="profile-form fuel-form">
                     <FormBox label="Client" type="select" options={choices.clients.map(({ id, company_name: name }) => [id, name])} {...box('client')} />
@@ -141,7 +141,7 @@ function RegularFormPage({ isOwner, onLogout }) {
     return (
         <div className="trips-page">
             <Link className="back-link" to="/regular">Back to regular trips</Link>
-            <h1 className="info-title">{regularId ? 'EDIT REGULAR TRIP' : 'ADD A REGULAR TRIP'}</h1>
+            <h1 className="info-title">{regularId ? 'Edit regular trip' : 'Add a regular trip'}</h1>
             <p role="status">{message}</p>
             {loaded && tripId && !regularId && <p>Filled in from trip {tripId}. Choose the days and check the rest.</p>}
             {loaded && <RegularForm {...loaded} isOwner={isOwner} onLogout={onLogout} />}

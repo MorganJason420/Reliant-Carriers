@@ -105,7 +105,7 @@ function History({ truck, isBusy, run }) {
     };
     return (
         <section className="trip-section">
-            <h2>REPAIR HISTORY</h2>
+            <h2>Repair history</h2>
             {truck.totals.length > 0 && <dl className="trip-facts"><div><dt>Cost in the last 12 months</dt><dd>{truck.totals.map(({ amount, currency }) => formatMoney(amount, currency)).join(' + ')}</dd></div></dl>}
             {truck.history.length === 0 ? <p>No repairs have been saved yet.</p> : (
                 <ul className="money-list">
@@ -194,30 +194,30 @@ function TruckCarePage({ onLogout }) {
             {truck && (
                 <>
                     {truck.off_road && <p className="care-stop"><strong>Off the road: {truck.off_road}.</strong> It is left out of new trips until you save the repair, or what was found instead.</p>}
-                    {open === 'repair' && <section className="trip-section"><h2>ADD A REPAIR</h2><RepairForm truck={truck} isBusy={isBusy} run={run} onCancel={close} /></section>}
+                    {open === 'repair' && <section className="trip-section"><h2>Add a repair</h2><RepairForm truck={truck} isBusy={isBusy} run={run} onCancel={close} /></section>}
                     {open === 'report' && lists && (
-                        <section className="trip-section"><h2>REPORT A PROBLEM</h2>
+                        <section className="trip-section"><h2>Report a problem</h2>
                             <ReportProblem trucks={[truck]} parts={lists.parts} safeties={lists.safeties} onSaved={() => { close(); load(); }} onLogout={onLogout} />
                         </section>
                     )}
                     <div className="dash-pair">
                         <section className="trip-section">
-                            <h2>OPEN PROBLEMS ({truck.problems.length})</h2>
+                            <h2>Open problems ({truck.problems.length})</h2>
                             {truck.problems.length === 0 ? <p>Nobody has reported a problem that is still open.</p>
                                 : <ProblemList problems={truck.problems} renderActions={(problem) => <ProblemActions problem={problem} truck={truck} isBusy={isBusy} run={run} />} />}
                         </section>
                         <section className="trip-section">
-                            <h2>ODOMETER</h2>
+                            <h2>Odometer</h2>
                             <p className="big-number">{truck.odometer == null ? 'Not known' : `${truck.odometer.toLocaleString()} ${truck.unit}`}</p>
                             <p className="trip-note">{truck.read_on ? `The highest reading, from ${formatDate(truck.read_on)}. ${truck.per_week ? `Lately about ${truck.per_week.toLocaleString()} ${truck.unit} a week.` : 'It takes two weeks of readings to see how much it drives.'}` : 'It comes from the readings drivers add with fuel, and from repairs.'}</p>
                         </section>
                     </div>
                     <section className="trip-section">
-                        <div className="record-title"><h2>SERVICE PLANS</h2>{open !== 'plan' && <button type="button" className="plain-button" onClick={() => setOpen('plan')}>Add a plan</button>}</div>
+                        <div className="record-title"><h2>Service plans</h2>{open !== 'plan' && <button type="button" className="plain-button" onClick={() => setOpen('plan')}>Add a plan</button>}</div>
                         {open === 'plan' && <PlanForm truck={truck} isBusy={isBusy} run={run} onCancel={close} />}
                         {truck.services.length === 0 && open !== 'plan' && <p>No plans yet. Add one, and the agent warns you before a service is due.</p>}
                         {truck.services.length > 0 && (
-                            <ul className="lamp-list care-list">
+                            <ul className="lamp-list care-list wide-rows">
                                 {truck.services.map((plan) => (
                                     <li key={plan.id}>
                                         <Lamp status={plan.status} />
@@ -240,7 +240,7 @@ function TruckCarePage({ onLogout }) {
                     </section>
                     <DocumentSection owner="truck" id={truck.id} onLogout={onLogout} />
                     <History truck={truck} isBusy={isBusy} run={run} />
-                    {truck.ended.length > 0 && <section className="trip-section"><h2>CLOSED PROBLEMS</h2><ProblemList problems={truck.ended} /></section>}
+                    {truck.ended.length > 0 && <section className="trip-section"><h2>Closed problems</h2><ProblemList problems={truck.ended} /></section>}
                 </>
             )}
         </div>

@@ -99,7 +99,7 @@ function RegularPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">REGULAR TRIPS</h1>
+                    <h1 className="info-title">Regular trips</h1>
                     <p>Set a weekly trip once. The agent finds a free, rested driver and a truck for each day, and you decide.</p>
                 </div>
                 <Link className="profile-save button-link" to="/regular/new">Add a regular trip</Link>

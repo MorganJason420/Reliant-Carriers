@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useId, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import '../components.css';
 import { homePathFor } from '../homePath';
+import { helpPages } from '../menu';
 import Icon from './Icon';
 
 // Same width as the phone rules in components.css
@@ -14,6 +15,21 @@ export const MenuLink = ({ to, icon, count = 0, children }) => (
         {count > 0 && <span className="menu-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
     </NavLink>
 );
+
+// Links under one name. The group with the open page is open, and the others open with a press.
+export function MenuGroup({ name, icon, pages }) {
+    const { pathname } = useLocation();
+    const isHere = pages.some(([to]) => pathname === to || pathname.startsWith(`${to}/`));
+    const [isOpen, setIsOpen] = useState(isHere);
+    const id = useId();
+    useEffect(() => { setIsOpen(isHere); }, [isHere]);
+    return (
+        <div className={`menu-group ${isHere ? 'here' : ''}`}>
+            <button type="button" aria-expanded={isOpen} aria-controls={id} onClick={() => setIsOpen(!isOpen)}><Icon name={icon} /><span>{name}</span></button>
+            <div id={id} hidden={!isOpen}>{pages.map(([to, page]) => <NavLink key={to} to={to}>{page}</NavLink>)}</div>
+        </div>
+    );
+}
 
 // The menu frame shared by drivers and admins: logo, general links and logout.
 // Each role passes its own extra items as children.
@@ -49,7 +65,7 @@ function Sidebar({ user, unread, badge, onLogout, children }) {
                 <div className="sidebar-header">
                     <img src={`${process.env.PUBLIC_URL}/logo.svg`} alt="" className="sidebar-logo" />
                     <div className="menu-text">
-                        <div className="brand-name">RELIANT CARRIERS</div>
+                        <div className="brand-name">Reliant Carriers</div>
                         <div className="sidebar-company">{user.company}</div>
                         <span className="user-badge">{badge}</span>
                     </div>
@@ -62,13 +78,7 @@ function Sidebar({ user, unread, badge, onLogout, children }) {
                     </div>
                     {children}
                     <div className="nav-section">
-                        <small className="section-title">ACCOUNT AND HELP</small>
-                        <MenuLink to="/email" icon="mail">My Email</MenuLink>
-                        <MenuLink to="/password" icon="key">Change Password</MenuLink>
-                        <MenuLink to="/how-it-works" icon="map">How it works</MenuLink>
-                        <MenuLink to="/faq" icon="info">Questions</MenuLink>
-                        <MenuLink to="/about" icon="globe">About</MenuLink>
-                        <MenuLink to="/contact" icon="chat">Contact Us</MenuLink>
+                        <MenuGroup name="Account and help" icon="info" pages={helpPages} />
                     </div>
                 </nav>
 

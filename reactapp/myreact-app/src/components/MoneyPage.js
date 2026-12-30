@@ -44,7 +44,7 @@ function MoneyPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">MONEY</h1>
+                    <h1 className="info-title">Money</h1>
                     <p>What your completed trips earned, what they cost, and what is left.</p>
                 </div>
                 <Link className="profile-save button-link" to="/invoices">Invoices</Link>
@@ -65,7 +65,7 @@ function MoneyPage({ onLogout }) {
                     ))}
                     {data.owed.length > 0 && (
                         <section className="trip-section">
-                            <h2>WHAT CLIENTS OWE YOU, WITH TAX</h2>
+                            <h2>What clients owe you, with tax</h2>
                             <dl className="trip-facts big-facts">
                                 {data.owed.map((line) => (
                                     <div key={line.currency}>
@@ -76,11 +76,11 @@ function MoneyPage({ onLogout }) {
                             </dl>
                         </section>
                     )}
-                    {missing.length > 0 && <section className="trip-section trip-warnings"><h2>NOT COUNTED</h2><p>{missing.join(', and ')}, so their profit is not known. Open a trip to add its price.</p></section>}
+                    {missing.length > 0 && <section className="trip-section trip-warnings"><h2>Not counted</h2><p>{missing.join(', and ')}, so their profit is not known. Open a trip to add its price.</p></section>}
                     {data.counted === 0 ? <section className="trip-section"><p>No completed trips with a price in this time. Open a trip and set its price to begin.</p></section> : (
                         <>
                             <section className="trip-section">
-                                <h2>TRIPS, LOSSES FIRST ({data.losing} LOST MONEY)</h2>
+                                <h2>Trips, losses first ({data.losing} lost money)</h2>
                                 <ul className="money-list">
                                     {data.trips.map((trip) => (
                                         <li key={trip.id}>
@@ -94,7 +94,7 @@ function MoneyPage({ onLogout }) {
                                 </ul>
                                 {data.counted > data.trips.length && <p className="trip-note">Showing the first {data.trips.length} of {data.counted}.</p>}
                             </section>
-                            <div className="dash-pair"><Groups title="BY TRUCK" lines={data.trucks} /><Groups title="BY CLIENT" lines={data.clients} /></div>
+                            <div className="dash-pair"><Groups title="By truck" lines={data.trucks} /><Groups title="By client" lines={data.clients} /></div>
                         </>
                     )}
                     <p className="trip-note">Profit is the price or invoice without tax, minus the fuel and expenses recorded on each trip. Wages, loans, insurance and repairs outside a trip are not included.</p>

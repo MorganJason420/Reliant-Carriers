@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getCountries } from '../api';
 import { faqs, roles, setupSteps, TRIAL_DAYS } from '../siteContent';
-import Icon from './Icon';
 import { Example, PageHero, Questions, Section, Steps, TrialBand } from './SiteParts';
 import { Lamp, Odometer } from './TruckParts';
 
@@ -47,11 +46,11 @@ export function WhoItsForPage() {
             <PageHero eyebrow="Who it is for" title="Each person sees what they need, and nothing they should not">
                 <p>Owners, dispatchers and drivers log in at the same place. Each one gets their own home page.</p>
             </PageHero>
-            {roles.map(({ name, icon, title, text, does, day }) => (
+            {roles.map(({ name, title, text, does, day }) => (
                 <Section eyebrow={name} title={title} key={name}>
                     <div className="panel-pair">
                         <div className="panel">
-                            <h3><span className="icon-badge"><Icon name={icon} /></span>What {name.toLowerCase()} can do</h3>
+                            <h3>What {name.toLowerCase()} can do</h3>
                             <p>{text}</p>
                             <Checks items={does} />
                         </div>

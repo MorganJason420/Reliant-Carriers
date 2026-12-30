@@ -117,7 +117,7 @@ function TripMoney({ tripId, onLogout }) {
 
     return (
         <section className="trip-section trip-money">
-            <h2>MONEY <span className="chip">Only owners see this</span></h2>
+            <h2>Money <span className="chip">Only owners see this</span></h2>
             <dl className="trip-facts big-facts">
                 <div>
                     <dt>{invoice ? 'Invoiced, without tax' : 'Price'}</dt>

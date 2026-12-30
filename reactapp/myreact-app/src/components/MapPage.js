@@ -32,7 +32,7 @@ function OfficeMap({ onLogout }) {
             <div className="map-page">
                 <div className="map-side trip-section">
                     <Search onChoose={setTarget} />
-                    <h2>ON THE ROAD ({trips.length})</h2>
+                    <h2>On the road ({trips.length})</h2>
                     {data && trips.length === 0 && <p>No trucks are on the road right now.</p>}
                     <ul>
                         {trips.map((trip) => (
@@ -80,7 +80,7 @@ function DriverMap({ onLogout }) {
 function MapPage({ isOffice, onLogout }) {
     return (
         <div className="trips-page">
-            <h1 className="info-title">MAP</h1>
+            <h1 className="info-title">Map</h1>
             {isOffice ? <OfficeMap onLogout={onLogout} /> : <DriverMap onLogout={onLogout} />}
         </div>
     );

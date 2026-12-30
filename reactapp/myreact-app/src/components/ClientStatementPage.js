@@ -23,7 +23,7 @@ function ClientStatementPage() {
 
     return (
         <div className="trips-page">
-            {!statement && <h1 className="info-title">YOUR STATEMENT</h1>}
+            {!statement && <h1 className="info-title">Your statement</h1>}
             <p role="status" className="no-print">{message}</p>
             {statement && (
                 <>

@@ -43,7 +43,7 @@ function Answer({ bill, code, onAnswered }) {
 
     return (
         <section className="trip-section no-print">
-            <h2>IS THIS INVOICE RIGHT?</h2>
+            <h2>Is this invoice right?</h2>
             {bill.answers.length > 0 && <BillAnswers answers={bill.answers} company={bill.invoice.company} />}
             {bill.can_answer && (!hasAgreed || isWrong) && (
                 <form className="bill-answer" onSubmit={handleSubmit}>
@@ -91,7 +91,7 @@ function BillPage() {
 
     return (
         <div className="trips-page">
-            {!bill && <h1 className="info-title">YOUR INVOICE</h1>}
+            {!bill && <h1 className="info-title">Your invoice</h1>}
             <p role="status" className="no-print">{message}</p>
             {bill && (
                 <>

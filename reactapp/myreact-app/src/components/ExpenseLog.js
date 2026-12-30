@@ -67,7 +67,7 @@ function ExpenseLog({ tripId, onChanged, onLogout }) {
 
     return (
         <section className="trip-section">
-            <h2>EXPENSES</h2>
+            <h2>Expenses</h2>
             {data.expenses.length === 0 ? <p>No expenses have been added yet. Fuel is counted on its own.</p> : (
                 <>
                     <dl className="trip-facts"><div><dt>Total</dt><dd>{data.totals.map((total) => formatMoney(total.amount, total.currency)).join(' + ')}</dd></div></dl>

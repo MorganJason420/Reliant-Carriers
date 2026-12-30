@@ -80,7 +80,7 @@ function SignupForm() {
     };
 
     return (
-        <AuthLayout title="CREATE AN ACCOUNT">
+        <AuthLayout title="Create an account">
             {inviteToken && !invite ? (
                 <p role="status">{error || 'Checking your invite...'}</p>
             ) : (

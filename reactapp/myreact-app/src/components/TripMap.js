@@ -33,7 +33,7 @@ export function TripStops({ trip, duty, onLogout }) {
             {hasRoad && (
                 <section className="trip-section">
                     <div className="record-title">
-                        <h2>FUEL AND REST AHEAD</h2>
+                        <h2>Fuel and rest ahead</h2>
                         <Link className="plain-button button-link" to="/map">Open the map</Link>
                     </div>
                     <NextStops road={road} places={places} position={position} isDriver />

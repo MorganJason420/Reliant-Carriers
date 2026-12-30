@@ -69,7 +69,7 @@ function ReturnsPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">RETURN LOADS</h1>
+                    <h1 className="info-title">Return loads</h1>
                     <p>Trucks that would drive back empty in the next two weeks, and loads they could take on the way.</p>
                 </div>
             </header>
@@ -78,7 +78,7 @@ function ReturnsPage({ onLogout }) {
             {data?.legs?.length > 0 && (
                 <>
                     <section className="trip-section">
-                        <h2>EMPTY DRIVING COMING UP</h2>
+                        <h2>Empty driving coming up</h2>
                         <p className="big-number">{far(data.empty)}</p>
                         <p className="trip-note">{data.legs.length} {data.legs.length === 1 ? 'truck drive' : 'truck drives'}, {found} with a load found.</p>
                     </section>

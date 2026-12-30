@@ -13,7 +13,7 @@ function Navbar() {
         <nav className={`navbar ${isOpen ? 'open' : ''}`} aria-label="Main menu" onClick={(e) => e.target.closest('a') && setIsOpen(false)}>
             <Link className="brand" to="/" aria-label="Reliant Carriers home">
                 <img src={`${process.env.PUBLIC_URL}/logo.svg`} alt="" width="40" height="40" />
-                <span>RELIANT CARRIERS</span>
+                <span>Reliant Carriers</span>
             </Link>
             <button className="nav-toggle" type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>{isOpen ? 'Close' : 'Menu'}</button>
             <div className="nav-links">

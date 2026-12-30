@@ -164,7 +164,7 @@ function FuelLog({ tripId, onLogout }) {
 
     return (
         <section className="trip-section">
-            <h2>FUEL</h2>
+            <h2>Fuel</h2>
             {message && <p role="status">{message === 'Loading...' ? 'Loading fuel...' : message}</p>}
             <WaitingList items={waiting} text={({ volume, cost, currency }) => `${volume} ${fuel?.units.volume || ''} for ${formatMoney(cost, currency)}`} />
             {fuel && (

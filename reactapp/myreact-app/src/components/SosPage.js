@@ -80,7 +80,7 @@ function Sent({ sos, isBusy, onChange }) {
     const isSlow = !alert.taken_by && new Date(now) - new Date(alert.raised_at) > NO_ANSWER;
     return (
         <section className="trip-section sos-sent">
-            <h2>ALERT SENT {formatTime(alert.raised_at)}</h2>
+            <h2>Alert sent {formatTime(alert.raised_at)}</h2>
             <p role="status" className="sos-state">{alert.taken_by ? `${alert.taken_by} is helping you, since ${formatTime(alert.taken_at)}.` : 'Your office can see it. Nobody has answered yet.'}</p>
             {isSlow && <p className="sos-warning"><strong>Do not wait for the office. Call for help yourself.</strong></p>}
             <p className="trip-note">{alert.located_at ? `Your office knows where you were at ${formatTime(alert.located_at)}${alert.place && `, near ${alert.place}`}.` : 'Your phone has not given a place yet.'} It is sent again while this app is open on your screen.</p>
@@ -173,20 +173,20 @@ function SosPage({ sos, onLogout }) {
             <p role="alert">{message}</p>
             <div className="dash-pair">
                 <section className="trip-section">
-                    <h2>1. CALL FOR HELP</h2>
+                    <h2>1. Call for help</h2>
                     <CallButtons numbers={data?.numbers?.slice(0, 1)} />
                     {others.length > 0 && <p className="trip-note">Near a border? Numbers for {others.map(({ country }) => country).join(', ')} are below.</p>}
                 </section>
                 {!waiting && !alert && (
                     <section className="trip-section">
-                        <h2>2. TELL YOUR OFFICE</h2>
+                        <h2>2. Tell your office</h2>
                         <HoldButton onSend={send} />
                         <p className="trip-note">Your office sees your name, truck, cargo and place. Your phone makes no sound.</p>
                     </section>
                 )}
                 {waiting && (
                     <section className="trip-section sos-unsent" role="alert">
-                        <h2>NOT SENT YET</h2>
+                        <h2>Not sent yet</h2>
                         <p><strong>There is no signal, so your office does not know yet.</strong> The phone tries again every few seconds while this app is open. Call or text if you can.</p>
                         <button type="button" className="plain-button" onClick={() => removeItem(waiting.id)}>I do not need help any more</button>
                     </section>
@@ -195,14 +195,14 @@ function SosPage({ sos, onLogout }) {
             </div>
             {data?.is_demo && <p className="sos-warning"><strong>This is a demo.</strong> Only the made-up office sees this alert. The phone numbers are real, so please do not call them to test.</p>}
             <section className="trip-section">
-                <h2>CALL OR TEXT WITHOUT INTERNET</h2>
+                <h2>Call or text without internet</h2>
                 <div className="form-buttons">
                     {phone && <a className="profile-save button-link" href={`tel:${phone}`}>Call your office</a>}
                     <a className="plain-button button-link" href={`sms:${phone || ''}?&body=${encodeURIComponent(text)}`}>{phone ? 'Text your office' : 'Text someone you trust'}</a>
                 </div>
                 <p className="trip-note">The text is written for you{where && ', with your place'}. {!phone && 'Your office has not added a phone number for emergencies yet.'}</p>
             </section>
-            {others.length > 0 && <section className="trip-section"><h2>OTHER COUNTRIES ON THIS TRIP</h2><CallButtons numbers={others} /></section>}
+            {others.length > 0 && <section className="trip-section"><h2>Other countries on this trip</h2><CallButtons numbers={others} /></section>}
             {data?.sources && <p className="trip-note">Numbers checked {data.checked} against {data.sources.map(({ name, url }, i) => <span key={url}>{i > 0 && ', '}<a className="back-link" href={url} target="_blank" rel="noopener noreferrer">{name}</a></span>)}. Tell us if one is wrong.</p>}
         </div>
     );

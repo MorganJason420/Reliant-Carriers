@@ -58,7 +58,7 @@ const ownerFields = [...fields, ...moneyFields];
 function ClientsPage({ isOwner, onLogout }) {
     return (
         <RecordsPage
-            title="CLIENTS" kind="clients" fields={isOwner ? ownerFields : fields} nameOf={(client) => client.company_name}
+            title="Clients" kind="clients" fields={isOwner ? ownerFields : fields} nameOf={(client) => client.company_name}
             renderFormNote={isOwner ? (clients) => <FuelNote now={clients[0]?.diesel_now} /> : undefined}
             renderFacts={facts} addLabel="Add a client" onLogout={onLogout}
             emptyText="You have no clients yet. Add the companies you carry goods for."

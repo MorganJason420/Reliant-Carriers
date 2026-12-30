@@ -34,7 +34,7 @@ const facts = (truck) => [
 function FleetPage({ onLogout }) {
     return (
         <RecordsPage
-            title="FLEET" kind="vehicles" fields={fields} nameOf={(truck) => truck.registration_number}
+            title="Fleet" kind="vehicles" fields={fields} nameOf={(truck) => truck.registration_number}
             renderFacts={facts} addLabel="Add a truck" onLogout={onLogout}
             renderExtra={(truck, reload) => (
                 <>

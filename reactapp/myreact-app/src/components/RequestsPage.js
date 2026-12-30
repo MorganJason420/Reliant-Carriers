@@ -40,7 +40,7 @@ function FormLink({ onLogout }) {
     };
     return (
         <section className="trip-section">
-            <h2>YOUR LINK FOR CLIENTS</h2>
+            <h2>Your link for clients</h2>
             {code && (
                 <>
                     <LinkBox id="request-link" label="Put it on your website, or send it to your clients. They need no account." link={askLink(code)} />
@@ -142,7 +142,7 @@ function RequestsPage({ isOwner, onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">LOAD REQUESTS</h1>
+                    <h1 className="info-title">Load requests</h1>
                     <p>Clients ask for a truck. Accepting a request opens the trip form with their details filled in.</p>
                 </div>
             </header>

@@ -23,7 +23,7 @@ function TripsPage({ onLogout }) {
 
     return (
         <div className="trips-page">
-            <h1 className="info-title">MY TRIPS</h1>
+            <h1 className="info-title">My trips</h1>
             <p role="status">{message}</p>
 
             {trips && <TripCards trips={trips} />}

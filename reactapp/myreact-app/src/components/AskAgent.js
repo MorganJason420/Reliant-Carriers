@@ -50,7 +50,7 @@ function AskAgent({ data, openFixes }) {
     };
     return (
         <section className="trip-section ask-agent">
-            <h2>YOUR DAY</h2>
+            <h2>Your day</h2>
             <p className="ask-briefing">{briefing}</p>
             <div className="ask-questions" role="group" aria-label="Ask the agent">
                 {answers.map(({ key, question, count }) => (

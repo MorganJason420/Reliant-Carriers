@@ -51,7 +51,7 @@ function StatementsPage({ onLogout }) {
             <Link className="back-link" to="/invoices">Back to invoices</Link>
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">CLIENT STATEMENTS</h1>
+                    <h1 className="info-title">Client statements</h1>
                     <p>One page for each client and month: what they owed, what is new, what they paid, and the proof.</p>
                 </div>
                 {data && (

@@ -140,6 +140,7 @@ export const switchInvoiceLink = (id, isOn) => (isOn ? axios.post(invoice(id, 'l
 export const getWorldWarehouses = (view) => axios.get(`${API_URL}/api/warehouses/world/?${new URLSearchParams(view)}`, withToken());
 // near is { lat, lng } to get the nearest first, or nothing
 export const findWarehouses = (q, near) => axios.get(`${API_URL}/api/warehouses/find/?${new URLSearchParams({ q, ...(near && { lat: near.lat, lng: near.lng }) })}`, withToken());
+export const searchOffice = (q) => axios.get(office(`search/?${new URLSearchParams({ q })}`), withToken());
 export const getWarehouses = () => axios.get(`${API_URL}/api/warehouses/`, withToken());
 export const saveWarehouse = (id, details) => (id ? axios.patch(`${API_URL}/api/warehouses/${id}/`, details, withToken()) : axios.post(`${API_URL}/api/warehouses/`, details, withToken()));
 export const removeWarehouse = (id) => axios.delete(`${API_URL}/api/warehouses/${id}/`, withToken());

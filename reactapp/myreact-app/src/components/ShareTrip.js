@@ -45,7 +45,7 @@ function ShareTrip({ trip, onLogout }) {
 
     return (
         <section className="trip-section">
-            <h2>SHARE WITH THE CLIENT</h2>
+            <h2>Share with the client</h2>
             <p>Anyone with the link can see the steps, the last town, the expected arrival, the cargo and the signature. They never see prices, phone numbers or the driver&apos;s name.</p>
             {code && (
                 <>

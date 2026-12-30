@@ -193,7 +193,7 @@ function AgentPage({ onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">OPERATIONS AGENT</h1>
+                    <h1 className="info-title">Operations agent</h1>
                     <p>Ask it about your day. It also finds problems and prepares the fix, and nothing happens until you approve it.</p>
                 </div>
             </header>
@@ -213,13 +213,15 @@ export function AgentPanel({ onLogout }) {
     const { data } = useLive(getAgent, onLogout, '');
     if (!data?.suggestions?.length) return null;
     return (
-        <section className="trip-section agent-panel">
-            <header className="page-head">
-                <h2>OPERATIONS AGENT ({data.total} TO DECIDE)</h2>
-                <Link className="orange-button button-link" to="/agent">See what it prepared</Link>
-            </header>
-            <ul className="lamp-list">
-                {data.suggestions.slice(0, 3).map((one) => <li key={one.id}><Lamp status={one.urgent ? 'expired' : 'expires_soon'} /><span>{one.title}</span></li>)}
+        <section className="trip-section needs-you">
+            <div className="record-title">
+                <h2>Needs you today ({data.total})</h2>
+                <Link className="back-link" to="/agent">See all, with the fix ready</Link>
+            </div>
+            <ul className="slim-list">
+                {data.suggestions.slice(0, 4).map((one) => (
+                    <li key={one.id}><Link to={`/agent#suggestion-${one.id}`}><span><strong>{one.title}</strong><small>{one.reason}</small></span><span className={`chip ${one.urgent ? 'late' : ''}`}>{one.urgent ? 'Urgent' : 'When you can'}</span></Link></li>
+                ))}
             </ul>
         </section>
     );

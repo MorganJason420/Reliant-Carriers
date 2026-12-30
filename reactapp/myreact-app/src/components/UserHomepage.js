@@ -28,7 +28,7 @@ function Cluster({ cab, isOld, onChanged, onLogout }) {
         <section className="cluster" aria-label="Your hours and duty">
             <Gauge minutes={hours?.driving_left_minutes} max={tightest?.limit_minutes || 1} label="Driving time left" />
             <div className="cluster-meters">
-                <h2>HOURS LEFT</h2>
+                <h2>Hours left</h2>
                 {isOld && <p className="old-hours" role="status">Worked out {formatTime(cab.now)}, when there was last a signal. Driving since then is not counted.</p>}
                 {hours ? (
                     <>
@@ -40,7 +40,7 @@ function Cluster({ cab, isOld, onChanged, onLogout }) {
                 )}
             </div>
             <div className="cluster-duty">
-                <h2 id="duty-now">WHAT ARE YOU DOING NOW?</h2>
+                <h2 id="duty-now">What are you doing now?</h2>
                 {trip ? (
                     <div className="duty-buttons" role="group" aria-labelledby="duty-now">
                         {duties.map(([status, label]) => (
@@ -66,7 +66,7 @@ function CurrentTrip({ trip }) {
     return (
         <section className="trip-section trip-now">
             <div className="record-title">
-                <h2>{isMoving ? 'CURRENT TRIP' : 'NEXT TRIP'}</h2>
+                <h2>{isMoving ? 'Current trip' : 'Next trip'}</h2>
                 {trip.is_late && <span className="chip late">{isMoving ? 'Past its drop-off time' : 'Not started yet'}</span>}
             </div>
             {/* Like the signs above a highway */}
@@ -97,7 +97,7 @@ function Week({ cab }) {
     const total = days.reduce((sum, { value }) => sum + value, 0);
     return (
         <section className="trip-section">
-            <h2>DRIVING IN THE LAST 7 DAYS</h2>
+            <h2>Driving in the last 7 days</h2>
             <p className="big-number">{formatMinutes(total)}</p>
             <Columns items={days} />
         </section>
@@ -114,15 +114,15 @@ function UserHomePage({ user, onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">IN THE CAB</h1>
-                    <p>{greeting()}, {user.username}. Drive safe.</p>
+                    <h1 className="info-title">{greeting()}, {user.username}</h1>
+                    <p>Drive safe.</p>
                 </div>
                 <Link className="plain-button button-link" to="/trips">View my trips</Link>
             </header>
             <p role="status">{message}</p>
             {cab && !cab.has_profile && (
                 <section className="trip-section trip-warnings">
-                    <h2>FINISH YOUR PROFILE</h2>
+                    <h2>Finish your profile</h2>
                     <p>Your office can give you trips once your profile is saved. <Link className="back-link" to="/profile">Open my profile</Link></p>
                 </section>
             )}
@@ -130,7 +130,7 @@ function UserHomePage({ user, onLogout }) {
                 <>
                     {cab.off_road && (
                         <section className="trip-section trip-warnings">
-                            <h2>DO NOT DRIVE THIS TRUCK YET</h2>
+                            <h2>Do not drive this truck yet</h2>
                             <p>It was reported as not safe: {cab.off_road}. Ask your office before you go. <Link className="back-link" to="/maintenance">See the report</Link></p>
                         </section>
                     )}
@@ -142,13 +142,13 @@ function UserHomePage({ user, onLogout }) {
                     {cab.trip && <BorderPapers key={`border-${cab.trip.id}`} isShort tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
                     {cab.trip ? <CurrentTrip trip={cab.trip} /> : (
                         <section className="trip-section">
-                            <h2>NEXT TRIP</h2>
+                            <h2>Next trip</h2>
                             <p>No trips are waiting for you. New ones show here as soon as your office plans them.</p>
                         </section>
                     )}
                     <div className="dash-pair">
                         <section className="trip-section">
-                            <h2>WARNING LIGHTS</h2>
+                            <h2>Your papers</h2>
                             <ul className="lamp-list">
                                 {cab.lights.map(({ label, expiry }) => (
                                     <li key={label}><Lamp status={expiry?.status} /><span>{label}</span><span><Expiry expiry={expiry} /></span></li>
@@ -160,7 +160,7 @@ function UserHomePage({ user, onLogout }) {
                     </div>
                     {cab.upcoming.length > 0 && (
                         <section className="dash-group">
-                            <h2>AFTER THAT</h2>
+                            <h2>After that</h2>
                             <TripCards trips={cab.upcoming} />
                         </section>
                     )}

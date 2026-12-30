@@ -104,7 +104,7 @@ function RestPlanner({ trip, duty, road, places, position, onShow, onLogout }) {
 
     return (
         <section className="trip-section rest-planner">
-            <h2>REST PLANNER</h2>
+            <h2>Rest planner</h2>
             {isLoud && (
                 <p className={`rest-loud ${left === 0 ? 'over' : ''}`} role="alert">
                     {left === 0 ? 'Your driving time is over. Stop at the first safe place.' : `${formatMinutes(left)} of driving left. ${stop ? `Rest at ${stopName(stop)}, in ${inUnits(stop.ahead, unit)}.` : 'Look for a safe place to stop.'}`}

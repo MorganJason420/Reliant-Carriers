@@ -78,7 +78,7 @@ function FuelPage({ onLogout }) {
     else if (data.fill_ups?.length === 0) message = none[show];
     return (
         <div className="trips-page">
-            <header className="page-head"><div><h1 className="info-title">FUEL CHECKS</h1><p>Each fill-up beside its receipt, its place, the time at the pump and what the truck usually burns.</p></div></header>
+            <header className="page-head"><div><h1 className="info-title">Fuel checks</h1><p>Each fill-up beside its receipt, its place, the time at the pump and what the truck usually burns.</p></div></header>
             <div className="list-choice" role="group" aria-label="Which fuel to show">
                 {choices.map(([value, label]) => (
                     <button key={value} type="button" className="plain-button" aria-pressed={show === value} onClick={() => { setShow(value); setPage(1); }}>{label}{data?.counts && ` (${data.counts[value]})`}</button>

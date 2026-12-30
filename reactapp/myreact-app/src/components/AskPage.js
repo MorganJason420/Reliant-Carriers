@@ -59,7 +59,7 @@ function AskForm({ code, onSent }) {
     return (
         <form className="trip-form" onSubmit={handleSubmit}>
             <section className="trip-section">
-                <h2>THE LOAD</h2>
+                <h2>The load</h2>
                 <div className="profile-form fuel-form">
                     <TownPicker label="Pickup town" {...town('pickup_town')} />
                     <TownPicker label="Drop-off town" {...town('drop_off_town')} />
@@ -72,7 +72,7 @@ function AskForm({ code, onSent }) {
                 </div>
             </section>
             <section className="trip-section">
-                <h2>ABOUT YOU</h2>
+                <h2>About you</h2>
                 <div className="profile-form fuel-form">
                     <FormBox label="Your company" maxLength={100} autoComplete="organization" required {...box('company_name')} />
                     <FormBox label="Your name" maxLength={100} autoComplete="name" required {...box('contact_person')} />
@@ -110,7 +110,7 @@ function AskPage() {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">ASK FOR A TRUCK</h1>
+                    <h1 className="info-title">Ask for a truck</h1>
                     {company && !sent && <p>Your request goes to {company}. They will contact you to agree the price and time.</p>}
                 </div>
             </header>

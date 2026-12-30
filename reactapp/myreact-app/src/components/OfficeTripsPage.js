@@ -34,7 +34,7 @@ function OfficeTripsPage({ onLogout }) {
     return (
         <div className="trips-page">
             <header className="page-head">
-                <h1 className="info-title">TRIPS</h1>
+                <h1 className="info-title">Trips</h1>
                 <Link className="profile-save button-link" to="/trips/new">Create a trip</Link>
             </header>
             <div className="list-choice" role="group" aria-label="Which trips to show">

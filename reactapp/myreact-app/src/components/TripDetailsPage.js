@@ -63,7 +63,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
             </header>
             {trip.warnings?.length > 0 && (
                 <section className="trip-section trip-warnings">
-                    <h2>PLEASE CHECK</h2>
+                    <h2>Please check</h2>
                     <ul>{trip.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
                 </section>
             )}
@@ -87,7 +87,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
             <ExpenseLog key={`expenses-${trip.id}`} tripId={trip.id} onChanged={() => setChanges((number) => number + 1)} onLogout={onLogout} />
             {isOwner && <TripMoney key={`money-${trip.id}-${trip.status}-${changes}`} tripId={trip.id} onLogout={onLogout} />}
 
-            <Section title="JOURNEY" rows={[
+            <Section title="Journey" rows={[
                 ['From', trip.pickup_location.place],
                 ['To', trip.drop_off_location.place],
                 ['Current location', trip.current_location.place],
@@ -98,7 +98,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                 ['Fuel stops', trip.fuel_stops_required],
             ]} />
 
-            <Section title="TRUCK" empty={!vehicle && 'No truck has been set for this trip.'} rows={vehicle && [
+            <Section title="Truck" empty={!vehicle && 'No truck has been set for this trip.'} rows={vehicle && [
                 ['Registration number', vehicle.registration_number],
                 ['Registered in', vehicle.registration_country],
                 ['Truck', `${vehicle.make} ${vehicle.model}`],
@@ -110,10 +110,10 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
                 ['Inspection', <Expiry expiry={vehicle.inspection_expiry} />],
             ]} />
 
-            <Section title="DRIVER" rows={driverRows(driver)} />
-            <Section title="CO-DRIVER" empty={!coDriver && 'There was no co-driver on this trip.'} rows={coDriver && driverRows(coDriver)} />
+            <Section title="Driver" rows={driverRows(driver)} />
+            <Section title="Co-driver" empty={!coDriver && 'There was no co-driver on this trip.'} rows={coDriver && driverRows(coDriver)} />
 
-            <Section title="CLIENT" empty={!client && 'No client has been set for this trip.'} rows={client && [
+            <Section title="Client" empty={!client && 'No client has been set for this trip.'} rows={client && [
                 ['Company', client.company_name],
                 ['Contact person', client.contact_person],
                 ['Phone', client.phone],
@@ -121,7 +121,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
             ]} />
 
             <section className="trip-section">
-                <h2>CARGO</h2>
+                <h2>Cargo</h2>
                 {cargo.length === 0 ? <p>No cargo has been added to this trip.</p> : (
                     <ul className="cargo-list">
                         {cargo.map((item) => (

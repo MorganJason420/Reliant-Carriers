@@ -54,7 +54,7 @@ function StatementPage({ onLogout }) {
     return (
         <div className="trips-page">
             <Link className="back-link no-print" to={`/statements?month=${month}`}>Back to statements</Link>
-            {!statement && <h1 className="info-title">STATEMENT</h1>}
+            {!statement && <h1 className="info-title">Statement</h1>}
             {statement && (
                 <div className="statement-bar no-print">
                     {!link && <button className="profile-save" type="button" disabled={isSaving || !statement.currencies.length} onClick={() => switchLink(true)}>Create a private link</button>}
@@ -64,7 +64,7 @@ function StatementPage({ onLogout }) {
             <p role="status" className="after-form no-print">{message}</p>
             {link && (
                 <section className="trip-section no-print">
-                    <h2>SEND IT TO {statement.client.toUpperCase()}</h2>
+                    <h2>Send it to {statement.client}</h2>
                     <LinkBox id="statement-link" label={`Private link. It works until ${formatDate(link.works_until)}.`} link={statementLink(link.code)} />
                     <SendButtons contact={statement.contact} subject={`Statement for ${formatMonth(statement.month)} from ${statement.company}`} message={letter(statement)} />
                     <p className="trip-note">{link.opened_at ? `First opened on ${formatTime(link.opened_at)}, by the client or by you.` : 'Nobody has opened it yet.'} The link always shows the invoices as they are now.</p>
@@ -73,7 +73,7 @@ function StatementPage({ onLogout }) {
             )}
             {missing > 0 && (
                 <section className="trip-section no-print">
-                    <h2>{missing === 1 ? '1 DELIVERED TRIP HAS' : `${missing} DELIVERED TRIPS HAVE`} NO INVOICE</h2>
+                    <h2>{missing === 1 ? '1 delivered trip has' : `${missing} delivered trips have`} no invoice</h2>
                     <p>Only you see this. Make the invoice first if you want it on a statement. It goes on the month the invoice is made in.</p>
                     <ul className="money-list">
                         {statement.not_billed.map((trip) => (

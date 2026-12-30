@@ -81,7 +81,7 @@ function NotificationsPage({ notifications, onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">NOTIFICATIONS</h1>
+                    <h1 className="info-title">Notifications</h1>
                     <p>Each one leaves this list by itself once it is dealt with.</p>
                 </div>
                 {unread.length > 0 && <button className="plain-button" type="button" onClick={() => markRead(unread)}>Mark all as read</button>}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getCountries } from '../api';
 import { formatDate } from '../tripText';
 
-const groups = [['driver', 'DRIVER'], ['truck', 'TRUCK'], ['cargo', 'CARGO'], ['own', 'ADDED BY YOUR OFFICE']];
+const groups = [['driver', 'Driver'], ['truck', 'Truck'], ['cargo', 'Cargo'], ['own', 'Added by your office']];
 const answers = [['', 'Not checked'], ['ready', 'Ready'], ['missing', 'Missing'], ['not_needed', 'Not needed']];
 const answerNames = Object.fromEntries(answers);
 

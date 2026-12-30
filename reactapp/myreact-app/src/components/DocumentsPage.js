@@ -29,14 +29,14 @@ function DocumentsPage({ isOffice, onLogout }) {
         <div className="trips-page">
             <header className="page-head">
                 <div>
-                    <h1 className="info-title">DOCUMENTS</h1>
+                    <h1 className="info-title">Documents</h1>
                     <p>{isOffice ? 'Papers of your trips, trucks and drivers. Private, and with a warning before they run out.' : 'Your own papers, and those of your trips and truck, ready to show.'}</p>
                 </div>
                 {data && !isAdding && <button className="profile-save" type="button" onClick={() => { setIsAdding(true); setMessage(''); }}>Add a document</button>}
             </header>
             {isAdding && data && (
                 <section className="trip-section">
-                    <h2>ADD A DOCUMENT</h2>
+                    <h2>Add a document</h2>
                     <DocumentForm data={data} owners={data.owners} onCancel={() => setIsAdding(false)} onLogout={onLogout} onSaved={(words, isSent) => { setIsAdding(false); setMessage(words); if (isSent) reload(); }} />
                 </section>
             )}
@@ -54,7 +54,7 @@ function DocumentsPage({ isOffice, onLogout }) {
             <p role="status">{message || loading}</p>
             {data && (
                 <section className="trip-section">
-                    <h2>{q ? `FOUND FOR "${q}"` : views.find(([value]) => value === show)[1].toUpperCase()}</h2>
+                    <h2>{q ? `Found for "${q}"` : views.find(([value]) => value === show)[1]}</h2>
                     <WaitingList items={waiting} text={({ kind, name }) => name || names[kind]} />
                     {data.documents.length === 0 && <p>{q ? 'Nothing was found. Try the number of a truck or a trip.' : show === 'soon' ? 'Nothing has run out or runs out in the next 30 days.' : 'No documents yet.'}</p>}
                     <DocumentList documents={data.documents} withOwner canOpenOwner={isOffice} onChanged={reload} onLogout={onLogout} />

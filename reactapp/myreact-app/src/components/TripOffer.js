@@ -94,7 +94,7 @@ function OfferCard({ offer, reasons, onChanged, onLogout }) {
     return (
         <section className={`trip-section trip-offer ${saidNo ? 'said-no' : ''}`}>
             <div className="record-title">
-                <h2>{saidNo ? 'YOU SAID NO' : 'CAN YOU TAKE THIS TRIP?'}</h2>
+                <h2>{saidNo ? 'You said no' : 'Can you take this trip?'}</h2>
                 {!saidNo && <span className="chip planned">Answer before {formatTime(offer.answer_by)}</span>}
             </div>
             <p className="offer-route">{offer.pickup || 'Unnamed place'} to {offer.drop_off || 'Unnamed place'}</p>
@@ -154,7 +154,7 @@ function TripOffer({ tripId, isOffice, onChanged, onLogout }) {
         if (!offer) return null;
         return (
             <section className="trip-section">
-                <h2>{offer.status === 'accepted' ? 'YOU ACCEPTED THIS TRIP' : 'CAN YOU TAKE THIS TRIP?'}</h2>
+                <h2>{offer.status === 'accepted' ? 'You accepted this trip' : 'Can you take this trip?'}</h2>
                 <p>{offer.status === 'accepted' ? 'If something changes before the pickup, tell your office here as early as you can.' : 'Your home page shows whether it fits your hours.'}</p>
                 <Answer
                     tripId={tripId} offerId={offer.id} reasons={data.reasons} canAccept={offer.status !== 'accepted'}
@@ -185,7 +185,7 @@ function TripOffer({ tripId, isOffice, onChanged, onLogout }) {
     const { trip, start, end } = data.match;
     return (
         <section className="trip-section">
-            <h2>DRIVER&apos;S ANSWER</h2>
+            <h2>Driver&apos;s answer</h2>
             {now.length === 0 && <p>The driver was not asked. They see this trip as planned.</p>}
             {now.length > 0 && <ul className="offer-list">{now.map((one) => <OfficeLine key={one.id} offer={one} />)}</ul>}
             {isUnsafe && <p><strong>Fix the safety problem before you ask someone else.</strong> Pushing a driver to go anyway is dangerous, and against the law in many countries.</p>}

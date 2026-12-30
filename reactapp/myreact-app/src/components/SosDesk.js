@@ -61,7 +61,7 @@ function OfficePhone({ phone, isBusy, onSave }) {
     const [typed, setTyped] = useState(phone);
     return (
         <section className="trip-section">
-            <h2>YOUR EMERGENCY PHONE NUMBER</h2>
+            <h2>Your emergency phone number</h2>
             {!phone && <p><strong>Drivers cannot call you from their SOS page yet.</strong> Add a number that someone answers day and night.</p>}
             <form className="sos-note" onSubmit={(e) => { e.preventDefault(); onSave(typed.trim()); }}>
                 <label htmlFor="sos-phone">Number with country code</label>
@@ -95,7 +95,7 @@ function SosDesk({ sos, onLogout }) {
     return (
         <div className="trips-page">
             <header className="page-head">
-                <div><h1 className="info-title">SOS ALERTS</h1><p>Drivers who asked for help. An alert stays on every page until someone answers it.</p></div>
+                <div><h1 className="info-title">SOS alerts</h1><p>Drivers who asked for help. An alert stays on every page until someone answers it.</p></div>
                 {permission === 'default' && <button type="button" className="plain-button" onClick={async () => setPermission(await Notification.requestPermission())}>Show alerts over other windows</button>}
             </header>
             <p role="status">{message || loading}</p>
@@ -108,7 +108,7 @@ function SosDesk({ sos, onLogout }) {
                     <OfficePhone key={data.phone} phone={data.phone} isBusy={isBusy} onSave={(phone) => run(() => saveSosPhone(phone), 'Saved. Drivers see it on their SOS page.')} />
                     {data.past.length > 0 && (
                         <section className="trip-section">
-                            <h2>EARLIER ALERTS</h2>
+                            <h2>Earlier alerts</h2>
                             <ul className="money-list">
                                 {data.past.map((one) => (
                                     <li key={one.id}><span><strong>{one.name}{one.kind && `: ${one.kind}`}</strong><small>{formatTime(one.raised_at)}{one.place && `, near ${one.place}`}. {one.outcome} Closed by {one.closed_by || 'someone who left'}, {formatTime(one.closed_at)}.</small></span></li>

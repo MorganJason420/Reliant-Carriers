@@ -37,7 +37,7 @@ function Trip({ trip }) {
             </section>
             {trip.expected && <section className="trip-section"><Expected expected={trip.expected} now={trip.now} planned={trip.drop_off_time} /></section>}
             <section className="trip-section">
-                <h2>PLAN</h2>
+                <h2>Plan</h2>
                 <dl className="trip-facts">
                     <div><dt>Pickup</dt><dd>{formatTime(trip.pickup_time)}</dd></div>
                     <div><dt>Drop-off</dt><dd>{formatTime(trip.drop_off_time)}</dd></div>
@@ -46,7 +46,7 @@ function Trip({ trip }) {
                 </dl>
             </section>
             <section className="trip-section">
-                <h2>STEPS</h2>
+                <h2>Steps</h2>
                 {trip.steps.length === 0 ? <p>The driver has not recorded a step yet.</p> : (
                     <ul className="money-list">
                         {trip.steps.map((step) => (
@@ -99,7 +99,7 @@ function FollowPage() {
 
     return (
         <div className="trips-page">
-            {!trip && <h1 className="info-title">FOLLOW A DELIVERY</h1>}
+            {!trip && <h1 className="info-title">Follow a delivery</h1>}
             <p role="status">{message}</p>
             {trip && <Trip trip={trip} />}
         </div>

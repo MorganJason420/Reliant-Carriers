@@ -15,7 +15,7 @@ function MyTruckPage({ onLogout }) {
     const names = Object.fromEntries(data?.parts || []);
     return (
         <div className="trips-page">
-            <header className="page-head"><div><h1 className="info-title">MY TRUCK</h1><p>Report anything that is wrong with it. Your office sees it, and you see here how it ended.</p></div></header>
+            <header className="page-head"><div><h1 className="info-title">My truck</h1><p>Report anything that is wrong with it. Your office sees it, and you see here how it ended.</p></div></header>
             <p role="status">{message}</p>
             {data?.trucks.map((truck) => (
                 <section className="trip-section" key={truck.id}>
@@ -27,7 +27,7 @@ function MyTruckPage({ onLogout }) {
             ))}
             {data && (
                 <section className="trip-section">
-                    <h2>REPORT A PROBLEM</h2>
+                    <h2>Report a problem</h2>
                     <WaitingList items={waiting} text={({ part }) => names[part]} />
                     {data.trucks.length === 0 ? <p>You can report a problem once you have a trip with a truck.</p>
                         : <ReportProblem trucks={data.trucks} parts={data.parts} safeties={data.safeties} onSaved={reload} onLogout={onLogout} />}
@@ -35,7 +35,7 @@ function MyTruckPage({ onLogout }) {
                 </section>
             )}
             {data?.ended.length > 0 && (
-                <section className="trip-section"><h2>YOUR EARLIER REPORTS</h2><ProblemList problems={data.ended} nameOf={({ truck, part }) => `${truck}: ${part.toLowerCase()}`} /></section>
+                <section className="trip-section"><h2>Your earlier reports</h2><ProblemList problems={data.ended} nameOf={({ truck, part }) => `${truck}: ${part.toLowerCase()}`} /></section>
             )}
         </div>
     );
