@@ -288,9 +288,16 @@ class OfficeTripSerializer(serializers.ModelSerializer):
         if cargo is not None:  # the form always sends the whole list
             trip.cargo.all().delete()
             Cargo.objects.bulk_create(Cargo(trip=trip, **item) for item in cargo)
+        end_slots_elsewhere(trip)
         bring_up_to_date(trip, self.context.get('user'), ask)
         self.instance = trip
         return trip
+
+
+def end_slots_elsewhere(trip):
+    """The trip goes to another place now, so a dock slot booked at the old one does not count (see slots.py)."""
+    for stop, site_id in (('pickup', trip.pickup_site_id), ('drop_off', trip.drop_off_site_id)):
+        trip.slots.filter(stop=stop, ended_at=None).exclude(site=site_id).update(ended_at=timezone.now())
 
 
 # --- Things the office should know before a trip ends. They warn, and never block: people decide. ---

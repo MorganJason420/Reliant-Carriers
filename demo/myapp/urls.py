@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import ask, bills, borders, cargo, compare, contact, dashboard, documents, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, search, sites, sos, statements, steps, team, trials, views, warehouses
+from . import ask, bills, borders, cargo, compare, contact, dashboard, documents, agent, emails, maintenance, maps, matcher, money, traffic, notifications, offers, office, passwords, portal, prices, pumps, regular, rest, returns, search, sites, slots, sos, statements, steps, team, trials, views, warehouses
 
 # People use the site through React, so the old Django pages just send them there.
 # React then picks the right page for them (see homePath.js).
@@ -66,6 +66,8 @@ urlpatterns = [
     path('api/agent/<int:suggestion_id>/', agent.api_agent_decision, name='api_agent_decision'),
     path('api/money/', money.api_money, name='api_money'),
     path('api/invoices/', money.api_invoices, name='api_invoices'),
+    path('api/office/slots/', slots.api_slots, name='api_slots'),
+    path('api/trips/<int:trip_id>/slots/', slots.api_trip_slots, name='api_trip_slots'),
     path('api/office/search/', search.api_search, name='api_search'),
     path('api/warehouses/', warehouses.api_warehouses, name='api_warehouses'),
     path('api/warehouses/world/', warehouses.api_world_warehouses, name='api_world_warehouses'),

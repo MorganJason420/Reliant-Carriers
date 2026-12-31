@@ -2,7 +2,8 @@
 The steps of a trip, from arriving at the pickup to a signature at the drop-off, and the waiting time they prove.
 
 The clock at each stop starts when the driver arrives, or at the planned time if they are early, and stops when
-they leave the pickup or the delivery is signed for. The planned time and the free time agreed with the client are
+they leave the pickup or the delivery is signed for. A booked dock slot (see slots.py) counts before the plan: the clock
+starts at its start, and the truck is only late after its end. The planned time and the free time agreed with the client are
 copied when the driver arrives, so changing the trip or the client later can't change what is on a report.
 """
 from django.db import transaction
@@ -44,7 +45,7 @@ def stops(trip, now):
         waited = None if end is None else minutes(end - counts_from)
         found.append({
             'stop': name, 'arrived_at': arrived.happened_at, 'planned_at': arrived.planned_at,
-            'late_minutes': minutes(arrived.happened_at - arrived.planned_at),
+            'booked_until': arrived.booked_until, 'late_minutes': minutes(arrived.happened_at - (arrived.booked_until or arrived.planned_at)),
             'counts_from': counts_from, 'ended_at': ended and ended.happened_at, 'is_running': is_running,
             'free_minutes': arrived.free_minutes, 'waited_minutes': waited,
             'over_minutes': None if waited is None else max(waited - arrived.free_minutes, 0),
@@ -150,6 +151,9 @@ def api_trip_steps(request, trip_id):
         elif data['kind'] == Kind.ARRIVED_DROP_OFF:
             data['planned_at'] = locked.drop_off_time
         if 'planned_at' in data:
+            slot = locked.slots.filter(stop='pickup' if data['kind'] == Kind.ARRIVED_PICKUP else 'drop_off', ended_at=None).first()
+            if slot:
+                data['planned_at'], data['booked_until'] = slot.starts_at, slot.ends_at
             data['free_minutes'] = locked.client.free_waiting_minutes if locked.client else FREE_WAITING_MINUTES
         TripStep.objects.create(trip=locked, driver=me, **data)
         if locked.status != Trips.Status.IN_PROGRESS:

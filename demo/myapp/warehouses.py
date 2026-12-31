@@ -125,7 +125,7 @@ def without_files(places):
 
 def show_for_office(place):
     return {
-        **show_place(place), 'is_closed': place.is_closed, 'client': place.client_id, 'client_name': place.client.company_name if place.client else '',
+        **show_place(place), 'needs_booking': place.needs_booking, 'how_to_book': place.how_to_book, 'is_closed': place.is_closed, 'client': place.client_id, 'client_name': place.client.company_name if place.client else '',
         'town': nearest_place(place.location), 'trips': getattr(place, 'trips_in', 0) + getattr(place, 'trips_out', 0),
     }
 
@@ -142,7 +142,7 @@ class WarehouseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Warehouse
-        fields = [*FIELDS, 'client', 'is_closed', 'lat', 'lng']
+        fields = [*FIELDS, 'needs_booking', 'how_to_book', 'client', 'is_closed', 'lat', 'lng']
 
     def validate_name(self, name):
         same = self.context['company'].warehouses.filter(name__iexact=name)

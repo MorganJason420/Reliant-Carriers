@@ -1,6 +1,6 @@
 from django.contrib import admin
 from .models import (
-    BorderCrossing, Cargo, CargoCheck, Client, ClientLink, Company, Countries, Driver, DutyChange, Expense, FillUp, Invoice, InvoiceAnswer, LoadRequest, Membership,
+    BorderCrossing, Cargo, CargoCheck, Client, ClientLink, Company, Countries, DockSlot, Driver, DutyChange, Expense, FillUp, Invoice, InvoiceAnswer, LoadRequest, Membership,
     Repair, RestChoice, ServicePlan, SosAlert, StatementLink, StopRating, TripOffer, TruckProblem, Warehouse,
     Suggestion, TripPaper, Trips, TripStep, Vehicle,
 )
@@ -87,6 +87,12 @@ class WarehouseAdmin(LookOnlyAdmin):
     list_filter = ('kind', 'company')
     list_select_related = ('company', 'client')
 admin.site.register(Warehouse, WarehouseAdmin)
+
+class DockSlotAdmin(LookOnlyAdmin):
+    list_display = ('__str__', 'starts_at', 'ends_at', 'reference', 'booked_by', 'ended_at')
+    list_filter = ('stop', 'trip__company')
+    list_select_related = ('trip', 'site', 'booked_by')
+admin.site.register(DockSlot, DockSlotAdmin)
 
 class StatementLinkAdmin(LookOnlyAdmin):
     list_display = ('__str__', 'created_by', 'created_at', 'opened_at', 'ended_at')

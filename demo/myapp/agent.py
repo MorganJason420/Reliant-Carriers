@@ -62,6 +62,7 @@ from .pumps import Looker, has_no_receipt, lately, mark_checked, needs_look
 from .regular import DEALT_WITH, SOON, WEEKDAYS, make_trip, match, repeated, skip, to_prepare
 from .returns import ask_text, clients_near, find_returns
 from .sites import scorecards
+from .slots import in_trouble, not_booked, planned_for, site_of
 from .statements import invoices_of, is_worth_sending, link_for, month_before, month_name, sums, working_links
 from .steps import minutes, stage, stops
 from .surcharge import fuel_surcharge, is_added
@@ -227,6 +228,56 @@ def late_ahead(company, trips, now):
             return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', letter(company, contact['name'], text), contact=contact)
         # Asked again if the plan changes, or for every three hours it gets worse
         yield Problem(f'late_ahead:{trip.id}:{trip.drop_off_time.isoformat()}:{late // 180}', write, trip)
+
+
+def at_place(site):
+    return {'name': site.name, 'phone': site.phone, 'email': ''}
+
+
+def between(slot):
+    return f'from {local(slot.starts_at, slot.site.location)} to {local(slot.ends_at, slot.site.location)}'
+
+
+def which_truck(trip):
+    return f'our truck {trip.vehicle.registration_number}' if trip.vehicle else 'our truck'
+
+
+def missed_slots(company, now):
+    """Dock slots a truck did not make, or will not. A place that hears it early may still find another time."""
+    for slot, found in in_trouble(company, now):
+        def write(slot=slot, found=found, trip=slot.trip):
+            is_over, point = found['state'] == 'missed', slot.site.location
+            title = f"{'Missed its slot' if is_over else 'Will miss its slot'} at {slot.site.name}: {route(trip)}"
+            reason = f'The slot was {between(slot)}. ' if is_over else f'The slot is {between(slot)}. '
+            reason += 'No arrival was recorded.' if is_over else ''
+            text = f"{which_truck(trip).replace('our', 'Our', 1)} has a slot at {slot.site.name} {between(slot)}"
+            text += f', booking number {slot.reference}. ' if slot.reference else '. '
+            if found['at']:
+                reason += f" We expect the truck around {local(found['at'], point)}."
+                text += f"It will be late, and we now expect it around {local(found['at'], point)}. Could you please give us a new time after that?"
+            else:
+                text += 'It could not make it. Could you please tell us which new time is possible?'
+            reason = f"{reason.replace('  ', ' ')} Write the new time on the trip when you have it."
+            if not slot.site.phone:
+                return suggest(title, f'{reason} This place has no phone number yet.', link=f'/trips/{trip.id}')
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', letter(company, slot.site.name, text), contact=at_place(slot.site))
+        yield Problem(f"slot_{found['state']}:{slot.id}", write, slot.trip)
+
+
+def slots_to_book(company, now):
+    for trip, stop in not_booked(company, now):
+        def write(trip=trip, stop=stop):
+            site, planned = site_of(trip, stop), planned_for(trip, stop)
+            when, title = local(planned, site.location), f'No slot booked at {site.name}: {route(trip)}'
+            reason = f"Trucks need a slot there, and the {'pickup' if stop == 'pickup' else 'drop-off'} is planned for {when}."
+            if site.how_to_book:
+                reason += f" How to book: {site.how_to_book.rstrip('.')}."
+            reason += ' Write the slot on the trip when you have it.'
+            if not site.phone:
+                return suggest(title, reason, link=f'/trips/{trip.id}')
+            text = f"Could we please book a slot at {site.name} for {which_truck(trip)}, {'to load' if stop == 'pickup' else 'to deliver'}, around {when}? Please send us the time, the dock and the booking number."
+            return suggest(title, reason, Action.MESSAGE, f'/trips/{trip.id}', letter(company, site.name, text), contact=at_place(site))
+        yield Problem(f'slot_book:{trip.id}:{stop}:{site_of(trip, stop).id}:{planned_for(trip, stop).isoformat()}', write, trip)
 
 
 def spare_trucks(company, trip, last_day):
@@ -974,7 +1025,9 @@ def find(company, is_owner):
     yield from late_trips(company, [trip for trip in on_road if trip.drop_off_time < now and trip.id not in known], now)
     yield from late_ahead(company, [trip for trip in moving if trip.drop_off_time >= now and trip.id not in known], now)
     yield from late_trips(company, trips.filter(status=Trips.Status.PLANNED, pickup_time__lt=now).order_by('pickup_time', 'id'), now)
+    yield from missed_slots(company, now)
     yield from trips_said_no_to(company, now)
+    yield from slots_to_book(company, now)
     yield from regular_trips(company, now)
     yield from trucks_to_swap(company, now)
     yield from problems_with_trucks(company, now)
@@ -1043,7 +1096,7 @@ def show(suggestion):
         **{name: getattr(suggestion, name) for name in (
             'id', 'title', 'reason', 'action', 'link', 'message', 'offer', 'status', 'created_at', 'decided_at', 'result',
         )},
-        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'truck_papers', 'truck_held', 'breakdown', 'cargo', 'truck_off', 'truck_check', 'border', 'overdue', 'owes', 'question')
+        'urgent': suggestion.key.split(':')[0] in ('declined', 'no_answer', 'unsafe_stop', 'tired', 'rest', 'over_hours', 'waiting', 'late_finish', 'late_start', 'late_ahead', 'slot_missed', 'slot_will_miss', 'truck_papers', 'truck_held', 'breakdown', 'cargo', 'truck_off', 'truck_check', 'border', 'overdue', 'owes', 'question')
         or suggestion.offer.get('regular', {}).get('is_soon', False),
         'version': version_of({'action': suggestion.action, 'offer': suggestion.offer}),
         'decided_by': by and (by.get_full_name() or by.username),

@@ -39,7 +39,7 @@ from .eta import expect
 from .hours import arrival, europe, kenya, make_periods, rest_options, rules_for, usa
 from .models import (
     RestChoice, SosAlert, StatementLink, StopRating, TripOffer,
-    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, Membership,
+    BorderCrossing, Cargo, Client, ClientLink, Company, ConfirmedEmail, DockSlot, Driver, DutyChange, Expense, FillUp, FuelPrice, Invite, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, Membership,
     Notification, RegularTrip, Suggestion, TripPaper,
     CargoCheck, Document, Repair, ServicePlan, Trips, TripStep, TruckProblem, Vehicle, Warehouse, WarehousePhoto,
 )
@@ -5544,6 +5544,158 @@ class StatementTests(LoggedInTestCase):
         self.assertLessEqual(len(many), len(few) + 1)
 
 
+class DockSlotTests(LoggedInTestCase):
+    """Nairobi to Voi: about 330 km, so 5.5 hours of driving and an hour of rest."""
+    nairobi, voi = Point(36.82, -1.29), Point(38.57, -3.39)
+
+    def setUp(self):
+        cache.clear()
+        self.kenya, self.now = make_country(), timezone.now()
+        make_town(self.kenya, 'Nairobi', -1.29, 36.82), make_town(self.kenya, 'Voi', -3.39, 38.57)
+        self.me, self.boss = make_driver('me'), make_member('boss')
+        self.depot = Warehouse.objects.create(company=self.me.company, name='Voi Depot', location=self.voi, phone='+254 700 1', needs_booking=True, how_to_book='Call a day before.')
+        self.trip = make_trip(
+            self.me, status='in_progress', vehicle=make_vehicle(self.kenya), drop_off_location=self.voi, drop_off_site=self.depot,
+            pickup_time=self.at(-3), drop_off_time=self.at(8))
+        self.url = f'/api/trips/{self.trip.id}/slots/'
+        self.log_in(self.boss)
+
+    def at(self, hours):
+        return self.now + timedelta(hours=hours)
+
+    def leave(self):
+        TripStep.objects.create(trip=self.trip, driver=self.me, kind='left_pickup', happened_at=self.at(-2), location=self.nairobi)
+        DutyChange.objects.create(driver=self.me, trip=self.trip, status='driving', started_at=self.at(-2), location=self.nairobi)
+
+    def book(self, start, end, **more):
+        return self.client.post(self.url, {'stop': 'drop_off', 'starts_at': self.at(start).isoformat(), 'ends_at': self.at(end).isoformat(), **more}, format='json')
+
+    def slot(self):
+        return self.client.get(self.url).data['stops'][0]['slot']
+
+    def agent(self, start):
+        self.client.get('/api/agent/')
+        return Suggestion.objects.filter(key__startswith=start, status='open')
+
+    def test_booking_moving_and_giving_back(self):
+        stop, = self.client.get(self.url).data['stops']  # the pickup is only a town
+        self.assertEqual((stop['place'], stop['slot'], stop['can_change'], stop['needs_booking']), ('Voi Depot', None, True, True))
+        stop, = self.book(7, 8, reference='A1', dock='3').data['stops']
+        self.assertEqual((stop['slot']['reference'], stop['slot']['state'], stop['earlier']), ('A1', 'booked', []))
+        self.assertEqual(self.book(7, 8, reference='A2').data['stops'][0]['earlier'], [])  # the same time was not moved
+        stop, = self.book(9, 10, reference='A2').data['stops']
+        self.assertEqual((len(stop['earlier']), stop['earlier'][0]['starts_at'], stop['slot']['off_plan']), (1, self.at(7), False))
+        self.assertTrue(self.book(10, 11).data['stops'][0]['slot']['off_plan'])
+        self.assertIsNone(self.client.delete(self.url, {'stop': 'drop_off'}, format='json').data['stops'][0]['slot'])
+        self.assertEqual(self.trip.slots.filter(ended_at=None).count(), 0)
+
+    def test_what_is_refused(self):
+        for start, end in ((8, 7), (7, 7), (7, 32), (-3, -2), (9000, 9001)):
+            with self.subTest((start, end)):
+                self.assertEqual(self.book(start, end).status_code, 400)
+        self.assertEqual(self.client.post(self.url, {'stop': 'pickup', 'starts_at': self.at(1).isoformat(), 'ends_at': self.at(2).isoformat()}, format='json').status_code, 400)
+        TripStep.objects.create(trip=self.trip, kind='arrived_drop_off', happened_at=self.now, planned_at=self.now, free_minutes=120)
+        self.assertIn('already arrived', self.book(7, 8).data['detail'])
+        Trips.objects.update(status='completed')
+        self.assertEqual(self.book(7, 8).status_code, 400)
+
+    def test_only_the_office_books_and_nobody_outside_sees_it(self):
+        self.book(7, 8, reference='A1')
+        self.log_in(self.me.user)
+        stop, = self.client.get(self.url).data['stops']
+        self.assertEqual((stop['slot']['reference'], stop['can_change'], stop['how_to_book']), ('A1', False, ''))
+        self.assertEqual((self.book(8, 9).status_code, self.client.delete(self.url, {'stop': 'drop_off'}, format='json').status_code), (403, 403))
+        self.assertEqual(self.client.get('/api/office/slots/').status_code, 403)
+        self.log_in(make_driver('other').user)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.log_in(make_member('rival', company=Company.objects.create(name='Rival')))
+        self.assertEqual((self.client.get(self.url).status_code, self.book(8, 9).status_code), (404, 404))
+        self.assertEqual(self.client.get('/api/office/slots/').data, {'slots': [], 'to_book': [], 'has_places': False})
+
+    def test_whether_the_truck_will_make_it(self):
+        self.leave()  # it should arrive in about 4.5 hours
+        for start, end, state in ((8, 9, 'on_time'), (3.5, 4.6, 'close'), (1, 2, 'will_miss')):
+            with self.subTest(state):
+                self.book(start, end)
+                self.assertEqual(self.slot()['state'], state)
+        self.assertAlmostEqual((self.slot()['at'] - self.now) / timedelta(hours=1), 4.5, delta=0.4)
+        line = self.agent('slot_will_miss').get()
+        self.assertIn('Will miss its slot at Voi Depot', line.title)
+        self.assertIn('we now expect it around', line.message)
+        self.assertIn('Our truck KDA 123A has a slot at Voi Depot from', line.message)
+        self.assertIn('slot_will_miss', [one['kind'] for one in self.client.get('/api/notifications/').data['items']])
+        self.book(8, 9)  # a new time was found
+        self.assertFalse(self.agent('slot_will_miss').exists())
+
+    def test_a_slot_that_passed_without_an_arrival(self):
+        DockSlot.objects.create(trip=self.trip, site=self.depot, stop='drop_off', starts_at=self.at(-2), ends_at=self.at(-1), reference='A1')
+        self.assertEqual(self.slot()['state'], 'missed')
+        line = self.agent('slot_missed').get()
+        self.assertIn('booking number A1. It could not make it.', line.message)
+        Warehouse.objects.update(phone='')
+        self.client.get('/api/agent/')
+        line.refresh_from_db()
+        self.assertEqual((line.action, line.message), ('check', ''))
+        Trips.objects.update(status='cancelled')
+        self.assertFalse(self.agent('slot_missed').exists())
+
+    def test_waiting_counts_from_the_slot(self):
+        """Planned for 8 hours from now, booked an hour ago: two hours later the truck has waited since the slot, not the plan."""
+        slot = DockSlot.objects.create(trip=self.trip, site=self.depot, stop='drop_off', starts_at=self.at(-1), ends_at=self.at(1))
+        self.log_in(self.me.user)
+        stop, = self.client.post(f'/api/trips/{self.trip.id}/steps/', {'kind': 'arrived_drop_off'}).data['stops']
+        self.assertEqual((stop['planned_at'], stop['booked_until'], stop['late_minutes']), (slot.starts_at, slot.ends_at, 0))
+        self.assertEqual(stop['counts_from'], stop['arrived_at'])
+        self.assertEqual(self.slot()['state'], 'in_time')
+        # Nothing that happens to the slot later changes the report
+        DockSlot.objects.all().delete()
+        self.assertEqual(self.client.get(f'/api/trips/{self.trip.id}/steps/').data['stops'][0]['booked_until'], slot.ends_at)
+
+    def test_arriving_after_the_slot_is_late(self):
+        DockSlot.objects.create(trip=self.trip, site=self.depot, stop='drop_off', starts_at=self.at(-3), ends_at=self.at(-2))
+        self.log_in(self.me.user)
+        stop, = self.client.post(f'/api/trips/{self.trip.id}/steps/', {'kind': 'arrived_drop_off'}).data['stops']
+        self.assertIn(stop['late_minutes'], (120, 121))
+        self.assertEqual(self.slot()['state'], 'late')
+
+    def test_places_that_need_booking(self):
+        line = self.agent('slot_book').get()
+        self.assertIn('How to book: Call a day before.', line.reason)
+        self.assertIn('to deliver', line.message)
+        data = self.client.get('/api/office/slots/').data
+        self.assertEqual(([one['trip'] for one in data['to_book']], data['slots'], data['has_places']), ([self.trip.id], [], True))
+        self.book(7, 8, dock='3')
+        self.assertFalse(self.agent('slot_book').exists())
+        data = self.client.get('/api/office/slots/').data
+        self.assertEqual((data['to_book'], data['slots'][0]['dock'], data['slots'][0]['driver']), ([], '3', 'Asha Test'))
+
+    def test_two_trucks_at_the_same_time(self):
+        other = make_trip(self.me, drop_off_site=self.depot)
+        DockSlot.objects.create(trip=other, site=self.depot, stop='drop_off', starts_at=self.at(7.5), ends_at=self.at(9))
+        self.assertEqual(self.book(7, 8).data['stops'][0]['slot']['same_time'], [other.id])
+        self.assertEqual(self.book(6, 7.5).data['stops'][0]['slot']['same_time'], [])
+
+    def test_another_place_ends_the_slot(self):
+        self.book(7, 8)
+        other = Warehouse.objects.create(company=self.me.company, name='Store', location=self.voi)
+        self.assertEqual(self.client.patch(f'/api/office/trips/{self.trip.id}/', {'cargo': []}, format='json').status_code, 200)
+        self.assertIsNotNone(self.slot())
+        self.assertEqual(self.client.patch(f'/api/office/trips/{self.trip.id}/', {'drop_off_site': other.id}, format='json').status_code, 200)
+        stop, = self.client.get(self.url).data['stops']
+        self.assertEqual((stop['place'], stop['slot'], stop['earlier']), ('Store', None, []))
+
+    def test_the_driver_hears_about_it_again_when_it_moves(self):
+        self.book(7, 8)
+        self.log_in(self.me.user)
+        first, = [one for one in self.client.get('/api/notifications/').data['items'] if one['kind'] == 'slot']
+        self.log_in(self.boss)
+        self.book(9, 10)
+        self.log_in(self.me.user)
+        second, = [one for one in self.client.get('/api/notifications/').data['items'] if one['kind'] == 'slot']
+        self.assertNotEqual(first['id'], second['id'])
+        self.assertEqual((second['name'], second['time']), ('Voi Depot', self.at(9)))
+
+
 class SearchTests(LoggedInTestCase):
     """The search box above every office page."""
 
@@ -6544,6 +6696,15 @@ class DemoTests(LoggedInTestCase):
         self.assertEqual({answer['key']: answer['count'] for answer in data['answers']}['costs'], 1)
         costly = next(answer['rows'][0]['text'] for answer in data['answers'] if answer['key'] == 'costs')
         self.assertIn('The biggest difference is repair', costly)
+
+    def test_the_demo_has_a_dock_slot_to_move_and_one_to_book(self):
+        kenya = Country.objects.get(code='KE')
+        make_town(kenya, 'Nairobi', -1.29, 36.82), make_town(kenya, 'Mombasa', -4.04, 39.66)
+        self.start()
+        data = self.client.get('/api/office/slots/').data
+        self.assertEqual(([one['state'] for one in data['slots']], len(data['to_book'])), (['will_miss'], 1))
+        titles = [one['title'] for one in self.client.get('/api/agent/').data['suggestions']]
+        self.assertTrue([one for one in titles if 'Will miss its slot at Demo Distribution Centre' in one])
 
     def test_the_demo_has_counted_cargo_and_papers(self):
         self.start()

@@ -24,6 +24,7 @@ from .places import nearest_place
 from .rest import needs_rest
 from .serializers import ExpiryField
 from .sos import name_of
+from .slots import current, in_trouble
 from .steps import stage
 from .truck_care import look_after, open_problems
 from .views import trips_for
@@ -94,6 +95,18 @@ def offers(user, now):
             yield f'accepted:{offer.id}', {'kind': 'accepted', **details}
 
 
+def slots_in_trouble(company, now):
+    for slot, found in in_trouble(company, now):
+        yield f"slot_{found['state']}:{slot.id}", {'kind': f"slot_{found['state']}", 'trip': slot.trip, 'name': slot.site.name, 'time': slot.starts_at}
+
+
+def booked_slots(user, now):
+    """For the driver: when a dock is booked or moved. A moved slot is a new one, so they hear it again."""
+    slots = current(user.membership.company_id).filter(trip__in=trips_for(user), ends_at__gt=now).select_related('site', 'trip')
+    for slot in slots.order_by('starts_at', 'id'):
+        yield f'slot:{slot.id}', {'kind': 'slot', 'trip': slot.trip, 'name': slot.site.name, 'time': slot.starts_at}
+
+
 def cargo_to_check(company, now):
     for trip, found in open_differences(company, now):
         yield f'cargo:{found.check.id}', {
@@ -151,7 +164,7 @@ def needs_attention(user):
     now = timezone.now()
     found = {**dict(resting(user, now)), **dict(offers(user, now)), **dict(late_trips(user, now)), **dict(border_papers(user, now))}
     if user.membership.is_office:
-        found = {**dict(calls_for_help(user)), **dict(cargo_to_check(user.membership.company, now)), **dict(held_or_delivered(user, now)), **found}
+        found = {**dict(calls_for_help(user)), **dict(cargo_to_check(user.membership.company, now)), **dict(held_or_delivered(user, now)), **dict(slots_in_trouble(user.membership.company, now)), **found}
         found.update(
             (f'load_request:{one.id}', {
                 'kind': 'load_request', 'name': one.company_name, 'pickup': one.pickup_name, 'drop_off': one.drop_off_name,
@@ -182,6 +195,7 @@ def needs_attention(user):
         expiry = ExpiryField().to_representation(me.licence_expiry)
         if expiry['status'] != 'valid':
             found.update([paper('profile', me.id, '', 'licence', expiry)])
+    found.update(booked_slots(user, now))
     found.update(answered_problems(user, now))
     found.update(new_trips(user, now))
     return found

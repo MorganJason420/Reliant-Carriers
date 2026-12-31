@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .fuel import KM_PER_MILE, METRIC
 from .models import (
-    Cargo, CargoCheck, CargoPhoto, Client, ClientLink, Document, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle, Warehouse,
+    Cargo, CargoCheck, CargoPhoto, Client, ClientLink, DockSlot, Document, Driver, DutyChange, Expense, FillUp, FuelReceipt, Invoice, InvoiceAnswer, InvoiceLink, LoadRequest, RegularTrip, Repair, ServicePlan, StopRating, TripOffer, TripPaper, Trips, TripStep, TruckProblem, Vehicle, Warehouse,
 )
 
 # Towns are (name, latitude, longitude). The first one is home.
@@ -200,13 +200,21 @@ def fill(company, driver_user, sample):
     # Exact places, so the driver of the first trip sees the gate and what to know there (see warehouses.py)
     depot = Warehouse.objects.create(
         company=company, name='Demo Tea Warehouse', client=clients[0], location=current.pickup_location,
-        hours='Monday to Saturday, 7:00 to 18:00', directions='Use the second gate, for trucks. Show the waybill at the guard house.', has_parking=True, has_toilet=True)
+        hours='Monday to Saturday, 7:00 to 18:00', directions='Use the second gate, for trucks. Show the waybill at the guard house.', has_parking=True, has_toilet=True,
+        phone='+254 700 000 001')
     store = Warehouse.objects.create(
         company=company, name='Demo Distribution Centre', kind=Warehouse.Kind.WAREHOUSE, location=current.drop_off_location,
-        hours='Every day, 6:00 to 22:00', directions='Wait in the parking on the left until the dock calls you.', has_parking=True)
+        hours='Every day, 6:00 to 22:00', directions='Wait in the parking on the left until the dock calls you.', has_parking=True,
+        phone='+254 700 000 002', needs_booking=True, how_to_book='Call the dock a day before')
     Trips.objects.filter(id=current.id).update(pickup_site=depot, drop_off_site=store)
+    # The warehouse moved this dock slot to an earlier time, and the truck will not make it (see slots.py)
+    opens = now.replace(minute=0, second=0, microsecond=0) + 2 * hour
+    DockSlot.objects.create(trip=current, site=store, stop='drop_off', starts_at=opens + 4 * hour, ends_at=opens + 5 * hour, reference='DEMO-4417', ended_at=now)
+    DockSlot.objects.create(trip=current, site=store, stop='drop_off', starts_at=opens, ends_at=opens + hour, reference='DEMO-4417', dock='Dock 3')
     late = trip(second, trucks[1], 2, 0, now - 11 * hour, now - 4 * hour, Trips.Status.IN_PROGRESS, 2, seen=1)
     asked = trip(me, trucks[0], 1, 0, now + 30 * hour, now + 40 * hour, Trips.Status.PLANNED, 1)
+    asked.pickup_site = store  # nobody booked a slot there yet
+    asked.save(update_fields=['pickup_site'])
     delivered = trip(third, trucks[2], 0, 4, now - 9 * hour, now - hour, Trips.Status.IN_PROGRESS, 1, seen=1)
     refused = trip(third, trucks[4], 0, 3, now + 90 * hour, now + 102 * hour, Trips.Status.PLANNED, 2)
     # One driver still has to answer, and one said no because of that truck

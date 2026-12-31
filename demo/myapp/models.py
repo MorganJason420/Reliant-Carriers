@@ -281,6 +281,8 @@ class Warehouse(models.Model):
     directions = models.TextField("what drivers should know", max_length=1000, blank=True)
     has_parking = models.BooleanField(null=True, blank=True, help_text="Room to wait with a truck. Empty means not known.")
     has_toilet = models.BooleanField(null=True, blank=True)
+    needs_booking = models.BooleanField(default=False, help_text="Trucks need a time slot here (see slots.py)")
+    how_to_book = models.CharField(max_length=200, blank=True, help_text="Like a phone number, a website or how early to ask")
     is_closed = models.BooleanField(default=False, help_text="Not used any more, so it can't be chosen for new trips")
     added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     added_at = models.DateTimeField(auto_now_add=True)
@@ -432,6 +434,8 @@ class TripStep(PlacedRecord):
     # Only on arrivals: copied from the trip and the client, so later changes can't alter a report
     planned_at = models.DateTimeField(null=True, blank=True)
     free_minutes = models.PositiveIntegerField(null=True, blank=True)
+    # Only when a dock slot was booked. planned_at is then its start, and this its end.
+    booked_until = models.DateTimeField(null=True, blank=True)
     # Only on the delivery
     receiver_name = models.CharField(max_length=100, blank=True)
     signature = models.JSONField(default=list, blank=True, help_text="Lines drawn on a box of 600 by 200")
@@ -448,6 +452,35 @@ class TripStep(PlacedRecord):
 
     def __str__(self):
         return f"Trip {self.trip_id}: {self.get_kind_display()}"
+
+
+class DockSlot(models.Model):
+    """The time a warehouse gave one trip for one of its stops. A slot that was moved or given back stays, with ended_at."""
+    class Stop(models.TextChoices):
+        PICKUP = 'pickup', 'Pickup'
+        DROP_OFF = 'drop_off', 'Drop-off'
+
+    trip = models.ForeignKey(Trips, on_delete=models.CASCADE, related_name='slots')
+    site = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='slots')
+    stop = models.CharField(max_length=10, choices=Stop.choices)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    reference = models.CharField("booking number", max_length=60, blank=True)
+    dock = models.CharField("dock or door", max_length=40, blank=True)
+    booked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    booked_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True, help_text="When it was moved or given back. Empty means it counts.")
+
+    class Meta:
+        ordering = ['id']
+        constraints = [
+            models.UniqueConstraint(fields=['trip', 'stop'], condition=models.Q(ended_at=None), name='one_slot_at_each_stop'),
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F('starts_at')), name='slot_ends_after_it_starts'),
+        ]
+        indexes = [models.Index(fields=['site', 'starts_at'], name='slot_place_time')]
+
+    def __str__(self):
+        return f"Trip {self.trip_id}: {self.get_stop_display()} at {self.site}"
 
 
 class CargoCheck(PlacedRecord):
