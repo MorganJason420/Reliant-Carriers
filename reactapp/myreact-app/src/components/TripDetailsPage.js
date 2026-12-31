@@ -7,6 +7,7 @@ import { formatTime, statusLabel, tripTitle } from '../tripText';
 import BorderPapers from './BorderPapers';
 import CargoChecks from './CargoChecks';
 import { DocumentSection } from './Documents';
+import DockSlots from './DockSlots';
 import DutyLog from './DutyLog';
 import ExpenseLog from './ExpenseLog';
 import Expiry from './Expiry';
@@ -73,6 +74,7 @@ function TripDetails({ trip, isOffice, isOwner, onChanged, onLogout }) {
             <TripMap trip={trip} isDriver={!isOffice} onLogout={onLogout} />
 
             <GateCards key={`gates-${trip.id}`} trip={trip} />
+            <DockSlots key={`slots-${trip.id}`} tripId={trip.id} onLogout={onLogout} />
             <TripSteps
                 key={`steps-${trip.id}`} tripId={trip.id} isOffice={isOffice} isClosed={['completed', 'cancelled'].includes(trip.status)}
                 isOnTripPage onChanged={onChanged} onLogout={onLogout}

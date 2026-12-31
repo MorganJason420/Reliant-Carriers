@@ -2,18 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import '../components.css';
 import { acceptRequest, addRecord, getLoadRequest, getRoadBetween, getOfficeTrip, getRecords, getRegularDay, planRegularDay, getUnits, getWarehouses, saveRecord } from '../api';
+import { toBox, toUtc } from '../dateBox';
 import { statuses } from '../tripText';
 import FormBox from './FormBox';
 import LoadMatcher from './LoadMatcher';
 import TownPicker from './TownPicker';
-
-// Django stores UTC. The date box shows and gives the time where this computer is.
-const toBox = (time) => {
-    if (!time) return '';
-    const date = new Date(time);
-    return new Date(date - date.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 16);
-};
-const toUtc = (boxTime) => new Date(boxTime).toISOString();
 
 // From /trips/new?request=7&at=20261228T1300, a time in UTC
 const fromLink = (text) => (/^\d{8}T\d{4}$/.test(text || '')

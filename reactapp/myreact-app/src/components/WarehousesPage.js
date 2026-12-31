@@ -9,7 +9,7 @@ import RoadMap from './RoadMap';
 import TownPicker from './TownPicker';
 
 const none = [];
-const texts = ['name', 'kind', 'address', 'phone', 'hours', 'directions'];
+const texts = ['name', 'kind', 'address', 'phone', 'hours', 'directions', 'how_to_book'];
 const yesNo = [['true', 'Yes'], ['false', 'No']];
 const toChoice = (value) => (value == null ? '' : String(value));
 const fromChoice = (value) => (value === '' ? null : value === 'true');
@@ -27,7 +27,7 @@ export function readPoint(text) {
 function PlaceForm({ place, kinds, clients, gate, onGate, onSaved, onClose, onLogout }) {
     const [form, setForm] = useState(() => ({
         ...Object.fromEntries(texts.map((name) => [name, place[name] || ''])), kind: place.kind || 'warehouse', client: place.client ?? '',
-        has_parking: toChoice(place.has_parking), has_toilet: toChoice(place.has_toilet), is_closed: Boolean(place.is_closed),
+        has_parking: toChoice(place.has_parking), has_toilet: toChoice(place.has_toilet), needs_booking: Boolean(place.needs_booking), is_closed: Boolean(place.is_closed),
     }));
     const [errors, setErrors] = useState({});
     const [message, setMessage] = useState('');
@@ -85,6 +85,8 @@ function PlaceForm({ place, kinds, clients, gate, onGate, onSaved, onClose, onLo
             <FormBox label="What the driver should know" type="textarea" rows="3" maxLength={500} placeholder="Which gate, what to show, where to wait" {...box('directions')} />
             <FormBox label="Truck parking" type="select" optionalLabel="Not known" options={yesNo} {...box('has_parking')} />
             <FormBox label="Toilet for drivers" type="select" optionalLabel="Not known" options={yesNo} {...box('has_toilet')} />
+            <label className="tick"><input type="checkbox" checked={form.needs_booking} onChange={(e) => setForm({ ...form, needs_booking: e.target.checked })} />Trucks need a time slot here</label>
+            {form.needs_booking && <FormBox label="How to book" maxLength={200} placeholder="Call the dock a day before" {...box('how_to_book')} />}
             {place.id && <label className="tick"><input type="checkbox" checked={form.is_closed} onChange={(e) => setForm({ ...form, is_closed: e.target.checked })} />Not used any more</label>}
             <div className="form-buttons">
                 <button className="profile-save" type="submit" disabled={isSaving}>Save</button>

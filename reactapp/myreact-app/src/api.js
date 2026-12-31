@@ -52,6 +52,10 @@ export const answerSos = (id, answer) => axios.post(`${API_URL}/api/office/sos/$
 export const saveSosPhone = (phone) => axios.post(`${API_URL}/api/office/sos/phone/`, { phone }, withToken());
 export const getReturns = () => axios.get(`${API_URL}/api/office/returns/`, withToken());
 export const getSites = () => axios.get(`${API_URL}/api/office/sites/`, withToken());
+export const getSlots = () => axios.get(office('slots/'), withToken());
+export const getTripSlots = (id) => axios.get(trip(id, 'slots/'), withToken());
+export const bookSlot = (id, slot) => axios.post(trip(id, 'slots/'), slot, withToken());
+export const endSlot = (id, stop) => axios.delete(trip(id, 'slots/'), { ...withToken(), data: { stop } });
 export const getTripSites = (id) => axios.get(trip(id, 'sites/'), withToken());
 export const rateStop = (id, rating) => axios.post(trip(id, 'sites/'), rating, notForever());
 export const getMapSettings = () => axios.get(`${API_URL}/api/map/`, withToken());

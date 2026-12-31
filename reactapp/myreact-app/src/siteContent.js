@@ -30,7 +30,7 @@ export const features = [
       ['Fill the way back', 'It finds a load for trucks that would return empty, or prepares a message to clients near there.'],
       ['Ask before you assign', 'Drivers see if a trip fits their hours, then accept or say no with a reason. The answer is kept.'],
       ['Set regular trips once', 'For a load that goes every week, the agent prepares each day with a free, rested driver and a truck. You approve, change or skip it.'],
-      ['See the road and the gate', 'A 3D map draws the way along main roads, with fuel, rest areas and warehouses. Save the exact gate, its hours and phone, and drivers see them on the trip.'],
+      ['See the road and the gate', 'A 3D map draws the way along main roads, with fuel, rest areas and warehouses. Save the exact gate, its hours, phone and booked dock slots, and drivers see them on the trip.'],
       ['See problems early', 'You are warned when a driver or truck is already on another trip, or a paper runs out before the trip ends.'],
     ],
     steps: ['The office creates the trip.', 'The driver gets a notification and opens it.', 'Duty and fuel are added on the road.', 'The full record stays with the trip.'],
@@ -95,7 +95,7 @@ export const features = [
     problem: 'A truck stands at a gate for five hours. You send a bill for the wait, the client disagrees, and all you have is a phone call to remember.',
     points: [
       ['One button at a time', 'Arrived, loaded, left, arrived, delivered. The driver only sees the next one.'],
-      ['A clock that is fair', 'It starts on arrival, or at the planned time if the truck is early.'],
+      ['A clock that is fair', 'It starts on arrival, or at the booked slot or planned time if the truck is early.'],
       ['Free time for each client', 'Set what you agreed. The clock turns orange when it is used up.'],
       ['Stop scorecards', 'See which sites really hold trucks, how often, and what drivers say about safety, parking and toilets.'],
       ['Signed on the phone', 'The receiver types their name and signs with a finger.'],
@@ -332,7 +332,7 @@ export const setupSteps = [
 ];
 
 export const roadmap = [
-  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Your warehouses with exact gates, and a world warehouse map', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Monthly client statements', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to eleven everyday questions', 'Truck problems, service plans and repair history', 'Cargo counts, seals and photos', 'Private documents for trips, trucks and drivers']],
+  ['Working today', 'valid', ['Trips, clients and cargo', 'Matching loads with trucks and drivers', 'Regular trips, prepared by the agent', 'Return loads for empty trucks', 'Trip offers that drivers accept or decline', 'Road routes and distances', 'Your warehouses with exact gates, and a world warehouse map', 'Dock appointments, with a warning when a truck will miss one', 'Recording without a signal', 'Fuel and rest stops worldwide, with a warning before long gaps', 'Load requests and shared trips', 'Price estimates for load requests', 'Estimates against real costs', 'Official diesel prices for Kenya, the EU and the UK', 'Fuel surcharges agreed with clients', 'Border papers and border times', 'Delivery proof and waiting time', 'Stop scorecards', 'SOS button for drivers', 'Duty log, hours left and rest planner', 'Truck papers and licences', 'Fuel and consumption', 'Fuel receipts and fuel stop checks', 'Expenses, profit and invoices', 'How late each client pays', 'Private invoice links with proof of delivery', 'Monthly client statements', 'Dashboards and notifications', 'An agent that suggests, while people decide', 'A daily briefing, and answers to eleven everyday questions', 'Truck problems, service plans and repair history', 'Cargo counts, seals and photos', 'Private documents for trips, trucks and drivers']],
   ['Next', 'new', ['Rules for more countries', 'More official truck registers', 'Email notifications']],
   ['Later', 'new', ['Optional truck trackers', 'Dashcams and fuel sensors', 'AI that writes and answers questions, while people decide']],
 ];

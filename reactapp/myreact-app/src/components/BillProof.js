@@ -1,4 +1,5 @@
 import { formatMinutes } from '../dutyTime';
+import { slotTime } from '../slotText';
 import { stopNames, waitingText } from '../stepText';
 import { formatTime } from '../tripText';
 import { Signature } from './SignaturePad';
@@ -26,7 +27,7 @@ function BillProof({ bill }) {
                 <section key={stop.stop}>
                     <h3>Waiting at the {stopNames[stop.stop].toLowerCase()}</h3>
                     <dl className="trip-facts">
-                        <div><dt>Planned time</dt><dd>{formatTime(stop.planned_at)}</dd></div>
+                        <div><dt>{stop.booked_until ? 'Booked slot' : 'Planned time'}</dt><dd>{stop.booked_until ? slotTime({ starts_at: stop.planned_at, ends_at: stop.booked_until }) : formatTime(stop.planned_at)}</dd></div>
                         <div><dt>Truck arrived</dt><dd>{formatTime(stop.arrived_at)}</dd></div>
                         <div><dt>{stop.stop === 'pickup' ? 'Truck left' : 'Delivered'}</dt><dd>{stop.ended_at ? formatTime(stop.ended_at) : 'Not recorded'}</dd></div>
                         <div><dt>Free time agreed</dt><dd>{formatMinutes(stop.free_minutes)}</dd></div>
@@ -34,7 +35,7 @@ function BillProof({ bill }) {
                     </dl>
                 </section>
             ))}
-            <p className="trip-note">Times are in your own time zone. They were saved when the driver pressed each button.{stops.length > 0 && ' Waiting counts from when the truck arrives, or from the planned time if it is early.'}</p>
+            <p className="trip-note">Times are in your own time zone. They were saved when the driver pressed each button.{stops.length > 0 && ' Waiting counts from when the truck arrives, or from the booked slot or planned time if it is early.'}</p>
         </section>
     );
 }

@@ -40,6 +40,7 @@ import StatementPage from './components/StatementPage';
 import StatementsPage from './components/StatementsPage';
 import FollowPage from './components/FollowPage';
 import BordersPage from './components/BordersPage';
+import SlotsPage from './components/SlotsPage';
 import ReturnsPage from './components/ReturnsPage';
 import RegularFormPage from './components/RegularFormPage';
 import RegularPage from './components/RegularPage';
@@ -223,6 +224,7 @@ function App() {
               <Route path="/invoices/:invoiceId" element={user?.role === 'owner' ? <InvoicePage onLogout={handleLogout} /> : goHome} />
 
               <Route path="/fleet" element={isOffice(user) ? <FleetPage onLogout={handleLogout} /> : goHome} />
+              <Route path="/slots" element={isOffice(user) ? <SlotsPage onLogout={handleLogout} /> : goHome} />
               <Route path="/warehouses" element={isOffice(user) ? <WarehousesPage onLogout={handleLogout} /> : goHome} />
               <Route path="/documents" element={user ? <DocumentsPage isOffice={isOffice(user)} onLogout={handleLogout} /> : goHome} />
               <Route path="/maintenance" element={!user ? goHome : isOffice(user) ? <MaintenancePage onLogout={handleLogout} /> : <MyTruckPage onLogout={handleLogout} />} />

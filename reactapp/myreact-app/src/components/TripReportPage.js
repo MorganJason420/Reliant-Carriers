@@ -4,6 +4,7 @@ import '../components.css';
 import { getCargo, getSteps, getTrip } from '../api';
 import { checkNames, countText } from '../cargoText';
 import { formatMinutes } from '../dutyTime';
+import { slotTime } from '../slotText';
 import { gateText, stepNames, stopNames, waitingText } from '../stepText';
 import { formatTime, placeName, tripTitle } from '../tripText';
 import { Signature } from './SignaturePad';
@@ -38,16 +39,16 @@ function Report({ trip, data, cargo }) {
                         <section key={stop.stop}>
                             <h3>{stopNames[stop.stop]}</h3>
                             <dl className="trip-facts">
-                                <div><dt>Planned time</dt><dd>{formatTime(stop.planned_at)}</dd></div>
-                                <div><dt>Truck arrived</dt><dd>{formatTime(stop.arrived_at)}{stop.late_minutes > 0 && ` (${formatMinutes(stop.late_minutes)} after the planned time)`}</dd></div>
-                                <div><dt>Clock started</dt><dd>{stop.ended_at && new Date(stop.ended_at) < new Date(stop.counts_from) ? 'Never, finished before the planned time' : formatTime(stop.counts_from)}</dd></div>
+                                <div><dt>{stop.booked_until ? 'Booked slot' : 'Planned time'}</dt><dd>{stop.booked_until ? slotTime({ starts_at: stop.planned_at, ends_at: stop.booked_until }) : formatTime(stop.planned_at)}</dd></div>
+                                <div><dt>Truck arrived</dt><dd>{formatTime(stop.arrived_at)}{stop.late_minutes > 0 && ` (${formatMinutes(stop.late_minutes)} after the ${stop.booked_until ? 'slot ended' : 'planned time'})`}</dd></div>
+                                <div><dt>Clock started</dt><dd>{stop.ended_at && new Date(stop.ended_at) < new Date(stop.counts_from) ? `Never, finished before the ${stop.booked_until ? 'slot' : 'planned time'}` : formatTime(stop.counts_from)}</dd></div>
                                 <div><dt>{stop.stop === 'pickup' ? 'Truck left' : 'Delivered'}</dt><dd>{stop.ended_at ? formatTime(stop.ended_at) : stop.is_running ? 'Still waiting' : 'Not recorded'}</dd></div>
                                 <div><dt>Free time agreed</dt><dd>{formatMinutes(stop.free_minutes)}</dd></div>
                                 <div><dt>Waited</dt><dd>{waitingText(stop)}</dd></div>
                             </dl>
                         </section>
                     ))}
-                    <p className="trip-note">The clock starts when the truck arrives, or at the planned time if it is early.</p>
+                    <p className="trip-note">The clock starts when the truck arrives, or at the booked slot or planned time if it is early.</p>
                 </>
             )}
 

@@ -11,6 +11,7 @@ import { TripCards } from './TripCard';
 import BorderPapers from './BorderPapers';
 import { TripStops } from './TripMap';
 import { DriverOffers } from './TripOffer';
+import DockSlots from './DockSlots';
 import TripSites from './TripSites';
 import TripSteps from './TripSteps';
 import WaitingList from './WaitingList';
@@ -137,6 +138,7 @@ function UserHomePage({ user, onLogout }) {
                     <DriverOffers onChanged={reload} onLogout={onLogout} />
                     <Cluster cab={cab} isOld={Boolean(message)} onChanged={reload} onLogout={onLogout} />
                     {cab.trip && <TripStops key={`stops-${cab.trip.id}`} trip={cab.trip} duty={cab.duty?.status} onLogout={onLogout} />}
+                    {cab.trip && <DockSlots key={`slots-${cab.trip.id}`} isShort tripId={cab.trip.id} onLogout={onLogout} />}
                     {cab.trip && <TripSteps key={cab.trip.id} tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}
                     {cab.trip && <TripSites key={`sites-${cab.trip.id}`} tripId={cab.trip.id} isShort onLogout={onLogout} />}
                     {cab.trip && <BorderPapers key={`border-${cab.trip.id}`} isShort tripId={cab.trip.id} onChanged={reload} onLogout={onLogout} />}

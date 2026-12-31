@@ -118,7 +118,7 @@ describe('everyone lands on the right page', () => {
     ['driver', '/trips', '/trips'],
     ['owner', '/trips', '/trips'],
     ...['/request', '/follow', '/bill', '/statement'].flatMap((page) => [null, 'owner', 'driver'].map((role) => [role, page, page])),
-    ...['/agent', '/requests', '/returns', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/warehouses', '/maintenance/5', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
+    ...['/agent', '/requests', '/returns', '/slots', '/sites', '/regular', '/regular/new', '/borders', '/fleet', '/warehouses', '/maintenance/5', '/clients', '/drivers', '/trips/new', '/trips/3/edit'].flatMap((page) => [
       ['owner', page, page], ['dispatcher', page, page], ['driver', page, DRIVER_HOME], [null, page, '/login'],
     ]),
     [null, '/trips/3', '/login'],
@@ -2859,6 +2859,85 @@ describe('money', () => {
   });
 });
 
+describe('dock appointments', () => {
+  const API = 'http://localhost:8000/api';
+  const at = (time) => new Date(`2030-01-02T${time}`).toISOString(); // without a Z, so it is local in every time zone
+  const slot = { id: 1, starts_at: at('09:00'), ends_at: at('10:00'), reference: 'A1', dock: 'Dock 3', state: 'on_time', at: at('08:40'), off_plan: false, same_time: [] };
+  const stop = { stop: 'drop_off', place: 'Tea Depot', phone: '', needs_booking: true, how_to_book: 'Call the dock', planned_at: at('09:30'), can_change: true, slot: null, earlier: [] };
+  const serve = (stops, list = { slots: [], to_book: [], has_places: true }) => {
+    const others = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url) => {
+      if (url === `${API}/trips/3/slots/`) return Promise.resolve({ data: { stops: stops() } });
+      if (url === `${API}/office/slots/`) return Promise.resolve({ data: list });
+      return others(url);
+    });
+  };
+
+  test('the office books a slot on the trip, and hears why one is refused', async () => {
+    let stops = [stop];
+    giveTrip(bareTrip);
+    serve(() => stops);
+    openAs('dispatcher', '/trips/3');
+    expect(await screen.findByText(/Trucks need a slot here, and none is booked/)).toBeInTheDocument();
+    clickButton('Add a slot at the drop-off');
+    expect(screen.getByLabelText('Slot starts')).toHaveValue('2030-01-02T09:30'); // the planned time, for an hour
+    fireEvent.change(screen.getByLabelText('Slot starts'), { target: { value: '2030-01-02T09:00' } });
+    expect(screen.getByLabelText('Slot ends')).toHaveValue('2030-01-02T10:00');
+    fireEvent.change(screen.getByLabelText('Booking number'), { target: { value: 'A1' } });
+    axios.post.mockRejectedValueOnce({ response: { status: 400, data: { ends_at: ['This time has passed.'] } } });
+    clickButton('Save the slot');
+    expect(await screen.findByText('This time has passed.')).toBeInTheDocument();
+    axios.post.mockResolvedValueOnce({ data: {} });
+    stops = [{ ...stop, slot }];
+    clickButton('Save the slot');
+    expect(await screen.findByText('The slot is saved, and the driver can see it.')).toBeInTheDocument();
+    expect(axios.post.mock.calls[1].slice(0, 2)).toEqual([`${API}/trips/3/slots/`, { stop: 'drop_off', starts_at: at('09:00'), ends_at: at('10:00'), reference: 'A1', dock: '' }]);
+    expect(await screen.findByText('On time')).toBeInTheDocument();
+    expect(screen.getByText(/Dock 3. Booking number A1. Expected/)).toBeInTheDocument();
+  });
+
+  test('a slot shows what to check, what it was before, and can be removed', async () => {
+    giveTrip(bareTrip);
+    serve(() => [{ ...stop, slot: { ...slot, state: 'will_miss', off_plan: true, same_time: [8] }, earlier: [{ ...slot, id: 0 }] }]);
+    openAs('owner', '/trips/3');
+    expect(await screen.findByText('Will miss it')).toBeInTheDocument();
+    expect(screen.getByText(/which does not fit this slot/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'trip 8' })).toHaveAttribute('href', '/trips/8');
+    expect(screen.getByText('1 earlier slot')).toBeInTheDocument();
+    window.confirm = jest.fn(() => true);
+    axios.delete.mockResolvedValueOnce({ data: {} });
+    clickButton('Remove the drop-off slot');
+    expect(await screen.findByText('The slot was removed.')).toBeInTheDocument();
+    expect(axios.delete.mock.calls[0][0]).toBe(`${API}/trips/3/slots/`);
+    expect(axios.delete.mock.calls[0][1].data).toEqual({ stop: 'drop_off' });
+  });
+
+  test('a driver sees the slot, and cannot change it', async () => {
+    giveTrip(bareTrip);
+    serve(() => [{ ...stop, can_change: false, how_to_book: '', slot }]);
+    openAs('driver', '/trips/3');
+    expect(await screen.findByRole('heading', { name: 'Dock appointments' })).toBeInTheDocument();
+    expect(screen.getByText('On time')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /the drop-off slot/ })).toBeNull();
+  });
+
+  test('the page shows every slot by day, and the trips that need one', async () => {
+    const line = { stop: 'drop_off', place: 'Tea Depot', truck: 'KDA 123A', driver: 'Asha Test', client: 'Tea Exports', pickup: 'Juja', drop_off: 'Embu' };
+    serve(() => [], { slots: [{ ...line, ...slot, trip: 3 }], to_book: [{ ...line, trip: 4, planned_at: at('12:00') }], has_places: true });
+    openAs('dispatcher', '/slots');
+    expect(await screen.findByRole('heading', { name: 'Still to book (1)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Tea Depot: Juja to Embu/ }).map((link) => link.getAttribute('href'))).toEqual(['/trips/4', '/trips/3']);
+    expect(screen.getByRole('link', { name: /Dock 3, A1.*On time/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Dock appointments' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('without places it says where to start', async () => {
+    serve(() => [], { slots: [], to_book: [], has_places: false });
+    openAs('owner', '/slots');
+    expect(await screen.findByText(/First save the places you load and deliver at/)).toBeInTheDocument();
+  });
+});
+
 describe('warehouses', () => {
   const API = 'http://localhost:8000/api/warehouses/';
   const depot = {
@@ -2894,9 +2973,12 @@ describe('warehouses', () => {
     expect(screen.getByLabelText('Where the trucks go in')).toHaveValue('-4.050000, 39.650000');
     expect(onMap('pin')).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('Truck parking'), { target: { value: 'false' } });
+    expect(screen.queryByLabelText('How to book')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Trucks need a time slot here'));
+    fireEvent.change(screen.getByLabelText('How to book'), { target: { value: 'Call first' } });
     clickButton('Save');
     expect(await screen.findByText('Port Store is saved.')).toBeInTheDocument();
-    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([API, expect.objectContaining({ name: 'Port Store', lat: -4.05, lng: 39.65, has_parking: false, has_toilet: null, client: null })]);
+    expect(axios.post.mock.calls[0].slice(0, 2)).toEqual([API, expect.objectContaining({ name: 'Port Store', lat: -4.05, lng: 39.65, has_parking: false, has_toilet: null, client: null, needs_booking: true, how_to_book: 'Call first' })]);
   });
 
   test("a warehouse of the world can be found and added to the company's places", async () => {

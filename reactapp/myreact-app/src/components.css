@@ -643,8 +643,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 }
 
 /* PAGES */
-.trips-page, .main-layout .trips-page, .main-layout .profile-page { padding-top: clamp(32px, 5vw, 60px); }
-.profile-page {
+.trips-page, .profile-page {
     max-width: 1280px;
     margin: 0 auto;
     padding: 12px 0 70px;
@@ -652,8 +651,9 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 .profile-page {
     max-width: 760px;
 }
-.main-layout .profile-page {
-    padding-top: 50px;
+/* For visitors, there is no search box or banner above the title */
+.main-layout .trips-page, .main-layout .profile-page {
+    padding-top: clamp(32px, 5vw, 60px);
 }
 .info-title {
     margin: 0 0 4px;
@@ -1977,4 +1977,17 @@ a.bay:hover { background-color: var(--paper); }
 @media (min-width: 761px) {
     .wide-rows > li > span:has(> .form-buttons) { position: relative; flex: 1; padding-right: 230px; }
     .wide-rows > li > span > .form-buttons { position: absolute; top: 0; right: 0; margin: 0; }
+}
+
+/* DOCK APPOINTMENTS */
+.slot .slot-time { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.slot-time strong { color: var(--ink); font-size: 18px; font-weight: 600; }
+.slot details { margin: 0 0 12px; }
+.slot p { margin: 0 0 10px; }
+.slot-warning { padding: 10px 14px; border-radius: var(--round-small); background-color: var(--orange-soft); }
+@media (min-width: 761px) {
+    .slot-list a { flex-wrap: nowrap; }
+    .slot-list a > span:first-child { flex: 0 0 190px; }
+    .slot-list .expiry-label { align-self: flex-start; }
+    .slot-list a > span:nth-child(2) { flex: 1; min-width: 0; }
 }

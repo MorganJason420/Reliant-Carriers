@@ -20,6 +20,9 @@ const tripKinds = {
     over_hours: { title: 'No driving time left', time: 'Driving since', lamp: 'expired' },
     border: { title: 'Border papers not ready', time: 'Pickup', lamp: 'expires_soon' },
     cargo: { title: 'Cargo does not match', time: 'Counted', lamp: 'expired' },
+    slot: { title: 'Dock slot booked', time: 'Starts', lamp: 'new' },
+    slot_missed: { title: 'Missed its dock slot', time: 'It was', lamp: 'expired' },
+    slot_will_miss: { title: 'Will miss its dock slot', time: 'It starts', lamp: 'expired' },
     delivered: { title: 'Delivered, ready to close', time: 'Signed for on', lamp: 'valid' },
 };
 
